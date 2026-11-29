@@ -105,6 +105,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.ChatVisiblity;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
@@ -8779,17 +8780,28 @@ public class HighwayBuilderTHM extends Module {
         if (!passesForwardMineDurabilityGuard(stack)) return false;
         if (shouldRejectForwardLatchedMineStackForPickaxeShortage(stack)) return false;
 
-        return AutoTool.getScore(
-            stack,
-            blockState,
-            false,
-            false,
-            AutoTool.EnchantPreference.None,
-            itemStack -> {
-                if (noSilkTouch && Utils.hasEnchantment(itemStack, Enchantments.SILK_TOUCH)) return false;
-                return passesForwardMineDurabilityGuard(itemStack);
-            }
-        ) > 0;
+        double score = forwardMineToolScore(stack, blockState, noSilkTouch);
+        int best = bestForwardMineToolSlot(blockState, noSilkTouch);
+        return score > 0 && best != -1 && score >= forwardMineToolScore(mc.player.getInventory().getItem(best), blockState, noSilkTouch);
+    }
+
+    private double forwardMineToolScore(ItemStack stack, BlockState state, boolean noSilkTouch) {
+        if (noSilkTouch && Utils.hasEnchantment(stack, Enchantments.SILK_TOUCH)) return -1;
+        if (!passesForwardMineDurabilityGuard(stack)) return -1;
+        // AutoTool ignores swords, which are the cobweb tool.
+        if (stack.is(ItemTags.SWORDS)) return stack.isCorrectToolForDrops(state) ? stack.getDestroySpeed(state) * 1000 : -1;
+        return AutoTool.getScore(stack, state, false, false, AutoTool.EnchantPreference.None, s -> true);
+    }
+
+    private int bestForwardMineToolSlot(BlockState state, boolean noSilkTouch) {
+        Inventory inv = mc.player.getInventory();
+        return selectBestMiningTool(inv.getNonEquipmentItems().size(), inv.getSelectedSlot(),
+            i -> forwardMineToolScore(inv.getItem(i), state, noSilkTouch));
+    }
+
+    private Item bestForwardMineTool(BlockState state) {
+        int slot = bestForwardMineToolSlot(state, false);
+        return slot == -1 ? Items.AIR : mc.player.getInventory().getItem(slot).getItem();
     }
 
     private int resolveForwardMineSlot(BlockState blockState, boolean noSilkTouch) {
@@ -15288,7 +15300,8 @@ public class HighwayBuilderTHM extends Module {
         if (state != State.Forward) return;
 
         // Leftover mine actions go into the rows ahead; out-of-reach blocks are skipped there anyway.
-        if (mineLookahead.get()
+        // Double Mine scans the rows ahead itself.
+        if (mineLookahead.get() && !doubleMine.get()
             && (activeRow == null || activeRow.mineQueue.isEmpty() || usesPacketDig()
                 && activeRow.mineQueue.keySet().stream().allMatch(pendingPacketDigs::contains))
             && forwardMineCount < currentMineActionsThisTick()) {
@@ -15361,26 +15374,36 @@ public class HighwayBuilderTHM extends Module {
     }
 
     private boolean runForwardMineWork(ForwardRowSchedule row) {
-        if (row == null || row.mineQueue.isEmpty()) return false;
-        if (forwardMineCount >= currentMineActionsThisTick()) return false;
+        if (row == null || forwardMineCount >= currentMineActionsThisTick()) return false;
+        boolean lookahead = doubleMine.get() && mineLookahead.get() && row == forwardSchedulerRuntime.rows.peekFirst();
+        if (row.mineQueue.isEmpty() && !lookahead) return false;
 
         if (doubleMine.get()) {
             // doubleMine() pops at most two (one normal, one packet), so stop scanning at two
             ArrayDeque<BlockPos> toDoubleMine = new ArrayDeque<>();
             boolean speedMineInstamine = Modules.get().get(SpeedMine.class).instamine();
-            for (ForwardTask task : row.mineQueue.values()) {
-                if (toDoubleMine.size() >= 2) break;
-                if (forwardMineCount >= currentMineActionsThisTick()) break;
-                if (pendingPacketDigs.contains(task.pos) || !isWithinMineRange(task.pos) || !shouldKeepForwardMineTask(task)) continue;
+            DoubleMineBlock mining = normalMining != null ? normalMining : packetMining;
+            // The server breaks both blocks with the held tool, so only pair blocks sharing a best tool.
+            Item pairTool = mining == null ? null : bestForwardMineTool(mining.blockState);
+            // Lookahead rows fill the second slot while hard blocks in the active row are still breaking.
+            scan:
+            for (ForwardRowSchedule candidateRow : lookahead ? forwardSchedulerRuntime.rows : List.of(row)) {
+                for (ForwardTask task : candidateRow.mineQueue.values()) {
+                    if (toDoubleMine.size() >= 2 || forwardMineCount >= currentMineActionsThisTick()) break scan;
+                    if (pendingPacketDigs.contains(task.pos) || !isWithinMineRange(task.pos) || !shouldKeepForwardMineTask(task)) continue;
 
-                BlockState state = mc.level.getBlockState(task.pos);
-                if (
-                    !safeCanInstaBreakForBreaking(task.pos)
-                        && (!speedMineInstamine || state.getDestroyProgress(mc.player, mc.level, task.pos) <= 0.5)
-                        && (normalMining == null || !task.pos.equals(normalMining.blockPos))
-                        && (packetMining == null || !task.pos.equals(packetMining.blockPos))
-                ) {
-                    toDoubleMine.add(task.pos);
+                    BlockState state = mc.level.getBlockState(task.pos);
+                    if (
+                        !safeCanInstaBreakForBreaking(task.pos)
+                            && (!speedMineInstamine || state.getDestroyProgress(mc.player, mc.level, task.pos) <= 0.5)
+                            && (normalMining == null || !task.pos.equals(normalMining.blockPos))
+                            && (packetMining == null || !task.pos.equals(packetMining.blockPos))
+                    ) {
+                        Item tool = bestForwardMineTool(state);
+                        if (pairTool == null) pairTool = tool;
+                        else if (tool != pairTool) continue;
+                        toDoubleMine.add(task.pos);
+                    }
                 }
             }
 
@@ -20304,11 +20327,7 @@ public class HighwayBuilderTHM extends Module {
             if (b.mc.player.isCreative()) return b.mc.player.getInventory().getSelectedSlot();
 
             // Find best tool
-            int bestSlot = selectBestMiningTool(b.mc.player.getInventory().getNonEquipmentItems().size(), b.mc.player.getInventory().getSelectedSlot(),
-                i -> AutoTool.getScore(b.mc.player.getInventory().getItem(i), blockState, false, false, AutoTool.EnchantPreference.None, itemStack -> {
-                    if (noSilkTouch && Utils.hasEnchantment(itemStack, Enchantments.SILK_TOUCH)) return false;
-                    return !b.dontBreakTools.get() || itemStack.getMaxDamage() - itemStack.getDamageValue() > (itemStack.getMaxDamage() * (b.breakDurability.get() / 100.0));
-                }));
+            int bestSlot = b.bestForwardMineToolSlot(blockState, noSilkTouch);
 
             if (bestSlot == -1) return noSilkTouch ? -1 : b.mc.player.getInventory().getSelectedSlot();
 
