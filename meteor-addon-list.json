@@ -1,0 +1,19 @@
+{
+  "description": "Highway focused addon with pvp modules and more for anarchy servers. Intended to be used on 6b6t.",
+  "tags": [
+    "Automation",
+    "Building",
+    "PvP",
+    "Movement",
+    "Render",
+    "Utility",
+    "QoL",
+    "Theme",
+    "Exploit"
+  ],
+  "supported_versions": [
+    "26.2"
+  ],
+  "icon": "https://raw.githubusercontent.com/Magnus-Krill/THM-Addons/26.2/src/main/resources/assets/icon/icon.png",
+  "discord": "https://discord.gg/thm"
+}
