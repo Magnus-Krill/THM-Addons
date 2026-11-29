@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "id": "thm-addon",
+  "version": "${version}",
+  "name": "THM Addon",
+  "description": "The Addon by THM for Meteor Client",
+  "authors": [
+    "Magnus-Krill",
+    "DaReapsta"
+  ],
+  "contact": {
+    "repo": "https://github.com/Magnus-Krill/THM-Addons",
+    "issues": "https://github.com/Magnus-Krill/THM-Addons/issues",
+    "discord": "https://discord.gg/thm"
+  },
+  "icon": "assets/icon/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "meteor": [
+      "xyz.thm.addon.THMAddon"
+    ],
+    "client": [
+      "xyz.thm.addon.THMAddon"
+    ]
+  },
+  "mixins": [
+    "thm-addon.mixins.json"
+  ],
+  "custom": {
+    "meteor-client:color": "0,255,255",
+    "github:sha": "${gh_hash}",
+    "github:branch": "${gh_branch}",
+    "modmenu": {
+      "parent": {
+        "id": "meteor-client"
+      },
+      "links": {
+        "modmenu.discord": "https://discord.gg/thm"
+      }
+    }
+  },
+  "depends": {
+    "java": ">=25",
+    "minecraft": "${mc_version}",
+    "fabricloader": ">=${fabric_loader_version}",
+    "meteor-client": ">=26.2- <26.3-",
+    "fabric-api": ">=${fabric_api_version}"
+  },
+  "suggests": {
+    "baritone": "*",
+    "baritone-meteor": "*"
+  }
+}

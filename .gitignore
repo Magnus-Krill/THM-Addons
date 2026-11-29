@@ -1,0 +1,70 @@
+#
+# This file is part of THM Addons — https://github.com/Leonn170709/THM-Addons
+# Copyright (c) THM Addons contributors. Credit the devs, keep the link.
+# By using this code you agree to the license terms and to keep your repo public.
+#
+
+# gradle
+
+.gradle/
+build/
+out/
+classes/
+
+# eclipse
+
+*.launch
+
+# idea
+
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# vscode
+
+.settings/
+.vscode/
+bin/
+.classpath
+.project
+
+# macos
+
+*.DS_Store
+
+# fabric
+
+run/
+secrets.properties
+src/main/java/xyz/thm/addon/modules/WebhookEncrypt.java
+src/main/java/xyz/thm/addon/modules/HighwayBuilder.java
+src/main/java/xyz/thm/addon/utils/password.java
+/meteordevelopment
+.codex
+.gradle-user/
+docs/autoeat-highwaybuilder-regression-test.md
+src/main/java/xyz/thm/addon/modules/BoatNoclip.java
+updated(1).txt
+/sourcecodes
+/screenshots
+/clients
+src/main/java/xyz/thm/addon/modules/BoatNoclipPlus.java
+src/main/java/xyz/thm/addon/modules/MCMapSender.java
+src/main/java/xyz/thm/addon/modules/SpearTargetPlus.java
+src/main/java/xyz/thm/addon/modules/WebmapModule.java
+local-checkpoints.md
+rollback-post-0918-undo-log.md
+src/main/java/xyz/thm/addon/modules/HandshakeHostTest.java
+src/main/java/xyz/thm/addon/mixin/ClientConnectionMixin.java
+src/main/java/xyz/thm/addon/mixin/HandshakeC2SPacketMixin.java
+src/main/java/xyz/thm/addon/mixin/MultiplayerScreenRouteButtonMixin.java
+src/main/java/xyz/thm/addon/mixin/TitleScreenFastestRouteButtonMixin.java
+
+# log4j output from ./gradlew checkSsrf
+logs/
+UPDATER_SERVER.md
+src/main/java/xyz/thm/addon/modules/BlockTeleport.java
+clientsSkidiing/SpeedMine.java
+/pvp-1.21.11

@@ -1,0 +1,109 @@
+<!--
+  This file is part of THM Addons — https://github.com/Leonn170709/THM-Addons
+  Copyright (c) THM Addons contributors. Credit the devs, keep the link.
+  By using this code you agree to the license terms and to keep your repo public.
+-->
+
+# THM Addons Features
+
+This document lists the modules, HUD widgets, and utilities shipped with THM Addons. Module names match the in-game Meteor module list.
+
+## Highway and Travel
+- `THM-HighwayBuilder` — Builds highways with mapped-road alignment, optional catch-up pacing, and item-drop protection.
+- `THM Highway Monitor` — Monitors alignment and recovers HighwayBuilder from drift, with reconnect or chunk-refresh recovery. Requires Baritone.
+- `Highway-Tools` — Highway utilities: axis walker, highway teleporter, boundary finder, and highway checker. Requires Baritone.
+- `axis-viewer` — Displays world axes and Nether highways, including XaeroPlus rings, diamonds, the 50k grid, and 125k extensions.
+- `THMScaffold` — Scaffold with a horizontal radius, player-reach support searches, support-first air-place, optional confirmation waits for packet retries, silent swaps, an internal packet budget, gap filling, lookahead, tower, safe movement, and height locking.
+- `auto-portal` — For the Base Hunter who has places to be.
+- `Fly-Bypass` — Fly using packets.
+- `no-fall`: Meteor NoFall with NoGround mode, mace support, and optional reset packets on disable.
+- `highway-traveler` — Travels along anarchy highways (walk, wasp, bounce or Elytra Fly with Elytra Route's obstacle pathing); can stop at the end of the paved or dug highway.
+- `elytra-route` — Flies to a target bearing, restocks from inventory shulkers, and manages periodic home saves. When no way through the air exists, it lands and continues on foot with Baritone. Requires Baritone.
+
+## Mining and Building
+- `better-baritone-build` — Index opened storage, fetch missing build materials with Baritone, and manage block replacement/acceptance rules, dirt/grass equivalence, and log stripping in a custom screen.
+- `tunnel-miner` — Mines a tunnel block-by-block to target XZ coordinates at the same Y.
+- `Speedmine`: Optional queue-through clicks and latency-aware tool efficiency. Packet mining with early packet rebreaks and client-world fallback, Off/Strict/Strong/Bypass modes, a server-confirmed rebreak-rate monitor, tool swap timing, TPS sync, client prediction, tick-based mining progress with smooth rendering, and optional multitasking while using items. Auto Mine targets the surround around the enemy's full footprint and can continue bedrock mining while eating with `bedrock-while-eating` (off by default). `auto-mine-bind` toggles Auto Mine (or works while held) and announces it in chat. Optional `debug-auto-mine` reports targets and idle reasons in chat. Strong retries completed targets without an air confirmation. Active and automatic mining continue with the inventory open. Optional Air Miner removes the airborne speed penalty and claims ground around mining actions, with a speed cap and opt-in gliding.
+- `BlockCounter` — Counts the selected blocks.
+- `Better-echest-farmer` — Better echest farmer that uses instant rebreak exploit.
+- `sign-render` — Renders sign text through walls with advanced clustering.
+- `nuker` — Nuker with many additions.
+- `block-marker` — Renders selected block types nearby; left- or right-click a match to hide it.
+
+## Inventory and Utility
+- `Loadouts` — Saves item components and quantities, restores inventory layouts, and refills them from open containers. Legacy item-only saves remain supported.
+- `hotbar-manager` — Refills configurable hotbar slots and supplies a custom layout for HighwayBuilder.
+- `auto-totem` — Meteor AutoTotem with atomic offhand swaps and optional pop-triggered refill.
+- `auto-armor` — Meteor AutoArmor with optional mending equipment rotation.
+- `auto-fish` — Meteor AutoFish with optional post-catch random look-around and short backward/return movement before recasting.
+- `shulker-overview` — Shows the dominant contents on shulker item icons, with a bounded component cache.
+- `offhand` — Meteor Offhand with main-hand item whitelist and blocklist modes for swaps.
+- `offhand-manager` — Automatically manages your offhand (optimized for highway work).
+- `chest-tracker` — Track items in containers.
+- `paket-limiter` — Limits outgoing packets per tick with a bypass list.
+- `NotebotStealer` — Records nearby noteblock songs as `.nbs` for Notebot, one file per song (skips tuning, splits on 3s of silence). Notebot also plays Future `.notebot` songs.
+- `THM Stash mover` — Keeps named kit-pair deposit storage topped off with full shulker kits.
+- `friends-sync` — Runs commands when friends or THM members join. `%player%` is replaced with their name.
+- `packet-logger-thm` — Logs selected packets to replay-grade JSONL files.
+- `channel-logger` — Logs custom payloads in both directions to per-connection text files and previews decoded values in chat.
+- `auto-ignore` — Auto-ignores Spambots and fake KitBots.
+- `Kitbot-frontend` — Send kitbot commands (`$update`, `$goto`, `$kit`).
+- `discord-notifs` — Sends notifications to a Discord webhook.
+- `discord-RPC` — Displays the THM Addon as an activity on Discord.
+- `unfocused-fps` — Limits the FPS and optionally sound when the game is unfocused or not the main task.
+- `afk-logout` — Logs out when you reach certain conditions. Useful for AFK travelling.
+
+## PvP
+- `auto-trap+` — Traps players and logout spots with pose-aware roofs, support blocks, and optional Anti Step.
+- `surround-plus` — Surround: client-air repair with optional break-packet preplace, confirmed predictions, silent inventory swaps, extended feet, and Self Trap with an optional roof.
+- `phase`: Pearl phasing with optional head-level self-web placement.
+- `anti-phase` — Places scaffolding inside players so their pearls land instead of phasing them.
+- `AutoConcrete` — Drops falling blocks above enemies' heads.
+- `AntiConcrete` — Places a button under yourself when enemies are nearby or dropping blocks above you.
+- `AntiConcreteDetection` — Breaks buttons and torches inside enemy hit-box.
+- `AntiFeetPlace` — Interrupts enemies FeetPlace with a chosen block (ender chest by default).
+- `armor-notify` — Notifies you when your armor pieces are low.
+- **THMcrystal aura** (`thmcrystal-aura`) — Lambda-based crystal PvP with obsidian support, five prediction modes, lethal finishers, optional target extrapolation, face placing, place-on-break, anti-weakness, wall ranges, attack timing guards, mine-ignore, and Speedmine Auto Mine coordination.
+- `mainhand` — Refills a hotbar slot with totems, with optional danger-based selection and a golden-apple bind. Based on [Open Zio](https://github.com/minecraftlover74/open-zio).
+- `anti-mine` — Phases or clips when your surround gets mined out.
+- `hole-jitter` — Random sub-block clips to break enemy crystal aura prediction.
+- `Loadouts` — Save and load inventory configurations.
+
+## HUD Widgets
+- `online-friends` — Displays online friends from your friend list.
+- `Dubs Count` — Displays how many dubs are in render distance.
+- `Highway-hud` — View highway distance, block counts, Dug/Paved rates, and restock ETA.
+- `highway-length-hud` — Shows the mapped length and paved distance of the current 6b6t highway.
+- `THM-welcomer` — Advanced Welcomer.
+- `crystal-metrics` — ThunderHack style monitor.
+- `THM Member Hud` — Shows all online THM members and ranks.
+- `KOS Hud` — Shows all online Kill-on-Sight (KOS) players.
+- `tunnel-miner-hud` — Displays Tunnel Miner stats.
+- `elytra-flight-hud` — Displays Elytra Route flight stats.
+- `afk-logout-hud` — Displays AFK Logout remaining time.
+- `totem-pop-hud` — Shows how many totems of undying you've popped, like an item count.
+- `player-list-hud` — Lists players in render distance, with configurable ping/distance/hp/armor/totem columns.
+- `packets-hud` — Sent, received and total packets per second or per tick, with separate sent/received packet filters.
+
+## Keybinds
+- `F3 + A + S` — Hold F3 and A, press S: requests an outer-chunk refresh by briefly reporting view distance 2, then restoring the previous options. Nearby chunks can remain loaded.
+
+## Commands
+- `center`
+- `eclip`
+- `desync`
+- `uuid`
+- `serverinfo` — Server diagnostics with estimated uptime, TPS, host, brand/version, ping, players, world age, distances, traffic, session duration, plugin/mod hints, server commands, and channels. Command lists exclude client-only commands. `plugins` uses server tab completions when no hints are exposed; `plugins scan` retries explicitly. The general overview stays passive. Lists accept a page number.
+
+## UI
+
+- Drag servers into folders in the multiplayer list. Right-click a folder to create a subfolder. Search by name, alias, or address.
+- **Join 6b6t** below Options and Quit Game uses the first saved 6b6t address or falls back to `6b6t.org`. Toggle it in **THM Menu → Join 6b6t Button**.
+- **Anti-bot verification**: the 6b6t anti-bot disconnect screen gets an always-on "Open verification link" button (adapted from Powie69's 6Bees).
+- THM capes use Minecraft's normal cape renderer.
+- The THM tab shows the cracked-account password only for offline UUIDs; hiding it preserves its saved value.
+- Custom THM categories: `THM Highway` and `THM PVP`.
+- Disconnect button on the vanilla "Loading terrain" screen, which otherwise has no way out when it hangs.
+- GUI themes: `Dark`, `Snowy`, `Lambda`, `Stardust`, `Midnight`, `Monochrome`, `Nether`, `BepHax`, `Violet Glass`, `Liquid Glass`.
+- **GUI → Appearance → Click GUI Animation** changes how the Modules screen opens and closes. Choose Fade, Scatter, Drop, Unfold, Split, or Ripple. Set **Animation Speed** to 25–300% for any preset.
+- **GUI → Sounds** plays sounds for module and option hover, module toggles, right click, button clicks, checkboxes, sliders, dropdowns, typing, and expanding or collapsing categories and sections. Each event has its own sound, volume, and pitch, hidden while the event is off. On by default.
