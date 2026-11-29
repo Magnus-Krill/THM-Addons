@@ -93,6 +93,9 @@ public class BetterBaritoneBuild extends Module {
     private final Setting<Integer> clickDelay = general.add(new IntSetting.Builder()
         .name("click-delay").description("Ticks between confirmed transfers.")
         .defaultValue(4).range(1, 40).sliderRange(1, 20).build());
+    private final Setting<Integer> maxDistance = general.add(new IntSetting.Builder()
+        .name("max-storage-distance").description("Ignore indexed storage farther away than this.")
+        .defaultValue(5000).range(16, 100000).sliderRange(100, 10000).build());
     private final Setting<Integer> travelTimeout = general.add(new IntSetting.Builder()
         .name("travel-timeout").description("Seconds allowed to reach each container.")
         .defaultValue(120).range(10, 600).sliderRange(10, 300).build());
@@ -408,10 +411,10 @@ public class BetterBaritoneBuild extends Module {
             status = "Unpacking shulker";
             return;
         }
-        target = index.nearest(mc.player.blockPosition(), needed, visited);
+        target = index.nearest(mc.player.blockPosition(), needed, visited, maxDistance.get());
         if (target == null) {
             if (receivedItems) finishFetching();
-            else fail("No usable indexed storage for: " + String.join(", ", needed));
+            else fail("No usable indexed storage within " + maxDistance.get() + " blocks for: " + String.join(", ", needed));
             return;
         }
         visited.add(target.pos());

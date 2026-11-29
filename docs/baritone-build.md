@@ -27,9 +27,12 @@ placed and indexed, and later trips take the rest from it. Once empty, it is bro
 empty shulker picked up within five minutes is thrown out again. Shulkers already in your inventory are
 unpacked the same way.
 
-The index persists separately for each server/world and dimension. Double chests share one entry.
+The index is saved under `meteor-client/thm/baritone-build/<server or world>/<dimension>.json` and reloads in
+later sessions. Double chests share one entry.
 Reopening storage refreshes its contents; changes made while it is closed become visible on the next visit.
 Items packed inside shulker items count toward their container. Ender chests are not indexed. The index holds up to 2,048 containers per dimension.
+
+**Max storage distance** (default 5,000 blocks) keeps trips from heading to far-away indexed storage.
 
 The module takes whole stacks, up to the configured target for each material. It never drops items
 to make room. If it gets some useful materials before filling the inventory, it resumes building with those.

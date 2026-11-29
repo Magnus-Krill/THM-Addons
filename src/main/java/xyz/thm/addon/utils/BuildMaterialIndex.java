@@ -59,8 +59,9 @@ public final class BuildMaterialIndex {
         return true;
     }
 
-    public Storage nearest(BlockPos from, Set<String> needed, Set<BlockPos> excluded) {
+    public Storage nearest(BlockPos from, Set<String> needed, Set<BlockPos> excluded, int maxDistance) {
         return entries.values().stream()
+            .filter(storage -> storage.pos().distSqr(from) <= (double) maxDistance * maxDistance)
             .filter(storage -> !excluded.contains(storage.pos()))
             .filter(storage -> needed.stream().anyMatch(item -> storage.items().getOrDefault(item, 0) > 0))
             .min(Comparator.comparingDouble(storage -> storage.pos().distSqr(from))).orElse(null);

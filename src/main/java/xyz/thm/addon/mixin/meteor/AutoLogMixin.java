@@ -14,15 +14,39 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.mixin.meteor;
 
+import it.unimi.dsi.fastutil.Pair;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import meteordevelopment.meteorclient.events.packets.PacketEvent;
+import meteordevelopment.meteorclient.events.render.Render3DEvent;
+import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.settings.BoolSetting;
 import meteordevelopment.meteorclient.settings.Setting;
 import meteordevelopment.meteorclient.settings.SettingGroup;
+import meteordevelopment.meteorclient.systems.friends.Friends;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.meteorclient.systems.modules.combat.AutoLog;
 import meteordevelopment.meteorclient.systems.modules.misc.AutoReconnect;
+import meteordevelopment.orbit.EventHandler;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
+import net.minecraft.network.protocol.game.ClientboundLoginPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
+import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
+import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.Vec3;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -31,10 +55,35 @@ import xyz.thm.addon.modules.HighwayBuilderTHM;
 import xyz.thm.addon.modules.THMHwyMonitor;
 import xyz.thm.addon.utils.server.ServerReconnectService;
 
+import java.util.Set;
+import java.util.UUID;
+
+import static meteordevelopment.meteorclient.MeteorClient.mc;
+
 @Mixin(value = AutoLog.class, remap = false)
 public class AutoLogMixin {
     @Unique private Setting<Boolean> thm$disableHwyMonitorReconnect;
     @Unique private Setting<Boolean> thm$disableHighwayBuilder;
+    @Unique private Setting<Boolean> thm$onlyMainServer;
+    @Unique private Setting<Boolean> thm$fastChecks;
+
+    // Network-thread state: packets reach it before the main thread applies them.
+    @Unique private final Int2ObjectMap<Pair<EntityType<?>, Vec3>> thm$netEntities = new Int2ObjectOpenHashMap<>();
+    @Unique private volatile GameType thm$netGameType;
+    @Unique private volatile Vec3 thm$netPos;
+    @Unique private volatile boolean thm$netLogged;
+
+    @Shadow @Final private Setting<Integer> health;
+    @Shadow @Final private Setting<Boolean> onlyTrusted;
+    @Shadow @Final private Setting<Boolean> toggleOff;
+    @Shadow @Final private Setting<Boolean> toggleAutoReconnect;
+    @Shadow @Final private Setting<Set<EntityType<?>>> entities;
+    @Shadow @Final private Setting<Boolean> useTotalCount;
+    @Shadow @Final private Setting<Integer> combinedEntityThreshold;
+    @Shadow @Final private Setting<Integer> individualEntityThreshold;
+    @Shadow @Final private Setting<Integer> range;
+
+    @Shadow private void onTick(TickEvent.Post event) {}
 
     @Inject(method = "<init>", at = @At("TAIL"))
     private void thm$init(CallbackInfo ci) {
@@ -53,6 +102,126 @@ public class AutoLogMixin {
             .defaultValue(true)
             .build()
         );
+
+        thm$onlyMainServer = sgThm.add(new BoolSetting.Builder()
+            .name("only-main-server")
+            .description("Only logs out in Survival, never in lobbies.")
+            .defaultValue(false)
+            .build()
+        );
+
+        thm$fastChecks = sgThm.add(new BoolSetting.Builder()
+            .name("fast-checks")
+            .description("Also checks every frame and on incoming packets, independent of FPS.")
+            .defaultValue(true)
+            .build()
+        );
+    }
+
+    @Inject(method = "onActivate", at = @At("TAIL"))
+    private void thm$onActivate(CallbackInfo ci) {
+        synchronized (thm$netEntities) { thm$netEntities.clear(); }
+        thm$netGameType = null;
+        thm$netPos = null;
+    }
+
+    // Gate before the checks, so toggle-off can't fire on a suppressed lobby logout.
+    @Inject(method = {"onTick", "onReceivePacket"}, at = @At("HEAD"), cancellable = true)
+    private void thm$gate(CallbackInfo ci) {
+        if (!thm$allowedHere()) ci.cancel();
+    }
+
+    @Unique
+    private boolean thm$allowedHere() {
+        if (!thm$isEnabled(thm$onlyMainServer)) return true;
+        GameType type = thm$netGameType;
+        if (type == null && mc.gameMode != null) type = mc.gameMode.getPlayerMode();
+        return type == GameType.SURVIVAL;
+    }
+
+    // Packets apply at frame start; checking here skips the wait for the next tick end.
+    @Unique @EventHandler
+    private void thm$onFrame(Render3DEvent event) {
+        if (thm$isEnabled(thm$fastChecks) && mc.player != null && mc.level != null) onTick(TickEvent.Post.get());
+    }
+
+    // The main thread has applied queued teleports by now.
+    @Unique @EventHandler
+    private void thm$onTickPre(TickEvent.Pre event) {
+        thm$netPos = null;
+    }
+
+    // Runs on the Netty thread, so low FPS can't delay it. Closing the socket here is what vanilla does on errors.
+    @Unique @EventHandler
+    private void thm$onNetPacket(PacketEvent.Receive event) {
+        Packet<?> packet = event.packet;
+        if (packet instanceof ClientboundLoginPacket p) thm$resetNet(p.commonPlayerSpawnInfo().gameType());
+        else if (packet instanceof ClientboundRespawnPacket p) thm$resetNet(p.commonPlayerSpawnInfo().gameType());
+        else if (packet instanceof ClientboundGameEventPacket p && p.getEvent() == ClientboundGameEventPacket.CHANGE_GAME_MODE) thm$netGameType = GameType.byId((int) p.getParam());
+        else if (packet instanceof ClientboundPlayerPositionPacket p && p.relatives().isEmpty()) thm$netPos = p.change().position();
+        else if (packet instanceof ClientboundRemoveEntitiesPacket p) {
+            synchronized (thm$netEntities) { for (int id : p.getEntityIds()) thm$netEntities.remove(id); }
+        }
+
+        if (!thm$isEnabled(thm$fastChecks) || thm$netLogged || !thm$allowedHere()) return;
+
+        if (packet instanceof ClientboundSetHealthPacket p && p.getHealth() > 0 && p.getHealth() <= health.get()) {
+            thm$netLog(event.connection, "Health was lower than " + health.get() + ".");
+        } else if (packet instanceof ClientboundAddEntityPacket p) {
+            if (onlyTrusted.get() && p.getType() == EntityTypes.PLAYER && !thm$isTrusted(p.getUUID())) {
+                thm$netLog(event.connection, "Non-trusted player appeared in your render distance.");
+                return;
+            }
+            if (!entities.get().contains(p.getType())) return;
+            synchronized (thm$netEntities) {
+                // ponytail: spawn positions only; fine for crystals, moving entities fall back to the main-thread checks.
+                thm$netEntities.put(p.getId(), Pair.of(p.getType(), new Vec3(p.getX(), p.getY(), p.getZ())));
+                if (thm$entityLimitHit(p.getType())) thm$netLog(event.connection, "Number of selected entities within range exceeded the limit.");
+            }
+        }
+    }
+
+    @Unique
+    private void thm$resetNet(GameType type) {
+        synchronized (thm$netEntities) { thm$netEntities.clear(); }
+        thm$netGameType = type;
+        thm$netPos = null;
+    }
+
+    @Unique
+    private boolean thm$isTrusted(UUID uuid) {
+        var connection = mc.getConnection();
+        PlayerInfo info = connection == null ? null : connection.getPlayerInfo(uuid);
+        return info != null && Friends.get().isFriend(info);
+    }
+
+    @Unique
+    private boolean thm$entityLimitHit(EntityType<?> spawned) {
+        Vec3 pos = thm$netPos;
+        if (pos == null && mc.player != null) pos = mc.player.position();
+        if (pos == null) return false;
+
+        double rangeSq = range.get() * range.get();
+        int count = 0;
+        for (Pair<EntityType<?>, Vec3> entity : thm$netEntities.values()) {
+            if ((useTotalCount.get() || entity.left() == spawned) && entity.right().distanceToSqr(pos) <= rangeSq) count++;
+        }
+        return count >= (useTotalCount.get() ? combinedEntityThreshold.get() : individualEntityThreshold.get());
+    }
+
+    @Unique
+    private void thm$netLog(Connection connection, String reason) {
+        thm$netLogged = true;
+        Component text = Component.literal("[AutoLog] " + reason);
+        connection.disconnect(text);
+
+        mc.execute(() -> {
+            thm$netLogged = false;
+            if (thm$isEnabled(thm$disableHwyMonitorReconnect)) thm$prepareHwyMonitorTerminalLogout(reason);
+            if (thm$isEnabled(thm$disableHwyMonitorReconnect) || toggleAutoReconnect.get()) thm$forceAutoReconnectOff();
+            Module self = (Module) (Object) this;
+            if (toggleOff.get() && self.isActive()) self.toggle();
+        });
     }
 
     @Inject(method = "disconnect(Lnet/minecraft/network/chat/Component;)V", at = @At("HEAD"), cancellable = true)

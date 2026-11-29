@@ -37,12 +37,21 @@ class BuildMaterialIndexTest {
         index.update(far, "minecraft:barrel", Map.of("minecraft:stone", 128));
         index.update(unrelated, "minecraft:chest", Map.of("minecraft:dirt", 64));
         Set<String> needed = Set.of("minecraft:stone");
-        assertEquals(near, index.nearest(unrelated, needed, Set.of()).pos());
-        assertEquals(far, index.nearest(unrelated, needed, Set.of(near)).pos());
+        assertEquals(near, index.nearest(unrelated, needed, Set.of(), 5000).pos());
+        assertEquals(far, index.nearest(unrelated, needed, Set.of(near), 5000).pos());
         index.update(near, "minecraft:chest", Map.of());
-        assertEquals(far, index.nearest(unrelated, needed, Set.of()).pos());
+        assertEquals(far, index.nearest(unrelated, needed, Set.of(), 5000).pos());
         index.remove(far);
-        assertNull(index.nearest(unrelated, needed, Set.of()));
+        assertNull(index.nearest(unrelated, needed, Set.of(), 5000));
+    }
+
+    @Test void ignoresStorageBeyondTheDistanceLimit() {
+        BuildMaterialIndex index = new BuildMaterialIndex();
+        BlockPos near = new BlockPos(4000, 64, 0), far = new BlockPos(6000, 64, 0);
+        index.update(far, "minecraft:chest", Map.of("minecraft:stone", 64));
+        assertNull(index.nearest(BlockPos.ZERO, Set.of("minecraft:stone"), Set.of(), 5000));
+        index.update(near, "minecraft:chest", Map.of("minecraft:stone", 64));
+        assertEquals(near, index.nearest(BlockPos.ZERO, Set.of("minecraft:stone"), Set.of(), 5000).pos());
     }
 
     @Test void savesSnapshotsAndKeepsWorldFilesIndependent() throws IOException {
