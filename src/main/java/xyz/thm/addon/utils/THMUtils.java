@@ -44,9 +44,6 @@ import xyz.thm.addon.modules.HighwayBuilderTHM;
 import xyz.thm.addon.modules.TunnelMinerModule;
 import xyz.thm.addon.system.THMSystem;
 
-import javax.imageio.ImageIO;
-import java.awt.*;
-import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
@@ -90,9 +87,6 @@ public class THMUtils {
         ItemContainerContents container = containerItem.get(DataComponents.CONTAINER);
         return container == null ? 0 : (int) container.allItemsCopyStream().count();
     }
-    private static TrayIcon trayIcon;
-    private static boolean trayInitialized;
-    private static Image notificationImage;
     private static String notificationIconPath;
 
     // Block Pos
@@ -243,19 +237,9 @@ public class THMUtils {
         String title = (heading == null || heading.isBlank()) ? "THM Addon" : heading;
         String body = description == null ? "" : description;
 
-        try {
-            initSystemTray();
-            if (trayIcon != null) {
-                trayIcon.displayMessage(title, body, TrayIcon.MessageType.NONE);
-                return;
-            }
-        } catch (Throwable t) {
-            THMAddon.LOG.warn("Desktop notification failed: {}", t.getMessage());
-        }
-
-        if (sendNativeNotification(title, body)) return;
-
-        THMAddon.LOG.info("[Notify] {} - {}", title, body);
+        async("notify", () -> {
+            if (!sendNativeNotification(title, body)) THMAddon.LOG.info("[Notify] {} - {}", title, body);
+        });
     }
 
     private static boolean sendNativeNotification(String title, String body) {
@@ -324,48 +308,6 @@ public class THMUtils {
         } catch (Throwable ignored) {
             return false;
         }
-    }
-
-    private static void initSystemTray() {
-        if (trayInitialized) return;
-        trayInitialized = true;
-
-        if (!SystemTray.isSupported()) return;
-
-        try {
-            Image image = getNotificationImage();
-            if (image == null) return;
-
-            trayIcon = new TrayIcon(image, "THM Addon");
-            trayIcon.setImageAutoSize(true);
-            SystemTray.getSystemTray().add(trayIcon);
-        } catch (Throwable t) {
-            trayIcon = null;
-            THMAddon.LOG.warn("Unable to initialize system tray notifications: {}", t.getMessage());
-        }
-    }
-
-    private static Image getNotificationImage() {
-        if (notificationImage != null) return notificationImage;
-
-        try (InputStream input = THMUtils.class.getClassLoader().getResourceAsStream("assets/icon/obby.png")) {
-            if (input != null) {
-                notificationImage = ImageIO.read(input);
-                if (notificationImage != null) return notificationImage;
-            }
-        } catch (Throwable ignored) {
-            // Falls back to generated placeholder icon below.
-        }
-
-        BufferedImage fallback = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = fallback.createGraphics();
-        g.setColor(new java.awt.Color(41, 128, 185));
-        g.fillRect(0, 0, 16, 16);
-        g.setColor(java.awt.Color.WHITE);
-        g.fillRect(4, 4, 8, 8);
-        g.dispose();
-        notificationImage = fallback;
-        return notificationImage;
     }
 
     private static String getNotificationIconPath() {

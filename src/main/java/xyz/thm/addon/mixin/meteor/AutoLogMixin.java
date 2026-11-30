@@ -21,6 +21,7 @@ import meteordevelopment.meteorclient.events.packets.PacketEvent;
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.settings.BoolSetting;
+import meteordevelopment.meteorclient.settings.IntSetting;
 import meteordevelopment.meteorclient.settings.Setting;
 import meteordevelopment.meteorclient.settings.SettingGroup;
 import meteordevelopment.meteorclient.systems.friends.Friends;
@@ -29,6 +30,7 @@ import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.meteorclient.systems.modules.combat.AutoLog;
 import meteordevelopment.meteorclient.systems.modules.misc.AutoReconnect;
 import meteordevelopment.orbit.EventHandler;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
@@ -42,6 +44,7 @@ import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Final;
@@ -50,13 +53,13 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import xyz.thm.addon.modules.HighwayBuilderTHM;
 import xyz.thm.addon.modules.THMHwyMonitor;
 import xyz.thm.addon.utils.server.ServerReconnectService;
 
 import java.util.Set;
-import java.util.UUID;
 
 import static meteordevelopment.meteorclient.MeteorClient.mc;
 
@@ -66,6 +69,7 @@ public class AutoLogMixin {
     @Unique private Setting<Boolean> thm$disableHighwayBuilder;
     @Unique private Setting<Boolean> thm$onlyMainServer;
     @Unique private Setting<Boolean> thm$fastChecks;
+    @Unique private Setting<Integer> thm$trustedRange;
 
     // Network-thread state: packets reach it before the main thread applies them.
     @Unique private final Int2ObjectMap<Pair<EntityType<?>, Vec3>> thm$netEntities = new Int2ObjectOpenHashMap<>();
@@ -114,6 +118,16 @@ public class AutoLogMixin {
             .name("fast-checks")
             .description("Also checks every frame and on incoming packets, independent of FPS.")
             .defaultValue(true)
+            .build()
+        );
+
+        thm$trustedRange = sgThm.add(new IntSetting.Builder()
+            .name("trusted-range")
+            .description("Only-trusted logs only within this many blocks. 0 means any distance.")
+            .defaultValue(0)
+            .min(0)
+            .sliderRange(0, 128)
+            .visible(onlyTrusted::get)
             .build()
         );
     }
@@ -166,19 +180,39 @@ public class AutoLogMixin {
         if (!thm$isEnabled(thm$fastChecks) || thm$netLogged || !thm$allowedHere()) return;
 
         if (packet instanceof ClientboundSetHealthPacket p && p.getHealth() > 0 && p.getHealth() <= health.get()) {
-            thm$netLog(event.connection, "Health was lower than " + health.get() + ".");
+            thm$netLog(event.connection, Component.literal("Health was lower than " + health.get() + "."));
         } else if (packet instanceof ClientboundAddEntityPacket p) {
-            if (onlyTrusted.get() && p.getType() == EntityTypes.PLAYER && !thm$isTrusted(p.getUUID())) {
-                thm$netLog(event.connection, "Non-trusted player appeared in your render distance.");
-                return;
+            if (onlyTrusted.get() && p.getType() == EntityTypes.PLAYER && thm$withinTrustedRange(new Vec3(p.getX(), p.getY(), p.getZ()))) {
+                var connection = mc.getConnection();
+                PlayerInfo info = connection == null ? null : connection.getPlayerInfo(p.getUUID());
+                if (info == null || !Friends.get().isFriend(info)) {
+                    String name = info == null ? p.getUUID().toString() : info.getProfile().name();
+                    thm$netLog(event.connection, Component.literal("Non-trusted player '" + ChatFormatting.RED + name + ChatFormatting.WHITE + "' appeared in your render distance."));
+                    return;
+                }
             }
             if (!entities.get().contains(p.getType())) return;
             synchronized (thm$netEntities) {
                 // ponytail: spawn positions only; fine for crystals, moving entities fall back to the main-thread checks.
                 thm$netEntities.put(p.getId(), Pair.of(p.getType(), new Vec3(p.getX(), p.getY(), p.getZ())));
-                if (thm$entityLimitHit(p.getType())) thm$netLog(event.connection, "Number of selected entities within range exceeded the limit.");
+                if (thm$entityLimitHit(p.getType())) thm$netLog(event.connection, Component.literal("Number of selected entities within range exceeded the limit."));
             }
         }
+    }
+
+    // Players outside trusted-range count as friends for Meteor's only-trusted tick check.
+    @Redirect(method = "onTick", at = @At(value = "INVOKE", target = "Lmeteordevelopment/meteorclient/systems/friends/Friends;isFriend(Lnet/minecraft/world/entity/player/Player;)Z"))
+    private boolean thm$isFriendInRange(Friends friends, Player player) {
+        return friends.isFriend(player) || !thm$withinTrustedRange(player.position());
+    }
+
+    @Unique
+    private boolean thm$withinTrustedRange(Vec3 target) {
+        int range = thm$trustedRange == null ? 0 : thm$trustedRange.get();
+        if (range <= 0) return true;
+        Vec3 pos = thm$netPos;
+        if (pos == null && mc.player != null) pos = mc.player.position();
+        return pos == null || target.distanceToSqr(pos) <= (double) range * range;
     }
 
     @Unique
@@ -186,13 +220,6 @@ public class AutoLogMixin {
         synchronized (thm$netEntities) { thm$netEntities.clear(); }
         thm$netGameType = type;
         thm$netPos = null;
-    }
-
-    @Unique
-    private boolean thm$isTrusted(UUID uuid) {
-        var connection = mc.getConnection();
-        PlayerInfo info = connection == null ? null : connection.getPlayerInfo(uuid);
-        return info != null && Friends.get().isFriend(info);
     }
 
     @Unique
@@ -210,14 +237,14 @@ public class AutoLogMixin {
     }
 
     @Unique
-    private void thm$netLog(Connection connection, String reason) {
+    private void thm$netLog(Connection connection, Component reason) {
         thm$netLogged = true;
-        Component text = Component.literal("[AutoLog] " + reason);
+        Component text = Component.literal("[AutoLog] ").append(reason);
         connection.disconnect(text);
 
         mc.execute(() -> {
             thm$netLogged = false;
-            if (thm$isEnabled(thm$disableHwyMonitorReconnect)) thm$prepareHwyMonitorTerminalLogout(reason);
+            if (thm$isEnabled(thm$disableHwyMonitorReconnect)) thm$prepareHwyMonitorTerminalLogout(reason.getString());
             if (thm$isEnabled(thm$disableHwyMonitorReconnect) || toggleAutoReconnect.get()) thm$forceAutoReconnectOff();
             Module self = (Module) (Object) this;
             if (toggleOff.get() && self.isActive()) self.toggle();

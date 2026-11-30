@@ -65,6 +65,7 @@ import xyz.thm.addon.mixin.accessor.ClientPlayerInteractionManagerTHMAccessor;
 import xyz.thm.addon.mixin.accessor.PlayerInventoryAccessor;
 import xyz.thm.addon.settings.DescribedOption;
 import xyz.thm.addon.system.THMSystem;
+import xyz.thm.addon.utils.DeepSwapManager;
 import xyz.thm.addon.utils.InventoryManager;
 import xyz.thm.addon.utils.RangeUtils;
 import xyz.thm.addon.utils.SwapManager;
@@ -301,6 +302,27 @@ public class Speedmine extends Module {
         .onChanged(enabled -> resetRebreakMonitor())
         .build());
 
+    private final Setting<Boolean> antiBreak = sgMine.add(new BoolSetting.Builder()
+        .name("anti-break")
+        .description("Skip tools that are about to break.")
+        .defaultValue(true)
+        .build());
+
+    private final Setting<Integer> minDurability = sgMine.add(new IntSetting.Builder()
+        .name("min-durability")
+        .description("Lowest remaining durability a tool may mine with.")
+        .defaultValue(10)
+        .sliderRange(1, 100)
+        .min(1)
+        .visible(antiBreak::get)
+        .build());
+
+    private final Setting<Boolean> inventoryTools = sgMine.add(new BoolSetting.Builder()
+        .name("inventory-tools")
+        .description("Move a better tool from the inventory into the hotbar.")
+        .defaultValue(true)
+        .build());
+
     public final Setting<Boolean> silentSwap = sgMine.add(new BoolSetting.Builder()
         .name("silent-swap")
         .description("Swap to the best tool via packet without visually changing your held item.")
@@ -465,6 +487,7 @@ public class Speedmine extends Module {
     public void onDeactivate() {
         restoreAirGround();
         releaseHeldSlot();
+        DeepSwapManager.get().restore(this);
         primary            = null;
         secondary          = null;
         lastBrokenPos      = null;
@@ -678,16 +701,18 @@ public class Speedmine extends Module {
         }
         // Placers can refill predicted air after our Pre handler.
         rebreakReplacement();
+        boolean mining = primary != null || secondary != null || !queue.isEmpty();
+        boolean rebreakArmed = autoRebreak.get() && rebreakMode.get() != RebreakMode.Off && rebreakMode.get().isPrimed(lastBreakConfirmed) && lastBrokenPos != null
+            && lastBrokenPos.equals(lastStartedPos) && !outOfRange(lastBrokenPos);
+        boolean replacement = rebreakArmed && BlockUtils.canBreak(lastBrokenPos, mc.level.getBlockState(lastBrokenPos));
+        boolean pending = !pendingBreaks.isEmpty();
+        // Keep a staged tool while rebreak is armed instead of swapping it back after every break.
+        if (!mining && !pending && !rebreakArmed) DeepSwapManager.get().restore(this);
         if (heldSlot == -1) return;
         if (!silentSwap.get() || shouldPauseMining()) {
             releaseHeldSlot();
             return;
         }
-        boolean mining = primary != null || secondary != null || !queue.isEmpty();
-        boolean replacement = autoRebreak.get() && rebreakMode.get() != RebreakMode.Off && rebreakMode.get().isPrimed(lastBreakConfirmed) && lastBrokenPos != null
-            && lastBrokenPos.equals(lastStartedPos)
-            && !outOfRange(lastBrokenPos) && BlockUtils.canBreak(lastBrokenPos, mc.level.getBlockState(lastBrokenPos));
-        boolean pending = !pendingBreaks.isEmpty();
         idleTicks = mining || pending ? 0 : Math.min(IDLE_RELEASE_TICKS, idleTicks + 1);
         // Check after this tick's placements before releasing the keep-mode hold.
         SwapMode mode = validationToolSlot() != -1 ? SwapMode.ToolHold : swapMode.get();
@@ -919,7 +944,7 @@ public class Speedmine extends Module {
     /** Restores the previous server slot, including an existing silent hold. */
     public void withSilentTool(BlockState state, Runnable action) {
         if (mc.player == null) { action.run(); return; }
-        int best = findBestHotbarSlot(state);
+        int best = findBestToolSlot(state, 9);
         if (best != -1) SwapManager.get().withSlot(this, best, SwapManager.MINING, true, multitask.get(), action);
     }
 
@@ -1243,7 +1268,7 @@ public class Speedmine extends Module {
 
     private void equipBestTool(BlockState state) {
         if (silentSwap.get()) return;
-        int slot = findBestHotbarSlot(state);
+        int slot = findBestToolSlot(state, 9);
         if (slot != -1 && mc.player != null) {
             ((PlayerInventoryAccessor) mc.player.getInventory()).setSelectedSlot(slot);
             InventoryManager inventory = InventoryManager.getInstance();
@@ -1251,12 +1276,23 @@ public class Speedmine extends Module {
         }
     }
 
-    private int findBestHotbarSlot(BlockState state) {
+    // Staging only while idle: the swap could move another break's hotbar tool.
+    private int toolSlot(BlockState state) {
+        int best = findBestToolSlot(state, inventoryTools.get() && primary == null && secondary == null ? 36 : 9);
+        if (best < 9) return best;
+        int staged = DeepSwapManager.get().stage(this, best, multitask.get());
+        return staged >= 0 ? staged : findBestToolSlot(state, 9);
+    }
+
+    // Hotbar first, so ties keep the hotbar tool.
+    private int findBestToolSlot(BlockState state, int slots) {
         if (mc.player == null) return -1;
         int   best      = -1;
         float bestSpeed = -1;
-        for (int i = 0; i < 9; i++) {
+        for (int i = 0; i < slots; i++) {
             ItemStack stack = mc.player.getInventory().getItem(i);
+            if (antiBreak.get() && stack.isDamageableItem()
+                && stack.getMaxDamage() - stack.getDamageValue() <= minDurability.get()) continue;
             float s = stack.getDestroySpeed(state);
             if (s > 1) {
                 for (var entry : stack.getEnchantments().entrySet()) {
@@ -1569,7 +1605,7 @@ public class Speedmine extends Module {
             this.state          = state;
             this.hardness       = mc.level != null ? state.getDestroySpeed(mc.level, pos) : 0;
             this.isPrimary      = isPrimary;
-            this.startSlot      = findBestHotbarSlot(state);
+            this.startSlot      = toolSlot(state);
             this.startMs        = System.currentTimeMillis();
             this.tickDamage     = calcDelta();
             this.instaBreak     = tickDamage >= 1.0f;
