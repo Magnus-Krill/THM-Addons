@@ -37,7 +37,7 @@ The wrapper uses Gradle 9.8.2 with Loom 1.19.3. Dependency versions live in `gra
   JUnit schedules `MinecraftStartupTest` first alongside the Java tests. It runs four isolated
   clients concurrently, testing OpenGL and Vulkan with and without Patchy. Each verifies its
   backend and closes after one second at the main menu. Missing startup, crashes and a three-minute timeout fail.
-  JUnit targets 16 concurrent test classes. Other test methods in each class run sequentially by default.
+  JUnit runs one concurrent test class per CPU thread. Other test methods in each class run sequentially by default.
 - `./gradlew checkBuildRules` — standalone block-state checks for Baritone build rules; initializes vanilla registries without starting a client.
 - `./gradlew checkShaders` — OpenGL/Vulkan compiler and linker tests for backgrounds, blur, and
   trip shaders. Requires `glslangValidator` on PATH (`glslang` on Arch, `glslang-tools` on Ubuntu).

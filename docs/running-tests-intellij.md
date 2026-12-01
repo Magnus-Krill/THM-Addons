@@ -52,7 +52,7 @@ fail the build; no separate test command or script is required.
 
 For a background build and test run on Linux, use `tools/scripts/test-async.sh`. It returns immediately
 and prints the log and result paths. The result file appears when finished: `0` means success.
-JUnit targets 16 concurrent test classes. Methods within each class run sequentially by default.
+JUnit runs one concurrent test class per CPU thread. Methods within each class run sequentially by default.
 
 JUnit schedules `MinecraftStartupTest` first alongside the other Java tests. It starts four clients
 concurrently, testing OpenGL and Vulkan with and without Patchy. Each uses its own directory under
