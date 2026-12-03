@@ -14,6 +14,8 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.mixin.meteor;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import it.unimi.dsi.fastutil.Pair;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
@@ -45,6 +47,7 @@ import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Final;
@@ -57,6 +60,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import xyz.thm.addon.modules.HighwayBuilderTHM;
 import xyz.thm.addon.modules.THMHwyMonitor;
+import xyz.thm.addon.utils.ThmMembers;
 import xyz.thm.addon.utils.server.ServerReconnectService;
 
 import java.util.Set;
@@ -68,6 +72,7 @@ public class AutoLogMixin {
     @Unique private Setting<Boolean> thm$disableHwyMonitorReconnect;
     @Unique private Setting<Boolean> thm$disableHighwayBuilder;
     @Unique private Setting<Boolean> thm$onlyMainServer;
+    @Unique private Setting<Boolean> thm$trustThmMembers;
     @Unique private Setting<Boolean> thm$fastChecks;
     @Unique private Setting<Integer> thm$trustedRange;
 
@@ -111,6 +116,13 @@ public class AutoLogMixin {
             .name("only-main-server")
             .description("Only logs out in Survival, never in lobbies.")
             .defaultValue(false)
+            .build()
+        );
+
+        thm$trustThmMembers = sgThm.add(new BoolSetting.Builder()
+            .name("trust-thm-members")
+            .description("Treats THM members as trusted for Only Trusted.")
+            .defaultValue(true)
             .build()
         );
 
@@ -185,7 +197,7 @@ public class AutoLogMixin {
             if (onlyTrusted.get() && p.getType() == EntityTypes.PLAYER && thm$withinTrustedRange(new Vec3(p.getX(), p.getY(), p.getZ()))) {
                 var connection = mc.getConnection();
                 PlayerInfo info = connection == null ? null : connection.getPlayerInfo(p.getUUID());
-                if (info == null || !Friends.get().isFriend(info)) {
+                if (info == null || !Friends.get().isFriend(info) && !thm$isTrustedMember(info.getProfile().name())) {
                     String name = info == null ? p.getUUID().toString() : info.getProfile().name();
                     thm$netLog(event.connection, Component.literal("Non-trusted player '" + ChatFormatting.RED + name + ChatFormatting.WHITE + "' appeared in your render distance."));
                     return;
@@ -213,6 +225,17 @@ public class AutoLogMixin {
         Vec3 pos = thm$netPos;
         if (pos == null && mc.player != null) pos = mc.player.position();
         return pos == null || target.distanceToSqr(pos) <= (double) range * range;
+    }
+
+    @WrapOperation(method = "onTick", at = @At(value = "INVOKE",
+        target = "Lmeteordevelopment/meteorclient/systems/friends/Friends;isFriend(Lnet/minecraft/world/entity/player/Player;)Z"))
+    private boolean thm$trustMembers(Friends friends, Player player, Operation<Boolean> original) {
+        return original.call(friends, player) || thm$isTrustedMember(player.getGameProfile().name());
+    }
+
+    @Unique
+    private boolean thm$isTrustedMember(String name) {
+        return thm$isEnabled(thm$trustThmMembers) && ThmMembers.isThmMember(name);
     }
 
     @Unique

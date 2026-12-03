@@ -246,8 +246,11 @@ public final class ThmMembers {
     }
 
     public static synchronized boolean isThmMember(Player player) {
-        if (player == null) return false;
-        Member member = getMemberByMcName(player.getGameProfile().name());
+        return player != null && isThmMember(player.getGameProfile().name());
+    }
+
+    public static synchronized boolean isThmMember(String mcName) {
+        Member member = getMemberByMcName(mcName);
         if (member == null) return false;
         return !isKillOnSight(member) && !isIgnore(member);
     }
