@@ -25,7 +25,7 @@ import xyz.thm.addon.system.THMSystem;
 /** Expand and collapse sounds for category windows and setting sections. */
 @Mixin(value = {WWindow.class, WSection.class}, remap = false)
 public abstract class WSectionSoundMixin {
-    @Shadow protected boolean expanded;
+    @Shadow(remap = false) protected boolean expanded;
 
     @Inject(method = "setExpanded", at = @At("HEAD"))
     private void thm$expandSound(boolean expanded, CallbackInfo ci) {

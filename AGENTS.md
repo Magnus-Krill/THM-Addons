@@ -332,6 +332,8 @@ update while open; existing saved kit strings remain readable. Restock keeps its
 
 Background shaders use a cached texture with separate resolution/FPS settings in THM Menu. Keep shader updates independent of GUI frame rate and invalidate the texture on shader or size changes.
 Apply title-window blur in the panorama callback after the background draw; an earlier GUI pass can reach `prepare()` before the background exists.
+Inline-source Blaze3D pipelines call `precompilePipeline` with their source before each use: resource reloads clear the cache and recompile from resource files.
+The title window's `window-style` defaults to THM, picks any registered GUI theme or follows the active one. `MenuLook` maps theme shapes in window pixels through `BepRender`; Catppuccin is read reflectively. Liquid Glass draws its pane in the panorama callback instead of the blur.
 
 **Rendering:** Every render call goes through the THM helpers — never `event.renderer.*` or
 `Renderer2D` directly, so the optimizations live in one place:

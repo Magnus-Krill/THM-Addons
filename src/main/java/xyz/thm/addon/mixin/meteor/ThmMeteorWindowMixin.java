@@ -73,7 +73,7 @@ public abstract class ThmMeteorWindowMixin extends WWindow {
         int y1 = (int) Math.round(y / sf);
         int x2 = (int) Math.round((x + width) / sf);
         int y2 = (int) Math.round((y + visibleHeight) / sf);
-        ShaderBackground.renderBlurredRegion(x1, y1, x2, y2, strength);
+        ShaderBackground.renderBlurredRegion(x1, y1, x2, y2, strength, 0);
     }
 
     @Redirect(method = "onRender", at = @At(value = "INVOKE", target = "Lmeteordevelopment/meteorclient/gui/renderer/GuiRenderer;quad(DDDDLmeteordevelopment/meteorclient/utils/render/color/Color;)V"))

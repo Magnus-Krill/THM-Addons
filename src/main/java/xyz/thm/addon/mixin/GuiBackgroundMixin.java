@@ -81,9 +81,10 @@ public abstract class GuiBackgroundMixin {
         THMSystem system = THMSystem.get();
         if (mc.gui.screen() instanceof TitleScreen screen && system != null
             && system.mainMenuWindow.get() && !MainMenuFx.previewMode) {
-            int strength = system.mainMenuBlur.get();
             int[] bounds = MainMenuFx.windowBounds(screen.width, screen.height);
-            boolean blurred = ShaderBackground.renderBlurredRegion(bounds[0], bounds[1], bounds[2], bounds[3], strength);
+            if (MainMenuFx.drawGlass(bounds)) return;
+            int strength = system.mainMenuBlur.get();
+            boolean blurred = ShaderBackground.renderBlurredRegion(bounds[0], bounds[1], bounds[2], bounds[3], strength, (float) MainMenuFx.windowRadius());
             if (strength != thm$lastBlurStrength || blurred != thm$lastBlurDrawn) {
                 thm$lastBlurStrength = strength;
                 thm$lastBlurDrawn = blurred;

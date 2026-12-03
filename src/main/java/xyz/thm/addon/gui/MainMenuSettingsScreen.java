@@ -51,6 +51,7 @@ public class MainMenuSettingsScreen extends Screen {
     // no right-click). -1 width means "not currently shown" (random mode shows the pool grid
     // instead).
     private int shaderChoiceX, shaderChoiceY, shaderChoiceWidth = -1, shaderChoiceHeight;
+    private Button styleButton;
 
     public MainMenuSettingsScreen(Screen parent) {
         super(Component.literal("THM Menu"));
@@ -84,8 +85,13 @@ public class MainMenuSettingsScreen extends Screen {
             v -> system.mainMenuWindow.set(v));
         y = addCheckbox("Join 6b6t Button", system.mainMenuJoin6b6t.get(), contentX + checkboxWidth + 4, y,
             contentWidth - checkboxWidth - 4, v -> system.mainMenuJoin6b6t.set(v));
-        y = addCheckbox("Particle Trail", system.mainMenuParticles.get(), contentX, y, contentWidth,
+        addCheckbox("Particle Trail", system.mainMenuParticles.get(), contentX, y, checkboxWidth,
             v -> system.mainMenuParticles.set(v));
+        styleButton = this.addRenderableWidget(Button.builder(Component.literal("Window: " + system.mainMenuStyle.get()), b -> cycleStyle(1))
+            .bounds(contentX + checkboxWidth + 4, y, contentWidth - checkboxWidth - 4, 20)
+            .build());
+        ThmStyledButtons.mark(styleButton);
+        y += ROW_HEIGHT;
         y = addCheckbox("Random Shader", random, contentX, y, contentWidth, v -> {
             system.shaderRandom.set(v);
             this.rebuildWidgets();
@@ -176,7 +182,18 @@ public class MainMenuSettingsScreen extends Screen {
             cycleShaderChoice(-1);
             return true;
         }
+        if (click.button() == GLFW_MOUSE_BUTTON_RIGHT && styleButton != null && styleButton.isMouseOver(click.x(), click.y())) {
+            cycleStyle(-1);
+            return true;
+        }
         return super.mouseClicked(click, doubled);
+    }
+
+    private void cycleStyle(int direction) {
+        THMSystem system = THMSystem.get();
+        List<String> styles = List.of(MainMenuFx.windowStyles());
+        system.mainMenuStyle.set(styles.get(Math.floorMod(styles.indexOf(system.mainMenuStyle.get()) + direction, styles.size())));
+        styleButton.setMessage(Component.literal("Window: " + system.mainMenuStyle.get()));
     }
 
     private void cycleShaderChoice(int direction) {

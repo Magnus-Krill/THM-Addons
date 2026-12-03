@@ -107,7 +107,12 @@ class BlurBackground {
         out vec4 fragColor;
         void main() {
             vec2 localUV = (gl_FragCoord.xy - rectPixels.xy) / rectPixels.zw;
-            fragColor = texture(InSampler, localUV);
+            // fbSize.z is the corner radius in pixels.
+            vec2 p = gl_FragCoord.xy - rectPixels.xy - rectPixels.zw * 0.5;
+            float radius = min(fbSize.z, min(rectPixels.z, rectPixels.w) * 0.5);
+            vec2 q = abs(p) - rectPixels.zw * 0.5 + radius;
+            float distance = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
+            fragColor = vec4(texture(InSampler, localUV).rgb, clamp(0.5 - distance, 0.0, 1.0));
         }
         """;
 
@@ -277,7 +282,7 @@ class BlurBackground {
      *           MainMenuFx.windowBounds).
      * @return true if it drew.
      */
-    static boolean renderRegion(int strength, int x1, int y1, int x2, int y2) {
+    static boolean renderRegion(int strength, int x1, int y1, int x2, int y2, float cornerRadius) {
         GpuDevice device = RenderSystem.getDevice();
         if (!ensurePipelines(device)) return false;
 
@@ -303,7 +308,7 @@ class BlurBackground {
 
         float radius = Math.max(1f, strength / 100f * MAX_RADIUS);
         CommandEncoder encoder = device.createCommandEncoder();
-        writeRect(encoder, px1, py1, pw, ph, framebuffer.width, framebuffer.height, 0, 0);
+        writeRect(encoder, px1, py1, pw, ph, framebuffer.width, framebuffer.height, cornerRadius, 0);
 
         // Pass 1: sample the window's region out of the main framebuffer, downscaled into A.
         drawFullscreen(encoder, extractPipeline, viewA, "BlitRect", rectBuffer, mainView);
@@ -334,7 +339,7 @@ class BlurBackground {
         GpuDevice device = RenderSystem.getDevice();
         if (!ensurePipelines(device)) return false;
         if (glassPipeline == null) {
-            RenderPipeline pipeline = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
+            glassPipeline = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
                 .withLocation(Identifier.fromNamespaceAndPath(THMAddon.MOD_ID, "glass"))
                 .withVertexShader(VSH_ID)
                 .withFragmentShader(GLASS_FSH_ID)
@@ -342,10 +347,9 @@ class BlurBackground {
                 .withBindGroupLayout(BindGroupLayout.builder().withUniform("BlitRect", UniformType.UNIFORM_BUFFER).build())
                 .withBindGroupLayout(BindGroupLayout.builder().withSampler("InSampler").build())
                 .build();
-            if (!device.precompilePipeline(pipeline, BlurBackground::shaderSource).isValid()) {
-                throw new IllegalStateException("Glass shader failed to compile");
-            }
-            glassPipeline = pipeline;
+        }
+        if (!device.precompilePipeline(glassPipeline, BlurBackground::shaderSource).isValid()) {
+            throw new IllegalStateException("Glass shader failed to compile");
         }
 
         Minecraft mc = Minecraft.getInstance();
@@ -454,38 +458,44 @@ class BlurBackground {
     }
 
     private static boolean ensurePipelines(GpuDevice device) {
-        if (pipelinesValid != null) return pipelinesValid;
+        if (pipelinesValid == Boolean.FALSE) return false;
+        if (blurPipeline == null) {
+            blurPipeline = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
+                .withLocation(Identifier.fromNamespaceAndPath(THMAddon.MOD_ID, "blur_pass"))
+                .withVertexShader(VSH_ID)
+                .withFragmentShader(BLUR_FSH_ID)
+                .withBindGroupLayout(BindGroupLayout.builder().withUniform("BlurParams", UniformType.UNIFORM_BUFFER).build())
+                .withBindGroupLayout(BindGroupLayout.builder().withSampler("InSampler").build())
+                .build();
 
-        blurPipeline = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
-            .withLocation(Identifier.fromNamespaceAndPath(THMAddon.MOD_ID, "blur_pass"))
-            .withVertexShader(VSH_ID)
-            .withFragmentShader(BLUR_FSH_ID)
-            .withBindGroupLayout(BindGroupLayout.builder().withUniform("BlurParams", UniformType.UNIFORM_BUFFER).build())
-            .withBindGroupLayout(BindGroupLayout.builder().withSampler("InSampler").build())
-            .build();
+            blitPipeline = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
+                .withLocation(Identifier.fromNamespaceAndPath(THMAddon.MOD_ID, "blur_blit"))
+                .withVertexShader(VSH_ID)
+                .withFragmentShader(BLIT_FSH_ID)
+                .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+                .withBindGroupLayout(BindGroupLayout.builder().withUniform("BlitRect", UniformType.UNIFORM_BUFFER).build())
+                .withBindGroupLayout(BindGroupLayout.builder().withSampler("InSampler").build())
+                .build();
 
-        blitPipeline = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
-            .withLocation(Identifier.fromNamespaceAndPath(THMAddon.MOD_ID, "blur_blit"))
-            .withVertexShader(VSH_ID)
-            .withFragmentShader(BLIT_FSH_ID)
-            .withBindGroupLayout(BindGroupLayout.builder().withUniform("BlitRect", UniformType.UNIFORM_BUFFER).build())
-            .withBindGroupLayout(BindGroupLayout.builder().withSampler("InSampler").build())
-            .build();
-
-        extractPipeline = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
-            .withLocation(Identifier.fromNamespaceAndPath(THMAddon.MOD_ID, "blur_extract"))
-            .withVertexShader(VSH_ID)
-            .withFragmentShader(EXTRACT_FSH_ID)
-            .withBindGroupLayout(BindGroupLayout.builder().withUniform("BlitRect", UniformType.UNIFORM_BUFFER).build())
-            .withBindGroupLayout(BindGroupLayout.builder().withSampler("InSampler").build())
-            .build();
-
-        boolean blurOk = device.precompilePipeline(blurPipeline, BlurBackground::shaderSource).isValid();
-        boolean blitOk = device.precompilePipeline(blitPipeline, BlurBackground::shaderSource).isValid();
-        boolean extractOk = device.precompilePipeline(extractPipeline, BlurBackground::shaderSource).isValid();
-        pipelinesValid = blurOk && blitOk && extractOk;
+            extractPipeline = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
+                .withLocation(Identifier.fromNamespaceAndPath(THMAddon.MOD_ID, "blur_extract"))
+                .withVertexShader(VSH_ID)
+                .withFragmentShader(EXTRACT_FSH_ID)
+                .withBindGroupLayout(BindGroupLayout.builder().withUniform("BlitRect", UniformType.UNIFORM_BUFFER).build())
+                .withBindGroupLayout(BindGroupLayout.builder().withSampler("InSampler").build())
+                .build();
+        }
+        pipelinesValid = compiled();
         if (!pipelinesValid) THMAddon.LOG.warn("[THM] Main-menu window blur shaders failed to compile, disabling blur");
         return pipelinesValid;
+    }
+
+    // Resource reloads clear the pipeline cache and recompile from resource files, which lack these inline sources.
+    private static boolean compiled() {
+        GpuDevice device = RenderSystem.getDevice();
+        return device.precompilePipeline(blurPipeline, BlurBackground::shaderSource).isValid()
+            && device.precompilePipeline(blitPipeline, BlurBackground::shaderSource).isValid()
+            && device.precompilePipeline(extractPipeline, BlurBackground::shaderSource).isValid();
     }
 
     private static String shaderSource(Identifier id, ShaderType type) {

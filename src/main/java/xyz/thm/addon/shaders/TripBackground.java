@@ -177,23 +177,24 @@ class TripBackground {
     }
 
     private static boolean ensurePipelines(GpuDevice device) {
-        if (pipelinesValid != null) return pipelinesValid;
+        if (pipelinesValid == Boolean.FALSE) return false;
+        // Resource reloads clear the pipeline cache and recompile from resource files, which lack these inline sources.
+        if (copyPipeline == null) {
+            copyPipeline = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
+                .withLocation(Identifier.fromNamespaceAndPath(THMAddon.MOD_ID, "trip_copy"))
+                .withVertexShader(VSH_ID)
+                .withFragmentShader(COPY_FSH_ID)
+                .withBindGroupLayout(BindGroupLayout.builder().withSampler("InSampler").build())
+                .build();
 
-        copyPipeline = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
-            .withLocation(Identifier.fromNamespaceAndPath(THMAddon.MOD_ID, "trip_copy"))
-            .withVertexShader(VSH_ID)
-            .withFragmentShader(COPY_FSH_ID)
-            .withBindGroupLayout(BindGroupLayout.builder().withSampler("InSampler").build())
-            .build();
-
-        tripPipeline = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
-            .withLocation(Identifier.fromNamespaceAndPath(THMAddon.MOD_ID, "trip_draw"))
-            .withVertexShader(VSH_ID)
-            .withFragmentShader(TRIP_FSH_ID)
-            .withBindGroupLayout(BindGroupLayout.builder().withUniform("TripParams", UniformType.UNIFORM_BUFFER).build())
-            .withBindGroupLayout(BindGroupLayout.builder().withSampler("InSampler").build())
-            .build();
-
+            tripPipeline = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
+                .withLocation(Identifier.fromNamespaceAndPath(THMAddon.MOD_ID, "trip_draw"))
+                .withVertexShader(VSH_ID)
+                .withFragmentShader(TRIP_FSH_ID)
+                .withBindGroupLayout(BindGroupLayout.builder().withUniform("TripParams", UniformType.UNIFORM_BUFFER).build())
+                .withBindGroupLayout(BindGroupLayout.builder().withSampler("InSampler").build())
+                .build();
+        }
         boolean copyOk = device.precompilePipeline(copyPipeline, TripBackground::shaderSource).isValid();
         boolean tripOk = device.precompilePipeline(tripPipeline, TripBackground::shaderSource).isValid();
         pipelinesValid = copyOk && tripOk;

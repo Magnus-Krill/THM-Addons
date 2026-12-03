@@ -51,6 +51,7 @@
     "accessor.RenderSetupAccessor",
     "accessor.RenderTypeAccessor",
     "accessor.UpdateSelectedSlotS2CPacketAccessor",
+    "accessor.GuiThemesAccessor",
     "accessor.WSectionAccessor",
     "meteor.AnchorAuraMixin",
     "meteor.AutoEatMixin",

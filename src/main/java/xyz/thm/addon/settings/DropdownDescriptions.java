@@ -79,6 +79,7 @@ public final class DropdownDescriptions {
             };
             case "thm-cape" -> value.equals("None") ? "Hide your THM cape." : "Use this THM cape.";
             case "shader" -> value.equals("None") ? "Use the vanilla panorama." : "Use this menu background shader.";
+            case "window-style" -> value.equals("GUI Theme") ? "Match the active GUI theme." : "Use this theme's look.";
             case "kit", "send-kit" -> {
                 KitbotKitCatalog.Kit kit = KitbotKitCatalog.find(value.toString());
                 yield kit == null ? "Kit catalog unavailable." : kit.description();

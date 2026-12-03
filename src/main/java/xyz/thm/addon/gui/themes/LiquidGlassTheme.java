@@ -400,6 +400,12 @@ public final class LiquidGlassTheme extends MeteorGuiTheme implements RecolorGui
         BepRender.fill(renderer, x, y, width, height, radius, FALLBACK);
     }
 
+    /** Glass pane in GUI-scaled coordinates, drawn before the vanilla GUI. */
+    public boolean drawWindowGlass(int x, int y, int width, int height, double radius) {
+        double s = mc.getWindow().getGuiScale();
+        return ShaderBackground.renderGlass(new GlassPane(x * s, y * s, width * s, height * s, radius, 1.8f, glassTint.get()), 1, true);
+    }
+
     public void drawControl(GuiRenderer renderer, WWidget widget, Color border, Color fill) {
         double radius = Math.min(widget.height / 2, scale(10));
         boolean field = widget instanceof WTextBox;

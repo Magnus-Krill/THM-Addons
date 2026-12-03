@@ -23,6 +23,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.CompoundTag;
 import xyz.thm.addon.THMAddon;
 import xyz.thm.addon.gui.ClickGuiAnimation;
+import xyz.thm.addon.gui.MainMenuFx;
 import xyz.thm.addon.modules.HighwayBuilderTHM;
 import xyz.thm.addon.settings.GuiSoundSettings;
 import xyz.thm.addon.settings.DescribedOption;
@@ -273,6 +274,14 @@ public class THMSystem extends System<THMSystem> {
         .name("styled-window")
         .description("Shows the BleachHack-styled window frame on the title screen.")
         .defaultValue(true)
+        .build()
+    );
+
+    public final Setting<String> mainMenuStyle = sgMainMenu.add(new ProvidedStringSetting.Builder()
+        .name("window-style")
+        .description("GUI theme the title screen window looks like.")
+        .defaultValue("THM")
+        .supplier(MainMenuFx::windowStyles)
         .build()
     );
 

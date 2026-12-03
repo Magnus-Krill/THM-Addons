@@ -126,11 +126,11 @@ public class ShaderBackground {
      * none active (e.g. "None" chosen, or random with no candidates), BlurBackground falls back
      * to blurring whatever's already in that region of the framebuffer (the vanilla panorama).
      */
-    public static boolean renderBlurredRegion(int x1, int y1, int x2, int y2, int strength) {
+    public static boolean renderBlurredRegion(int x1, int y1, int x2, int y2, int strength, float radius) {
         if (strength <= 0 || blurBroken) return false;
 
         try {
-            return BlurBackground.renderRegion(strength, x1, y1, x2, y2);
+            return BlurBackground.renderRegion(strength, x1, y1, x2, y2, radius);
         } catch (Throwable t) {
             THMAddon.LOG.warn("[THM] Main-menu window blur failed, disabling it for this session", t);
             blurBroken = true;

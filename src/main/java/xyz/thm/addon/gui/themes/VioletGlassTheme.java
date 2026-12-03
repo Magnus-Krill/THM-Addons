@@ -25,7 +25,7 @@ import xyz.thm.addon.gui.RecolorGuiTheme;
 import xyz.thm.addon.gui.themes.bephax.BepRender;
 
 public final class VioletGlassTheme extends MeteorGuiTheme implements RecolorGuiTheme {
-    private final Setting<SettingColor> headerColor = settings.getGroup("Background").add(new ColorSetting.Builder()
+    public final Setting<SettingColor> headerColor = settings.getGroup("Background").add(new ColorSetting.Builder()
         .name("header-color")
         .description("Color of window headers.")
         .defaultValue(new SettingColor(0xF05D3262))

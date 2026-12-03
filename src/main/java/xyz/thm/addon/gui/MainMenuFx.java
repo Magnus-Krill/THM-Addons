@@ -14,6 +14,8 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.gui;
 
+import meteordevelopment.meteorclient.gui.GuiTheme;
+import meteordevelopment.meteorclient.gui.GuiThemes;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -28,6 +30,8 @@ import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.util.ARGB;
 import xyz.thm.addon.THMAddon;
+import xyz.thm.addon.gui.themes.LiquidGlassTheme;
+import xyz.thm.addon.mixin.accessor.GuiThemesAccessor;
 import xyz.thm.addon.system.THMSystem;
 import xyz.thm.addon.utils.THMUtils;
 
@@ -86,6 +90,59 @@ public class MainMenuFx {
     public static int bodyFill()       { return thmSide(); }
     public static int buttonFill()     { return withAlpha(ARGB.srgbLerp(0.7f, 0xff000000, thmColor()), 0xe0); }
     public static int buttonFillHover(){ return withAlpha(thmColor(), 0xe0); }
+
+    public static final String FOLLOW_THEME = "GUI Theme";
+
+    public static String[] windowStyles() {
+        String[] names = GuiThemes.getNames();
+        String[] styles = new String[names.length + 1];
+        styles[0] = FOLLOW_THEME;
+        System.arraycopy(names, 0, styles, 1, names.length);
+        return styles;
+    }
+
+    // Set each title-screen frame by GuiBackgroundMixin; the window then skips its own body and border.
+    private static boolean glassDrawn;
+
+    private static GuiTheme windowTheme() {
+        THMSystem sys = THMSystem.get();
+        String style = sys == null ? FOLLOW_THEME : sys.mainMenuStyle.get();
+        for (GuiTheme theme : GuiThemesAccessor.thm$getThemes()) {
+            if (theme.name.equals(style)) return theme;
+        }
+        return GuiThemes.get();
+    }
+
+    // Resolved at most every 100 ms; Catppuccin is read reflectively.
+    private static MenuLook look;
+    private static long lookAt;
+
+    private static MenuLook look() {
+        long now = System.nanoTime();
+        if (now - lookAt > 100_000_000L) {
+            look = MenuLook.of(windowTheme());
+            lookAt = now;
+        }
+        return look;
+    }
+
+    private static int accent() {
+        MenuLook l = look();
+        return l == null ? thmColor() : MenuLook.argb(l.accent());
+    }
+
+    /** Draws the Liquid Glass pane behind the title window; false when another style applies. */
+    public static boolean drawGlass(int[] bounds) {
+        glassDrawn = windowTheme() instanceof LiquidGlassTheme theme
+            && theme.drawWindowGlass(bounds[0], bounds[1], bounds[2] - bounds[0], bounds[3] - bounds[1], windowRadius());
+        return glassDrawn;
+    }
+
+    /** Corner radius of the title window in window pixels. */
+    public static double windowRadius() {
+        MenuLook l = look();
+        return l == null ? 0 : MenuLook.pixels(l.radius(), Minecraft.getInstance().getWindow().getGuiScale());
+    }
 
     // Header text above the buttons - edit this to change it. Defaults to "Minecraft" (the
     // word the vanilla logo it replaces used to show).
@@ -232,36 +289,37 @@ public class MainMenuFx {
         float scale = step < 24 ? 2f : HEADER_SCALE;
         int headerY = Math.min(y1 + (y2 - y1) / 4 - 25, titleRowTop(bounds, step) - (int) (10 * scale) - 13);
 
-        renderChrome(context, tr, x1, y1, x2, y2, "THM Addons");
-        renderBigTitle(context, tr, centerX, headerY, scale);
+        renderChrome(context, tr, x1, y1, x2, y2, "THM Addons", look(), glassDrawn);
+        renderBigTitle(context, tr, centerX, headerY, scale, accent());
 
         String version = "THM Addon v" + THMAddon.VERSION;
-        context.text(tr, version, centerX - tr.width(version) / 2, headerY + (int) (10 * scale) + 2, thmColor());
+        context.text(tr, version, centerX - tr.width(version) / 2, headerY + (int) (10 * scale) + 2, accent());
     }
 
     /** Mouse particle trail - draw this AFTER the screen's buttons so it drifts over everything. */
     public static void renderParticles(GuiGraphicsExtractor context) {
         if (!THMSystem.get().mainMenuParticles.get()) return;
 
+        int color = accent();
         for (Particle p : particles) {
             for (double[] pos : p.points) {
                 int px = (int) pos[0], py = (int) pos[1];
-                context.fill(px, py, px + 1, py + 1, thmColor());
+                context.fill(px, py, px + 1, py + 1, color);
             }
         }
     }
 
     /** BleachHack-styled flat button chrome, drawn in place of a repositioned vanilla button. */
     public static void renderButton(GuiGraphicsExtractor context, Font tr, int x1, int y1, int x2, int y2, String text, boolean hovered, boolean active) {
-        int fill = hovered && active ? buttonFillHover() : buttonFill();
+        MenuLook look = look();
+        if (look == null) {
+            border(context, x1, y1, x2, y2);
+            context.fill(x1 + 1, y1 + 1, x2 - 1, y2 - 1, hovered && active ? buttonFillHover() : buttonFill());
+        } else {
+            look.button(context, x1, y1, x2, y2, hovered && active);
+        }
 
-        context.fill(x1, y1 + 1, x1 + 1, y2 - 1, borderTop());
-        horizontalGradient(context, x1 + 1, y1, x2 - 1, y1 + 1, borderTop(), borderBottom());
-        context.fill(x2 - 1, y1 + 1, x2, y2 - 1, borderBottom());
-        horizontalGradient(context, x1 + 1, y2 - 1, x2 - 1, y2, borderTop(), borderBottom());
-        context.fill(x1 + 1, y1 + 1, x2 - 1, y2 - 1, fill);
-
-        int color = active ? 0xffffffff : 0xffa0a0a0;
+        int color = !active ? 0xffa0a0a0 : look == null ? 0xffffffff : MenuLook.argb(look.text());
         String label = tr.plainSubstrByWidth(text, Math.max(0, x2 - x1 - 8));
         int textWidth = tr.width(label);
         context.text(tr, label, x1 + (x2 - x1) / 2 - textWidth / 2, y1 + (y2 - y1) / 2 - 4, color);
@@ -273,13 +331,13 @@ public class MainMenuFx {
     // alpha explicitly set (THM_COLOR, -1, ...). Scaled via the same pushMatrix/translate/scale
     // wrapper as before, just with that one-byte bug fixed and a plain String instead of a
     // MutableText (no need for per-character styling here).
-    private static void renderBigTitle(GuiGraphicsExtractor context, Font tr, int centerX, int y, float scale) {
+    private static void renderBigTitle(GuiGraphicsExtractor context, Font tr, int centerX, int y, float scale, int color) {
         float textWidth = tr.width(HEADER_TEXT) * scale;
 
         context.pose().pushMatrix();
         context.pose().translate(centerX - textWidth / 2f, (float) y);
         context.pose().scale(scale, scale);
-        context.text(tr, HEADER_TEXT, 0, 0, thmColor());
+        context.text(tr, HEADER_TEXT, 0, 0, color);
         context.pose().popMatrix();
     }
 
@@ -289,20 +347,34 @@ public class MainMenuFx {
     // them here).
     // Public so MainMenuSettingsScreen (the non-Meteor settings screen) can reuse the same look.
     public static void renderChrome(GuiGraphicsExtractor context, Font tr, int x1, int y1, int x2, int y2, String title) {
-        context.fill(x1, y1 + 1, x1 + 1, y2 - 1, borderTop());
-        horizontalGradient(context, x1 + 1, y1, x2 - 1, y1 + 1, borderTop(), borderBottom());
-        context.fill(x2 - 1, y1 + 1, x2, y2 - 1, borderBottom());
-        horizontalGradient(context, x1 + 1, y2 - 1, x2 - 1, y2, borderTop(), borderBottom());
+        renderChrome(context, tr, x1, y1, x2, y2, title, look(), false);
+    }
 
-        context.fill(x1 + 1, y1 + 12, x2 - 1, y2 - 1, bodyFill());
-        horizontalGradient(context, x1 + 1, y1 + 1, x2 - 1, y1 + 12, titlebarLeft(), titlebarRight());
+    private static void renderChrome(GuiGraphicsExtractor context, Font tr, int x1, int y1, int x2, int y2, String title,
+                                     MenuLook look, boolean glassBehind) {
+        int text = -1;
+        if (look == null) {
+            border(context, x1, y1, x2, y2);
+            context.fill(x1 + 1, y1 + 12, x2 - 1, y2 - 1, bodyFill());
+            horizontalGradient(context, x1 + 1, y1 + 1, x2 - 1, y1 + 12, titlebarLeft(), titlebarRight());
+        } else {
+            look.window(context, x1, y1, x2, y2, 12, glassBehind && look.glass());
+            text = MenuLook.argb(look.text());
+        }
 
-        context.text(tr, title, x1 + 4, y1 + 3, -1);
+        context.text(tr, title, x1 + 4, y1 + 3, text);
 
         context.text(tr, "x", x2 - 10, y1 + 3, 0, false);
         context.text(tr, "x", x2 - 11, y1 + 2, -1, false);
         context.text(tr, "_", x2 - 21, y1 + 2, 0, false);
         context.text(tr, "_", x2 - 22, y1 + 1, -1, false);
+    }
+
+    private static void border(GuiGraphicsExtractor context, int x1, int y1, int x2, int y2) {
+        context.fill(x1, y1 + 1, x1 + 1, y2 - 1, borderTop());
+        horizontalGradient(context, x1 + 1, y1, x2 - 1, y1 + 1, borderTop(), borderBottom());
+        context.fill(x2 - 1, y1 + 1, x2, y2 - 1, borderBottom());
+        horizontalGradient(context, x1 + 1, y2 - 1, x2 - 1, y2, borderTop(), borderBottom());
     }
 
     /** Hit-box for the "x" glyph drawn by renderChrome, in the same x1/y1/x2/y2 coordinates. */

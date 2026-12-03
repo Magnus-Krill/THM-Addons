@@ -18,6 +18,7 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.gui.themes.bephax;
 
+import static meteordevelopment.meteorclient.MeteorClient.mc;
 import static com.mojang.blaze3d.platform.InputConstants.KEY_F;
 import static com.mojang.blaze3d.platform.InputConstants.MOD_CONTROL;
 import static com.mojang.blaze3d.platform.InputConstants.MOD_SUPER;
@@ -85,7 +86,8 @@ public class BepModulesScreen extends TabScreen {
         w.id = category.name;
         w.padding = 4;
         w.spacing = 0;
-        if (this.theme.categoryIcons()) {
+        // Item components are bound only once a world is loaded.
+        if (this.theme.categoryIcons() && mc.level != null) {
             w.beforeHeaderInit =
                     (wContainer) -> wContainer.add(this.theme.item(category.icon.get())).pad(2);
         }

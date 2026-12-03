@@ -77,3 +77,4 @@
 
 - Minecraft 26.2 item holders need bound default components before constructing `ItemStack`s in standalone checks. After vanilla bootstrap/lookup creation, apply `BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(lookup)`; game startup already performs component loading. Use registry-aware `ItemStack.CODEC` for saved loadouts.
 - `GuiGraphicsExtractor.item` funnels through its private `(LivingEntity, Level, ItemStack, int, int, int)` overload in 26.2. Contents badges must prevent recursion and render through `RenderUtilsTHM`, without OpenGL calls.
+- Resource reloads (e.g. joining a world) call `GpuDevice.clearPipelineCache()`; `setPipeline` then recompiles from resource files. Pipelines with inline shader sources become invalid unless `precompilePipeline(pipeline, source)` runs again first. It is a cache lookup when already compiled.
