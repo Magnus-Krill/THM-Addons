@@ -19,7 +19,6 @@ import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import xyz.thm.addon.gui.RecolorGuiTheme;
 
 public class LambdaTheme extends MeteorGuiTheme implements RecolorGuiTheme {
-    public static final LambdaTheme INSTANCE = new LambdaTheme();
 
     @Override
     public String getName() {

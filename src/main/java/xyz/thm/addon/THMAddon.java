@@ -248,14 +248,14 @@ public class THMAddon extends MeteorAddon implements ClientModInitializer {
         LOG.info("[THM/Init] Commands and HUD registered; registering themes");
 
         //Themes
-        GuiThemes.add(DarkTheme.INSTANCE);
-        GuiThemes.add(SnowyTheme.INSTANCE);
-        GuiThemes.add(LambdaTheme.INSTANCE);
-        GuiThemes.add(StardustTheme.INSTANCE);
-        GuiThemes.add(MidnightTheme.INSTANCE);
-        GuiThemes.add(MonochromeTheme.INSTANCE);
-        GuiThemes.add(Nether.INSTANCE);
-        GuiThemes.add(ThmTheme.INSTANCE);
+        GuiThemes.add(new DarkTheme());
+        GuiThemes.add(new SnowyTheme());
+        GuiThemes.add(new LambdaTheme());
+        GuiThemes.add(new StardustTheme());
+        GuiThemes.add(new MidnightTheme());
+        GuiThemes.add(new MonochromeTheme());
+        GuiThemes.add(new Nether());
+        GuiThemes.add(new ThmTheme());
         if (!loader.isModLoaded("bephax")) GuiThemes.add(new BepGuiTheme());
         GuiThemes.add(new VioletGlassTheme());
         GuiThemes.add(new LiquidGlassTheme());

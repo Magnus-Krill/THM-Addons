@@ -80,6 +80,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Predicate;
 
+// Largely AI-generated and hard to follow. Verify behavior before changing it.
 /**
  * TunnelMiner — digs a straight tunnel block by block from current position
  * to (targetX, currentY, targetZ). Travels X axis first, then Z axis.

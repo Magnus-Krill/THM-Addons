@@ -55,19 +55,18 @@ The wrapper uses Gradle 9.8.2 with Loom 1.19.3. Dependency versions live in `gra
 
 Use a separate run directory and local test worlds. Preserve existing worlds and player configs.
 Test OpenGL and Vulkan separately; confirm the active backend in F3 or runtime device information.
-Record startup, world join, errors, and observed results in `PORT_26_2.md`. Distinguish compiler
+Record startup, world join, errors, and observed results in `docs/PORT_26_2.md`. Distinguish compiler
 checks, runtime checks, and visual checks. Shut down test clients cleanly when testing ends.
 
 ### API endpoints and authentication
 
 `APIUtils.java` holds the HTTPS endpoint URLs and the updater's public verification key.
-Public GETs, including updater files, use `TrustedHttp.Kind.PUBLIC_API` without credentials.
+All THM API requests, including public GETs and the updater, require a valid token.
 Keep tokens, webhook URLs and private signing keys out of Git.
 
 `TrustedHttp` skips authenticated API traffic before DNS or connection setup unless the current token is a full UUID.
-Public member refreshes need a world and work on any server. Deferred member fetching remains eligible until a request can start.
-Member HUD uses authenticated `GET /users` for linked accounts and Discord names. Anonymous fallback keeps one Minecraft account per row.
-Queued requests use the current configured token; the server still validates ownership and membership.
+Member refreshes need a world and a token. Deferred member fetching remains eligible until a request can start.
+Member HUD uses authenticated `GET /users` for linked accounts and Discord names. Queued requests use the current configured token; the server still validates ownership and membership.
 `THMSystem` publishes credential changes through volatile snapshots for worker reads.
 
 Highway status and PoW send a compact `report` through `APIUtils`, with the token in the Bearer header.
@@ -133,7 +132,7 @@ startup, so `THMHwyMonitor` and `HighwayTools` are registered without a separate
   channel and auto-update preferences live in `UpdaterScreen` and persist in `THMSystem.updaterSettings`.
   `Browse history` opens the build list with Install/Browse actions and an Installed marker for the JAR on disk.
   Its signed feed and JAR installation live in `utils/AddonUpdater`, with server setup in the gitignored
-  `UPDATER_SERVER.md`. Feed entries and downloaded JARs must match the installed `github:branch`
+  `docs/UPDATER_SERVER.md`. Feed entries and downloaded JARs must match the installed `github:branch`
   and Minecraft version.
 - The updater restarts through Prism when it recognizes the instance, or starts Fabric with the
   current Java settings and game arguments. Session arguments travel through pipes. On Windows,
@@ -360,8 +359,8 @@ Shadertoy.
   Shadertoy blocks scripted fetches, and it only supports single-pass shaders without buffers or
   feedback textures.
 - For the 26.2 port, use `.claude/commands/port.md` (`/port` in Claude Code) or
-  `.agents/skills/port/SKILL.md` (`$port` in Codex). Keep `PORT_26_2.md` current after each port run
-  and record confirmed constraints in `gotcha.md`. Preserve 1.21.11 behavior and verify rendering
+  `.agents/skills/port/SKILL.md` (`$port` in Codex). Keep `docs/PORT_26_2.md` current after each port run
+  and record confirmed constraints in `docs/gotcha.md`. Preserve 1.21.11 behavior and verify rendering
   on both OpenGL and Vulkan.
 
 ## Docs worth reading before touching these areas
@@ -371,7 +370,7 @@ Shadertoy.
 - `docs/highwaybuilder-stats-screenshot-simulation.md`, `docs/hwymonitor-reconnect-simulation.md`,
   `docs/highwaybuilder-reconnect-module-cache-change-log.txt` — simulation/behavior notes for
   those specific features.
-- `FEATURES.md` — the authoritative module/HUD/command list; update it when adding or renaming
+- `docs/FEATURES.md` — the authoritative module/HUD/command list; update it when adding or renaming
   a user-facing module, HUD widget, or command.
 - `meteor-addon-list.json` — what meteoraddons.com shows for this addon (only `description`,
   `tags`, `supported_versions`, `icon`, `discord`, `homepage` are read; everything else is

@@ -19,7 +19,6 @@ import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import xyz.thm.addon.gui.RecolorGuiTheme;
 
 public class MonochromeTheme extends MeteorGuiTheme implements RecolorGuiTheme {
-    public static final MonochromeTheme INSTANCE = new MonochromeTheme();
 
     @Override
     public String getName() {

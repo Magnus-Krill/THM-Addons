@@ -19,7 +19,6 @@ import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import xyz.thm.addon.gui.RecolorGuiTheme;
 
 public class DarkTheme extends MeteorGuiTheme implements RecolorGuiTheme {
-    public static final DarkTheme INSTANCE = new DarkTheme();
 
     @Override
     public String getName() {

@@ -13,7 +13,7 @@ THM Addons is a Meteor Client addon focused on highway automation, travel utilit
 - Utility modules for inventory management, rendering, AFK safety, and performance control.
 - PvP-focused modules grouped under a dedicated THM PVP category.
 - Optional integrations for Discord webhooks and Rich Presence.
-- [More Features](FEATURES.md)
+- [More Features](docs/FEATURES.md)
 
 ## Requirements
 - Minecraft `26.2`
@@ -38,10 +38,10 @@ THM Addons is a Meteor Client addon focused on highway automation, travel utilit
    ```
 4. The jar is created in `build/libs`.
 
-The 26.2 code port builds and passes automated tests. This snapshot still needs in-game checks for gameplay, OpenGL, and Vulkan before release. Progress and test steps: [PORT_26_2.md](PORT_26_2.md).
+The 26.2 code port builds and passes automated tests. This snapshot still needs in-game checks for gameplay, OpenGL, and Vulkan before release. Progress and test steps: [PORT_26_2.md](docs/PORT_26_2.md).
 
 ## Features
-A full module-by-module overview is available in `FEATURES.md`.
+A full module-by-module overview is available in `docs/FEATURES.md`.
 
 ## Documentation
 - `docs/highway-settings.md`

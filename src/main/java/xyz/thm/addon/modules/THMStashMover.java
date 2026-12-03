@@ -86,6 +86,7 @@ import java.util.function.Consumer;
 
 import static xyz.thm.addon.utils.THMUtils.getSaveName;
 
+// Largely AI-generated and hard to follow. Verify behavior before changing it.
 public class THMStashMover extends Module {
     private static final int PLAYER_MENU_SLOTS = 36;
     private static final double APPROACH_TOLERANCE_SQ = 0.25;

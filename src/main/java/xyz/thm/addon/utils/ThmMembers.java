@@ -125,6 +125,7 @@ public final class ThmMembers {
         synchronized (ThmMembers.class) {
             updateMemberCredential();
             if (fetchInProgress) return;
+            if (memberToken.isEmpty()) return;
             if (!force && startupFetchStarted) return;
             if (MeteorClient.mc.level == null) return;
 

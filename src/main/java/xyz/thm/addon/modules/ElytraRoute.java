@@ -79,6 +79,7 @@ import xyz.thm.addon.utils.server.ServerStatusHandler.ServerState;
 import java.util.*;
 import java.util.function.Predicate;
 
+// Largely AI-generated and hard to follow. Verify behavior before changing it.
 public class ElytraRoute extends Module {
     public static ElytraRoute INSTANCE;
 

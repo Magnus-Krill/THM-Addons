@@ -156,6 +156,10 @@ public final class AddonUpdater {
                 status = "Updater disabled: this JAR has no build branch";
                 return;
             }
+            if (!TrustedHttp.isValidApiToken(APIUtils.apiToken())) {
+                status = "Updater needs a THM API token";
+                return;
+            }
             try {
                 status = "Checking " + branch + " updates...";
                 String response = TrustedHttp.getString(APIUtils.UPDATE_FEED_URL, TrustedHttp.Kind.PUBLIC_API, TrustedHttp.MAX_JSON_BYTES);
@@ -206,6 +210,7 @@ public final class AddonUpdater {
                     : "This build is already installed";
                 return;
             }
+            if (!TrustedHttp.isValidApiToken(APIUtils.apiToken())) throw new IllegalStateException("Updater needs a THM API token");
             status = "Downloading " + entry.title() + "...";
             byte[] jar = TrustedHttp.getBytes(entry.url(), TrustedHttp.Kind.PUBLIC_API, MAX_JAR_BYTES);
             if (jar == null) throw new IllegalStateException("Could not download JAR");

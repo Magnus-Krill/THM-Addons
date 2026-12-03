@@ -19,7 +19,6 @@ import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import xyz.thm.addon.gui.RecolorGuiTheme;
 
 public class StardustTheme extends MeteorGuiTheme implements RecolorGuiTheme {
-    public static final StardustTheme INSTANCE = new StardustTheme();
 
     @Override
     public String getName() {

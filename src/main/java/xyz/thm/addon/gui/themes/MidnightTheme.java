@@ -19,7 +19,6 @@ import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import xyz.thm.addon.gui.RecolorGuiTheme;
 
 public class MidnightTheme extends MeteorGuiTheme implements RecolorGuiTheme {
-    public static final MidnightTheme INSTANCE = new MidnightTheme();
 
     @Override
     public String getName() {

@@ -124,16 +124,17 @@ public class APIUtils {
         }
     }
 
+    // All THM API traffic needs a valid token.
     private static String apiGet(String url) {
+        if (!TrustedHttp.isValidApiToken(apiToken())) return null;
         return TrustedHttp.getString(url, TrustedHttp.Kind.PUBLIC_API, TrustedHttp.MAX_JSON_BYTES);
     }
 
     public static TrustedHttp.Response fetchKitCatalog(String token, String etag) {
-        if (!token.isEmpty()) {
-            var member = TrustedHttp.postMemberRead(KITS_URL + "/member", token, TrustedHttp.MAX_JSON_BYTES);
-            if (member != null && member.status() == 200) return member;
-            if (member != null && member.status() != 401 && member.status() != 403 && member.status() != 404) return member;
-        }
+        if (!TrustedHttp.isValidApiToken(token)) return null;
+        var member = TrustedHttp.postMemberRead(KITS_URL + "/member", token, TrustedHttp.MAX_JSON_BYTES);
+        if (member != null && member.status() == 200) return member;
+        if (member != null && member.status() != 401 && member.status() != 403 && member.status() != 404) return member;
         return TrustedHttp.getPublicConditional(KITS_URL, etag, TrustedHttp.MAX_JSON_BYTES);
     }
 
@@ -204,11 +205,9 @@ public class APIUtils {
     }
 
     static List<ThmMembers.Member> fetchMembersFromApi(String token) {
-        if (!token.isEmpty()) {
-            List<ThmMembers.Member> members = parseMembers(TrustedHttp.getString(MEMBERS_URL, TrustedHttp.Kind.API, TrustedHttp.MAX_JSON_BYTES));
-            if (members != null) return members;
-        }
-        return parseMembers(apiGet(MEMBERS_URL));
+        if (token.isEmpty()) return null;
+        List<ThmMembers.Member> members = parseMembers(TrustedHttp.getString(MEMBERS_URL, TrustedHttp.Kind.API, TrustedHttp.MAX_JSON_BYTES));
+        return members != null ? members : parseMembers(apiGet(MEMBERS_URL));
     }
 
     static List<ThmMembers.Member> parseMembers(String response) {

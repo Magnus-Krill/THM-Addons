@@ -24,7 +24,6 @@ import xyz.thm.addon.gui.RecolorGuiTheme;
  * Perfect for a mysterious, hellish aesthetic.
  */
 public class Nether extends MeteorGuiTheme implements RecolorGuiTheme {
-    public static final Nether INSTANCE = new Nether();
 
     //Unused
     // Nether color palette constants

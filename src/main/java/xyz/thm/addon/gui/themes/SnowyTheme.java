@@ -19,7 +19,6 @@ import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import xyz.thm.addon.gui.RecolorGuiTheme;
 
 public class SnowyTheme extends MeteorGuiTheme implements RecolorGuiTheme {
-    public static final SnowyTheme INSTANCE = new SnowyTheme();
 
     @Override
     public String getName() {

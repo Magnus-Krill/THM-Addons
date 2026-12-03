@@ -166,6 +166,7 @@ import static xyz.thm.addon.utils.APIUtils.*;
 import static xyz.thm.addon.utils.THMUtils.*;
 import static xyz.thm.addon.utils.ThmMembers.isNovice;
 
+// Largely AI-generated and hard to follow. Verify behavior before changing it.
 @SuppressWarnings("ConstantConditions")
 public class HighwayBuilderTHM extends Module {
     public static final String LOGGING_GROUP = "Logging";

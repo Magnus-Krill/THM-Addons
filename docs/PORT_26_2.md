@@ -113,7 +113,7 @@ budget with swings filtered and no silent swaps. This is not a live server BPS b
 Placement geometry, pending-target protection and server-update confirmation are unchanged.
 Reviewed public NoCheatPlus master without finding a client-version-specific ordinary-block
 placement delay; the deployed server configuration was not inspected. Details:
-[packet airplace comparison](docs/packet-airplace-comparison.md).
+[packet airplace comparison](packet-airplace-comparison.md).
 
 ## 2026-11-06: Recovery ownership and periodic auto alignment
 
@@ -135,7 +135,7 @@ selection, cross-track distances and saved-setting/preset migration. The isolate
 test passed. World recovery and server placement speed are outside this startup check's scope.
 
 Reviewed packet airplace against the local `1.21.11` branch without changing placement behavior:
-[comparison](docs/packet-airplace-comparison.md).
+[comparison](packet-airplace-comparison.md).
 
 ## 2026-11-06: End backup-lobby detection
 
@@ -173,4 +173,4 @@ Ported the reviewed Bephax 0.5.5 / Minecraft 1.21.11 utility ideas to the curren
 
 Validation: `build`, `checkBuildRules` and `checkInventoryRules`, including mixin target bytecode, ownership/restore ordering, pacing, tool-history windows, component codec round trips and queue-through geometry. No client launched. This records automated coverage; no new graphics-backend or server-performance result is claimed.
 
-Settings and source reference: [Bephax utility adaptations](docs/bephax-utilities.md).
+Settings and source reference: [Bephax utility adaptations](bephax-utilities.md).

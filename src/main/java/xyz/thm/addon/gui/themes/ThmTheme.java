@@ -37,7 +37,11 @@ import xyz.thm.addon.system.THMSystem;
  * longer apply (the two THM colors are the single source of truth by design).
  */
 public class ThmTheme extends MeteorGuiTheme implements RecolorGuiTheme {
-    public static final ThmTheme INSTANCE = new ThmTheme();
+    private static ThmTheme instance;
+
+    public ThmTheme() {
+        instance = this;
+    }
 
     // Blur strength for each window's own backdrop (read by ThmMeteorWindowMixin). Appended to the
     // theme's default "General" group so it shows up as a slider in the clickgui's GUI tab.
@@ -51,7 +55,7 @@ public class ThmTheme extends MeteorGuiTheme implements RecolorGuiTheme {
     );
 
     // Joke toggle: warps the whole screen (world + HUD + this GUI) with a nausea-style wave and a
-    // green<->red melt. Read globally via ThmTheme.INSTANCE#isHigh() (see ImHighMixin).
+    // green<->red melt. Read globally via ThmTheme#isHigh() (see ImHighMixin).
     public final Setting<Boolean> imHigh = settings.getDefaultGroup().add(new BoolSetting.Builder()
         .name("im-high")
         .description("It's just a joke option. Everything goes wavey, greenish-red and melts together.")
@@ -62,7 +66,7 @@ public class ThmTheme extends MeteorGuiTheme implements RecolorGuiTheme {
     /** Global accessor for the joke effect (the setting lives on this theme but the effect is
      *  full-screen and theme-independent). */
     public static boolean isHigh() {
-        return INSTANCE.imHigh.get();
+        return instance != null && instance.imHigh.get();
     }
 
     // ponytail: im-high never survives a restart - reset it right after the persisted settings

@@ -67,6 +67,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static xyz.thm.addon.utils.THMUtils.getSaveName;
 
+// Largely AI-generated and hard to follow. Verify behavior before changing it.
 public class THMHwyMonitor extends Module {
     private static final double WORKING_LINE_TOLERANCE = 0.1;
     private static final double Y_ALIGNMENT_TOLERANCE = 0.4;
