@@ -39,6 +39,7 @@ import xyz.thm.addon.utils.PlacementUtils;
  * standing on the corner shared by a mined-out 2x2 puts your 0.6-wide hitbox inside all four columns
  * at once and denies every one of them. With only one neighbour broken there is no corner to take, so
  * it straddles the edge between your block and that hole instead, denying both.
+ * A one-high opening is too low to clip into, so Pearl Crawl throws a pearl there and you crawl in it.
  */
 public class AntiMine extends Module {
 
@@ -48,6 +49,13 @@ public class AntiMine extends Module {
         .name("mode")
         .description("How to avoid crystals when nearby blocks are mined.")
         .defaultValue(Mode.Clip)
+        .build());
+
+    public final Setting<Boolean> pearlCrawl = sgGeneral.add(new BoolSetting.Builder()
+        .name("pearl-crawl")
+        .description("Pearls into one-high openings so you crawl there.")
+        .defaultValue(true)
+        .visible(() -> mode.get() == Mode.Clip)
         .build());
 
     public final Setting<Integer> breakStage = sgGeneral.add(new IntSetting.Builder()
@@ -82,9 +90,9 @@ public class AntiMine extends Module {
 
     /**
      * Owns the Pearl / Self Place setting groups and the throw itself, minus attack and self-fill.
-     * Every setting it creates is hidden unless the mode is Pearl.
+     * Its settings show for Pearl mode or Pearl Crawl.
      */
-    private final PearlPhaser pearl = new PearlPhaser(settings, false, () -> mode.get() == Mode.Pearl);
+    private final PearlPhaser pearl = new PearlPhaser(settings, false, () -> mode.get() == Mode.Pearl || pearlCrawl.get());
 
     private BlockPos lastPearlTarget;
     /** Both modes fire once per break — cleared again when the surround is whole. */
@@ -221,31 +229,43 @@ public class AntiMine extends Module {
             return;
         }
         if (triggered) return;
-        triggered = true;
-
-        align();
+        triggered = align() || crawl(feet);
     }
 
     /**
      * Takes the corner of a mined-out 2x2 if there is one, else straddles the edge into whichever
      * single neighbour is open, so both blocks are denied.
      */
-    private void align() {
+    private boolean align() {
         BlockPos feet = mc.player.blockPosition();
 
         BlockPos corner = bestOpenCorner(feet);
         if (corner != null) {
             mc.player.setPos(corner.getX(), mc.player.getY(), corner.getZ());
-            return;
+            return true;
         }
 
         for (Direction dir : Direction.Plane.HORIZONTAL) {
             BlockPos n = feet.relative(dir);
             if (open(n.getX(), n.getZ(), feet.getY())) {
                 straddleInto(n);
-                return;
+                return true;
             }
         }
+        return false;
+    }
+
+    /** Pearls onto the seam with a one-high opening; the server puts you in the crawl pose there. */
+    private boolean crawl(BlockPos feet) {
+        if (!pearlCrawl.get() || !pearl.canThrow()) return false;
+        for (Direction dir : Direction.Plane.HORIZONTAL) {
+            BlockPos n = feet.relative(dir);
+            if (open(n.getX(), n.getZ(), feet.getY(), 1)) {
+                pearl.throwPearl(pearlAim(n));
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Some of the surround is gone but not all of it — i.e. we're in a hole, not standing in the open. */
@@ -253,7 +273,7 @@ public class AntiMine extends Module {
         int holes = 0;
         for (Direction dir : Direction.Plane.HORIZONTAL) {
             BlockPos n = feet.relative(dir);
-            if (open(n.getX(), n.getZ(), feet.getY())) holes++;
+            if (open(n.getX(), n.getZ(), feet.getY(), 1)) holes++;
         }
         return holes > 0 && holes < 4;
     }
@@ -282,9 +302,13 @@ public class AntiMine extends Module {
         return best;
     }
 
-    /** Both the feet and head block of this column are walk-through. */
     private boolean open(int x, int z, int y) {
-        for (int dy = 0; dy < 2; dy++) {
+        return open(x, z, y, 2);
+    }
+
+    /** The lowest {@code height} blocks of this column are walk-through. */
+    private boolean open(int x, int z, int y, int height) {
+        for (int dy = 0; dy < height; dy++) {
             BlockPos pos = new BlockPos(x, y + dy, z);
             if (!mc.level.getBlockState(pos).getCollisionShape(mc.level, pos).isEmpty()) return false;
         }
