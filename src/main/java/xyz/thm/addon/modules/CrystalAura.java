@@ -338,6 +338,8 @@ public class CrystalAura extends Module {
     private final long[] debugLagSum = new long[3];
     private final int[] debugLagCount = new int[3];
     private int debugPlaces, debugAttacks, debugWaits, debugIFrames, debugIdle;
+    // Highest target damage evaluated this second, accepted or not, with its self damage.
+    private double debugBestTarget = -1, debugBestSelf;
 
     public CrystalAura() {
         super(THMAddon.PVP, "thmcrystal-aura", "Crystal placement and attack automation.");
@@ -384,6 +386,7 @@ public class CrystalAura extends Module {
         Arrays.fill(debugLagSum, 0);
         Arrays.fill(debugLagCount, 0);
         debugPlaces = debugAttacks = debugWaits = debugIFrames = debugIdle = 0;
+        debugBestTarget = -1;
     }
 
     private void debugLag(int stage, long ms) {
@@ -436,8 +439,9 @@ public class CrystalAura extends Module {
         long now = System.currentTimeMillis();
         while (!removals.isEmpty() && now - removals.peekFirst() >= 3000) removals.removeFirst();
         if (debug.get() && now - lastDebugMs >= 1000) {
-            info("Crystals/s %.1f | places %d attacks %d waits %d iframe %d idle %d | place>spawn %dms spawn>hit %dms hit>gone %dms | ping %dms",
-                removals.size() / 3.0, debugPlaces, debugAttacks, debugWaits, debugIFrames, debugIdle, debugAverage(0), debugAverage(1), debugAverage(2), PingTracker.rtt());
+            info("Crystals/s %.1f | places %d attacks %d waits %d iframe %d idle %d | place>spawn %dms spawn>hit %dms hit>gone %dms | ping %dms | target %s best %.1f/%.1f self",
+                removals.size() / 3.0, debugPlaces, debugAttacks, debugWaits, debugIFrames, debugIdle, debugAverage(0), debugAverage(1), debugAverage(2), PingTracker.rtt(),
+                !canAct() ? "busy" : currentTarget == null ? "none" : currentTarget.getName().getString(), debugBestTarget, debugBestSelf);
             resetDebugCounters();
             lastDebugMs = now;
         }
@@ -669,6 +673,10 @@ public class CrystalAura extends Module {
     private Opportunity opportunity(BlockPos base, Vec3 position, EndCrystal crystal, EndCrystal blocker, boolean support) {
         BlockPos supportBase = support ? base : null;
         double target = targetDamage(currentTarget, position, supportBase, null), self = damage(mc.player, position, supportBase, null);
+        if (debug.get() && target > debugBestTarget) {
+            debugBestTarget = target;
+            debugBestSelf = self;
+        }
         if (!acceptsDamage(currentTarget, target, self)) return null;
         return new Opportunity(base, target, self, priorityMode.get().score(target, self), crystal, blocker, support);
     }
