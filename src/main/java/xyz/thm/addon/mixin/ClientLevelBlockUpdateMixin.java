@@ -25,6 +25,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import xyz.thm.addon.modules.HighwayBuilderTHM;
 import xyz.thm.addon.modules.Speedmine;
 import xyz.thm.addon.modules.Surround;
+import xyz.thm.addon.modules.TntTunnelModule;
 
 @Mixin(ClientLevel.class)
 public class ClientLevelBlockUpdateMixin {
@@ -42,5 +43,7 @@ public class ClientLevelBlockUpdateMixin {
         if (modules == null) return;
         HighwayBuilderTHM builder = modules.get(HighwayBuilderTHM.class);
         if (builder != null) builder.onServerBlockUpdate((ClientLevel) (Object) this, pos, state);
+        TntTunnelModule tntTunnel = TntTunnelModule.INSTANCE;
+        if (tntTunnel != null) tntTunnel.onServerBlockUpdate((ClientLevel) (Object) this, pos, state);
     }
 }
