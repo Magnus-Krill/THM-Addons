@@ -181,8 +181,9 @@ migrate in module configs, Highway Profiles and custom presets.
 | `packet` | `false` | Places with raw packets only: the client never sets a block itself, so what you see is always the server's state (no ghost blocks). |
 | `air-place-mode` | `Smart`; options `Never`, `Smart`, `Always`; shown when `packet` is on | Smart uses the nearest usable face and falls back to air placement. |
 | `legacy-air-place` | `false`; shown when Packet permits air placement | Uses the 1.21.11 target-center click with face `UP` for unsupported blocks. |
-| `packet-mode` | `Pace`; Packet on | Pace uses up to nine placements per tick within the shared nine-per-310-ms budget. Direct sends without the shared cap. |
+| `packet-mode` | `Burst`; Packet on | Burst (recommended) uses the shared nine-per-310-ms budget and sends the next nine as soon as the window reopens, about 15% faster than Pace on 6b6t. Pace sends at most nine per tick within the same budget. Refill returns slots continuously, but 6b6t drops about half of its sends. Strict stays within strict NoCheatPlus FastPlace limits (six per 10 ticks, ten per 2 seconds) for servers that enforce them. Direct sends without the shared cap. |
 | `packet-build-lookahead` | `true`; shown with unlimited `packet` | Also places upcoming rows in the same tick. Pauses while the active row has reachable air-placement targets. |
+| `packet-build-predict-items` | `true`; Packet on | Counts each sent block off the stack right away, so a nearly empty stack is not sent a full burst the server rejects. |
 | `silent-forward-place-swap` | `false`; hidden in legacy mode or with `offhand-build` | Restores your selected slot after scheduler placement. |
 | `silent-forward-tool-swap` | `false`; hidden in legacy mode or with `offhand-build` | Restores your selected slot after scheduler mining. |
 
@@ -328,11 +329,12 @@ Vanilla 26.2 clamps the client request to a server-side minimum of 2 and retains
 | `place-range` | `4.5`, slider max `5.5` | Always | Maximum distance for block placement. |
 | `place-delay` | `0`, minimum `0` | Always | Delay in ticks between place actions. |
 | `tps-safety-enclosure` | `true` | Always | Builds a small enclosure during confirmed low or unknown TPS pauses after TPS settling. |
-| `packet` | `false` | Always | Ordinary highway placements use raw place packets and appear after the server's block update. Pace and fast Direct automatically enable Packet Limiter on activation. Restock and KitBot enclosures use server confirmations. |
+| `packet` | `false` | Always | Ordinary highway placements use raw place packets and appear after the server's block update. Burst, Paced modes and fast Direct automatically enable Packet Limiter on activation. Restock and KitBot enclosures use server confirmations. |
 | `air-place-mode` | `Smart`; options `Never`, `Smart`, `Always` | `packet` is on | `Never` skips no-face placements, `Smart` uses the nearest usable face or falls back to air placement, and `Always` allows air placement. |
 | `legacy-air-place` | `false` | `packet` is on and air placement is allowed | Uses the 1.21.11 target-center click with face `UP` when no neighbor is available. Confirmation and duplicate protection stay active. |
-| `packet-mode` | `Pace` | Packet is on | Pace uses up to nine placements per tick within the shared nine-per-310-ms budget. Direct sends without the shared cap. |
+| `packet-mode` | `Burst` | Packet is on | Burst (recommended) uses the shared nine-per-310-ms budget and sends the next nine as soon as the window reopens, about 15% faster than Pace on 6b6t. Pace sends at most nine per tick within the same budget. Refill returns slots continuously, but 6b6t drops about half of its sends. Strict stays within strict NoCheatPlus FastPlace limits (six per 10 ticks, ten per 2 seconds) for servers that enforce them. Direct sends without the shared cap. |
 | `packet-build-lookahead` | `true` | Unlimited `packet` is on | Places upcoming rows after the active row. Pauses while the active row has reachable air-placement targets. |
+| `packet-build-predict-items` | `true` | Packet is on | Counts each sent block off the stack right away, so a nearly empty stack is not sent a full burst the server rejects. |
 | `packet-build-normal-rate` | `false` | Experimental is on and Packet Mode is Direct | Uses normal placement rate and delay and waits for a server answer before retrying a target. |
 | `packet-build-resend` | `20`, range `2-200` | `packet-build-normal-rate` is on | Ticks before probing an unanswered placement. |
 | `choke-build` | `false` | `enable-experimental` is on | Holds outgoing packets and releases them in order. A paced placement releases the queue early. |
@@ -354,6 +356,7 @@ Vanilla 26.2 clamps the client request to a server-side minimum of 2 and retains
 | `food-types` | Empty list, any number of items | `food-restock` is on or `food-management` is not `None` | Food items counted for restock and food module setup. Multiple can be selected; list order is priority (top = highest), used for the restock max-stack-size math. Picker screen has Up/Down/remove buttons per row instead of a plain checklist. |
 | `save-food` | `16`, range `1-32` | `food-restock` is on | Restock threshold for the configured food count. |
 | `keep-trash-block-stacks` | `1`, range `1-10` | Always | Total trash block stacks to keep across the hotbar and main inventory. |
+| `fast-restock` | `true` | Always | Drops all trash in one tick, continues once the thrown items have left the blockade area, and tears the blockade down after 4 ticks instead of 20. |
 | `inventory-delay` | `3`, minimum `0` | Always | Delay in ticks between inventory interactions. |
 | `eject-useless-shulkers` | `true` | Always | Drops shulkers that do not contain protected items, place blocks, pickaxes, or food. |
 | `search-ender-chest` | `false` | Always | Searches your ender chest for usable items. |

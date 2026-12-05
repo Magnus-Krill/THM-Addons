@@ -526,13 +526,13 @@ public final class StartupClient implements ClientModInitializer {
         }
         try {
             surroundPacket.set(true);
-            if (!surroundMode.isVisible() || !surroundMode.get().equals("Pace")
-                || trapMode.isVisible() || !Arrays.equals(surroundMode.supplier.get(), new String[]{"Pace", "Direct"})) {
-                throw new IllegalStateException("Packet modes must default to Pace and be selected independently");
+            if (!surroundMode.isVisible() || !surroundMode.get().equals("Burst")
+                || trapMode.isVisible() || !Arrays.equals(surroundMode.supplier.get(), new String[]{"Burst", "Pace", "Refill", "Strict", "Direct"})) {
+                throw new IllegalStateException("Packet modes must default to Burst and be selected independently");
             }
             surroundMode.set("Direct");
             trapPacket.set(true);
-            if (!surroundMode.get().equals("Direct") || !trapMode.get().equals("Pace")) {
+            if (!surroundMode.get().equals("Direct") || !trapMode.get().equals("Burst")) {
                 throw new IllegalStateException("Packet modes shared a setting value");
             }
         } finally {

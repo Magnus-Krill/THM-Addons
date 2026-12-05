@@ -81,7 +81,7 @@ public abstract class MinecraftClientMixin {
     private void thm$preserveHighwayBuilderBowDraw(MultiPlayerGameMode interactionManager, Player player) {
         HighwayBuilderTHM builder = Modules.get().get(HighwayBuilderTHM.class);
         if (builder != null && builder.isActive() && builder.drawingBow) return;
-
-        interactionManager.releaseUsingItem(player);
+        // Meteor handles input while a disconnect redraws the screen, after gameMode is cleared.
+        if (interactionManager != null) interactionManager.releaseUsingItem(player);
     }
 }

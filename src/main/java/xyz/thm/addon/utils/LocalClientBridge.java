@@ -22,7 +22,9 @@ import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.meteorclient.utils.player.ChatUtils;
 import net.minecraft.core.registries.BuiltInRegistries;
 import xyz.thm.addon.THMAddon;
+import xyz.thm.addon.gui.MainMenuFx;
 import xyz.thm.addon.modules.HighwayBuilderTHM;
+import xyz.thm.addon.utils.server.ServerReconnectService;
 
 import java.io.IOException;
 import java.net.StandardProtocolFamily;
@@ -154,6 +156,7 @@ public final class LocalClientBridge {
             }
             case "start" -> {
                 if (mc.player == null || mc.level == null) throw new IllegalArgumentException("Join a world before starting HighwayBuilder.");
+                if (request.has("yaw")) mc.player.setYRot(Float.parseFloat(requiredString(request, "yaw")));
                 if (!builder.isReturningFromPause()) builder.enable();
                 yield builder.diagnosticStatus();
             }
@@ -170,6 +173,12 @@ public final class LocalClientBridge {
                 }
                 ChatUtils.infoPrefix("THM Diagnose", "%s", message);
                 yield Map.of("shown", true);
+            }
+            case "join6b6t" -> {
+                if (mc.level != null) throw new IllegalArgumentException("Already in a world.");
+                ServerReconnectService.getInstance().armForFreshJoin("bridge-join");
+                MainMenuFx.join6b6t(mc.gui.screen(), mc);
+                yield Map.of("connecting", true);
             }
             default -> throw new IllegalArgumentException("Unknown method.");
         };
@@ -193,6 +202,7 @@ public final class LocalClientBridge {
             status.put("position", new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ()});
             status.put("dimension", mc.level.dimension().identifier().toString());
         }
+        status.put("pacedSends", PlacementUtils.pacedSends());
         status.put("highwayBuilder", builder.diagnosticStatus());
         return status;
     }

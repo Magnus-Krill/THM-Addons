@@ -1237,6 +1237,14 @@ public class HighwayBuilderTHM extends Module {
         .build()
     );
 
+    private final Setting<Boolean> packetBuildPredictItems = sgPaving.add(new BoolSetting.Builder()
+        .name("packet-build-predict-items")
+        .description("Count placed blocks off the stack before the server confirms them.")
+        .defaultValue(true)
+        .visible(packetBuild::enabled)
+        .build()
+    );
+
     private final Setting<Boolean> enableExperimental = sgExperimental.add(new BoolSetting.Builder()
         .name("enable-experimental")
         .description("Master switch: nothing in this group does anything while it is off.")
@@ -1534,6 +1542,13 @@ public class HighwayBuilderTHM extends Module {
         .defaultValue(1)
         .range(1, 10)
         .sliderRange(1, 10)
+        .build()
+    );
+
+    private final Setting<Boolean> fastRestock = sgInventory.add(new BoolSetting.Builder()
+        .name("fast-restock")
+        .description("Drops all trash at once and shortens the waits around the restock blockade.")
+        .defaultValue(true)
         .build()
     );
 
@@ -8740,7 +8755,10 @@ public class HighwayBuilderTHM extends Module {
             : mc.player.getInventory().getItem(forwardLatchedPlaceSlot);
         if (stack.isEmpty()) return false;
 
-        return task.type.prioritizesTrash() ? isForwardTrashPlacementStack(stack) : isForwardPlaceableBlock(stack);
+        Predicate<ItemStack> usable = task.type.prioritizesTrash() ? this::isForwardTrashPlacementStack : this::isForwardPlaceableBlock;
+        // A refilled offhand takes over again instead of draining the latched hotbar stack.
+        if (forwardLatchedPlaceSlot != SlotUtils.OFFHAND && usable.test(mc.player.getOffhandItem())) return false;
+        return usable.test(stack);
     }
 
     private int resolveForwardPlaceSlot(ForwardTask task) {
@@ -9540,6 +9558,8 @@ public class HighwayBuilderTHM extends Module {
                 ? PlacementUtils.sendSequencedPlacement(packet.getHand(), hit, mode)
                 : PlacementUtils.sendPlacementPacket(packet, mode);
             if (!sent) return false;
+            // Without this, a nearly empty stack keeps receiving full bursts the server rejects.
+            if (packetBuildPredictItems.get() && !mc.player.getAbilities().instabuild) mc.player.getItemInHand(packet.getHand()).shrink(1);
             if (side == null && experimental(packetBuildTimedAirRetry) && !experimental(chokeBuild)) {
                 PacketPlaceTracker.markSentForTimedRetry(target, packetBuildAirRetryTicks.get());
             } else if (trackPending) {
@@ -15277,6 +15297,54 @@ public class HighwayBuilderTHM extends Module {
         }
     }
 
+    /** Places the active row, lookahead rows and conflicts. Callers check {@code state} afterwards. */
+    private boolean runForwardPlaceWork(ForwardRowSchedule activeRow) {
+        // In paket mode, skip place work while mine tasks are pending so the UpdateSelectedSlot
+        // packet (pickaxe switch) and the mine packets are not dropped by the packet rate limiter.
+        // offhand-build has no slot switch to protect (pickaxe stays in the main hand, obsidian in the
+        // offhand), so mining and placing can share the tick.
+        boolean skipPlaceForPaketMine = packetBuild.enabled() && !normalRatePacketBuild()
+            && !placeFromOffhand()
+            && activeRow != null
+            && !activeRow.mineQueue.isEmpty();
+        boolean skipPlaceForSafetyPlacement = safetyPlacedThisTick;
+        boolean airPlaceOnly = activeRow != null && packetBuild.enabled() && packetBuildAirPlace.get() != AirPlaceMode.Never
+            && (hasForwardAirPlace(activeRow, activeRow.placeQueue) || hasForwardAirPlace(activeRow, activeRow.conflictQueue));
+
+        boolean placedChangedWorld = false;
+        if (!skipPlaceForPaketMine && !skipPlaceForSafetyPlacement) {
+            placedChangedWorld = runForwardPlaceQueue(activeRow, activeRow == null ? null : activeRow.placeQueue, false, airPlaceOnly);
+            if (placedChangedWorld) logForwardSchedulerStatus("place", activeRow, "place changed world", true);
+            if (state != State.Forward) return placedChangedWorld;
+            if (!airPlaceOnly && packetBuild.enabled() && !normalRatePacketBuild() && packetBuildLookahead.get()) {
+                boolean skippedActive = false;
+                for (ForwardRowSchedule lookaheadRow : forwardSchedulerRuntime.rows) {
+                    if (!skippedActive) { skippedActive = true; continue; }
+                    if (state != State.Forward) break;
+                    runForwardPlaceQueue(lookaheadRow, lookaheadRow.placeQueue, false, false);
+                }
+            }
+            if (state != State.Forward) return placedChangedWorld;
+        }
+
+        boolean conflictChangedWorld = runForwardPlaceQueue(activeRow, activeRow == null ? null : activeRow.conflictQueue, true, airPlaceOnly);
+        if (conflictChangedWorld) logForwardSchedulerStatus("conflict", activeRow, "conflict changed world", true);
+        return placedChangedWorld || conflictChangedWorld;
+    }
+
+    // Burst: a window reopens between ticks, so send its nine on the next frame instead of the next tick.
+    @EventHandler
+    private void onBurstFrame(Render3DEvent event) {
+        Mode mode = packetBuild.mode();
+        if (mode != Mode.Burst || suspended || state != State.Forward || !useForwardRowSchedulerMode()
+            || forwardSchedulerRuntime.backstepping || mc.player == null || mc.level == null) return;
+        if (PlacementUtils.remainingPlacementPackets(mode) < PlacementUtils.placementsPerTick(mode, 0)) return;
+        ForwardRowSchedule activeRow = getActiveForwardRow();
+        if (activeRow == null) return;
+        forwardPlaceCount = 0;
+        if (runForwardPlaceWork(activeRow) && state == State.Forward) markForwardSchedulerProgress();
+    }
+
     private void tickForwardScheduler() {
         if (destroyCrystalTraps.get() && isForwardCrystalTrap()) {
             debugStateTransition(State.DefuseCrystalTraps, "crystal-trap");
@@ -15315,39 +15383,10 @@ public class HighwayBuilderTHM extends Module {
             if (state != State.Forward) return;
         }
 
-        // In paket mode, skip place work while mine tasks are pending so the UpdateSelectedSlot
-        // packet (pickaxe switch) and the mine packets are not dropped by the packet rate limiter.
-        // offhand-build has no slot switch to protect (pickaxe stays in the main hand, obsidian in the
-        // offhand), so mining and placing can share the tick.
-        boolean skipPlaceForPaketMine = packetBuild.enabled() && !normalRatePacketBuild()
-            && !placeFromOffhand()
-            && activeRow != null
-            && !activeRow.mineQueue.isEmpty();
-        boolean skipPlaceForSafetyPlacement = safetyPlacedThisTick;
-        boolean airPlaceOnly = activeRow != null && packetBuild.enabled() && packetBuildAirPlace.get() != AirPlaceMode.Never
-            && (hasForwardAirPlace(activeRow, activeRow.placeQueue) || hasForwardAirPlace(activeRow, activeRow.conflictQueue));
-
-        boolean placedChangedWorld = false;
-        if (!skipPlaceForPaketMine && !skipPlaceForSafetyPlacement) {
-            placedChangedWorld = runForwardPlaceQueue(activeRow, activeRow == null ? null : activeRow.placeQueue, false, airPlaceOnly);
-            if (placedChangedWorld) logForwardSchedulerStatus("place", activeRow, "place changed world", true);
-            if (state != State.Forward) return;
-            if (!airPlaceOnly && packetBuild.enabled() && !normalRatePacketBuild() && packetBuildLookahead.get()) {
-                boolean skippedActive = false;
-                for (ForwardRowSchedule lookaheadRow : forwardSchedulerRuntime.rows) {
-                    if (!skippedActive) { skippedActive = true; continue; }
-                    if (state != State.Forward) break;
-                    runForwardPlaceQueue(lookaheadRow, lookaheadRow.placeQueue, false, false);
-                }
-            }
-            if (state != State.Forward) return;
-        }
-
-        boolean conflictChangedWorld = runForwardPlaceQueue(activeRow, activeRow == null ? null : activeRow.conflictQueue, true, airPlaceOnly);
-        if (conflictChangedWorld) logForwardSchedulerStatus("conflict", activeRow, "conflict changed world", true);
+        boolean placedChangedWorld = runForwardPlaceWork(activeRow);
         if (state != State.Forward) return;
 
-        if (minedChangedWorld || placedChangedWorld || conflictChangedWorld) {
+        if (minedChangedWorld || placedChangedWorld) {
             markForwardSchedulerProgress();
             activeRow = getActiveForwardRow();
         }
@@ -15521,7 +15560,7 @@ public class HighwayBuilderTHM extends Module {
                                          boolean airPlaceOnly) {
         if (row == null || queue == null || queue.isEmpty()) return false;
 
-        boolean pace = packetBuild.mode() == Mode.Pace;
+        boolean pace = packetBuild.mode().isPaced();
         boolean changedWorld = false;
         List<ForwardTask> snapshot = new ArrayList<>(queue.values());
         Vec3 eyePos = mc.player.getEyePosition();
@@ -16255,6 +16294,8 @@ public class HighwayBuilderTHM extends Module {
             // Retry waits count toward the stall limit; the first delay and waits after a drop do not.
             private boolean retryDelay;
             private boolean droppedInBatch;
+            private boolean droppedAny;
+            private boolean sawThrownTrash;
             private final Set<Integer> keepSlots = new HashSet<>();
             private final Map<Integer, ItemStack> skippedDropSlots = new HashMap<>();
             private boolean firstTick;
@@ -16273,6 +16314,8 @@ public class HighwayBuilderTHM extends Module {
                 skippedDropSlots.clear();
                 firstTick = true;
                 completionDelayStarted = false;
+                droppedAny = false;
+                sawThrownTrash = false;
                 stallTicks = 0;
                 retryDelay = false;
                 timer = Math.max(1, b.inventoryDelay.get());
@@ -16288,6 +16331,8 @@ public class HighwayBuilderTHM extends Module {
 
                 boolean waiting = timer > 0;
                 if (waiting) timer--;
+                // The wait lets thrown items clear the blockade spot; fast-restock stops once they visibly have.
+                if (waiting && completionDelayStarted && b.fastRestock.get() && thrownTrashClear(b)) waiting = false;
                 if ((!waiting || retryDelay) && ++stallTicks > MAX_STALL_TICKS) {
                     ItemStack carried = b.mc.player.containerMenu.getCarried();
                     if (!carried.isEmpty()) {
@@ -16320,14 +16365,17 @@ public class HighwayBuilderTHM extends Module {
                 }
 
                 boolean pending = dropDirectTrashBatch(b);
-                if (droppedInBatch) stallTicks = 0;
+                if (droppedInBatch) {
+                    stallTicks = 0;
+                    droppedAny = true;
+                }
                 retryDelay = !droppedInBatch;
                 if (pending) {
                     completionDelayStarted = false;
                     return;
                 }
 
-                if (!completionDelayStarted) {
+                if (!completionDelayStarted && (!b.fastRestock.get() || droppedAny)) {
                     completionDelayStarted = true;
                     retryDelay = false;
                     timer = POST_PURGE_DELAY_TICKS;
@@ -16335,6 +16383,13 @@ public class HighwayBuilderTHM extends Module {
                 }
 
                 b.setState(b.lastState);
+            }
+
+            // Thrown items appear one round trip after the click, so clear means seen and then gone.
+            private boolean thrownTrashClear(HighwayBuilderTHM b) {
+                boolean near = !b.mc.level.getEntitiesOfClass(ItemEntity.class, b.mc.player.getBoundingBox().inflate(2, 1, 2)).isEmpty();
+                if (near) sawThrownTrash = true;
+                return sawThrownTrash && !near;
             }
 
             private boolean alignForTrashRoutine(HighwayBuilderTHM b) {
@@ -16479,7 +16534,7 @@ public class HighwayBuilderTHM extends Module {
             }
 
             private boolean dropDirectTrashBatch(HighwayBuilderTHM b) {
-                int maxActions = Math.min(MAX_DIRECT_TRASH_DROPS_PER_PASS, b.mc.player.getInventory().getNonEquipmentItems().size());
+                int maxActions = Math.min(b.fastRestock.get() ? Integer.MAX_VALUE : MAX_DIRECT_TRASH_DROPS_PER_PASS, b.mc.player.getInventory().getNonEquipmentItems().size());
                 boolean onlySkippedTrashRemains = false;
                 droppedInBatch = false;
 
@@ -16516,7 +16571,7 @@ public class HighwayBuilderTHM extends Module {
                         // Resend rotation right before the throw so the server drops in the
                         // aligned direction — vanilla only flushes the look packet at tick end,
                         // after this throw would already have been processed. Fixes drop desync.
-                        b.mc.getConnection().send(new ServerboundMovePlayerPacket.Rot(
+                        if (!droppedInBatch) b.mc.getConnection().send(new ServerboundMovePlayerPacket.Rot(
                             b.mc.player.getYRot(), b.mc.player.getXRot(),
                             b.mc.player.onGround(), b.mc.player.horizontalCollision));
                         InvUtils.drop().slot(i);
@@ -20086,7 +20141,7 @@ public class HighwayBuilderTHM extends Module {
             for (MBlockPos pos : it) {
                 BlockPos targetPos = pos.getBlockPos();
                 boolean lastTarget = !it.hasNext();
-                if (b.count >= it.placementsPerTick(b) || (b.packetBuild.mode() != Mode.Pace && b.placeTimer > 0)) return;
+                if (b.count >= it.placementsPerTick(b) || (!b.packetBuild.mode().isPaced() && b.placeTimer > 0)) return;
                 if (!RangeUtils.isInRange(b.placeRange.get(), targetPos)) {
                     if (lastTarget) finishedPlacing = true;
                     continue;
@@ -21787,6 +21842,8 @@ public class HighwayBuilderTHM extends Module {
 
     private class RestockTask {
         private static final int BLOCKADE_TEARDOWN_DELAY_TICKS = 20;
+        // Leaves a few ticks for late restock tasks to queue before the blockade comes down.
+        private static final int FAST_BLOCKADE_TEARDOWN_DELAY_TICKS = 4;
         public boolean materials;
         public boolean pickaxes;
         public boolean food;
@@ -22710,7 +22767,8 @@ public class HighwayBuilderTHM extends Module {
 
         public void deferBlockadeTeardown() {
             blockadeTeardownPending = true;
-            blockadeTeardownReadyAtAge = b.mc.player != null ? b.mc.player.tickCount + BLOCKADE_TEARDOWN_DELAY_TICKS : BLOCKADE_TEARDOWN_DELAY_TICKS;
+            int delay = b.fastRestock.get() ? FAST_BLOCKADE_TEARDOWN_DELAY_TICKS : BLOCKADE_TEARDOWN_DELAY_TICKS;
+            blockadeTeardownReadyAtAge = b.mc.player != null ? b.mc.player.tickCount + delay : delay;
             blockadeLease.markTeardownPending();
         }
 

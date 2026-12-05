@@ -140,7 +140,7 @@ startup, so `THMHwyMonitor` and `HighwayTools` are registered without a separate
 - `utils/` — shared helpers; notable ones: `THMUtils`, `ThmMembers`/`CapeManager` (backed by
   `APIUtils`), `utils/server/` (server status/reconnect), `utils/kitbot/` (KitBot chat
   integration), `utils/webp` (WebP image decoding for capes/icons), `PacketPlaceTracker` (shared
-  one-packet-per-block tracking for packet placing: re-send only after the server reports air; use it
+  one-packet-per-block tracking for packet placing: re-send only after the server reports air, or after three server time updates arrive without an answer (two when updates arrive further apart than a round trip); use it
   from any module with a packet place mode instead of re-sending every tick).
   `AccountUtils` shares offline-UUID detection between `.uuid` and cracked-password visibility; hidden values remain saved.
 - `settings/` — custom Meteor setting widget types (e.g. `StringMultiSelect`) beyond the stock ones.
@@ -151,9 +151,9 @@ addon-specific settings screen — don't confuse the two when adding a new modul
 
 **Highway restock inventory:** `Manage-hotbar` defaults to supply slots 5-9 and uses active Hotbar Manager assignments when available. Hotbar Manager pauses during builder-owned restocks. Trash limits include hotbar stacks. Offhand refills preserve reserved hotbar slots. Keep the EChest reserve outside the hand used for packet-only replacement. Container targets round standing Y like the blockade iterators; single EChests need a clear lid.
 
-**Highway restock stalls:** MineEnderChests clears obstructions and honors sign protection. Prioritize queued pickaxe restock before retrying the obstruction. ThrowOutTrash times out after repeated attempts without progress.
+**Highway restock stalls:** MineEnderChests clears obstructions and honors sign protection. Prioritize queued pickaxe restock before retrying the obstruction. ThrowOutTrash times out after repeated attempts without progress. `fast-restock` ends the post-drop wait only after thrown items were seen and have left the blockade area; otherwise thrown trash lands inside and is picked up again. It also shortens the blockade teardown wait to 4 ticks. 6b6t main breaks at most one ender chest per tick, so more echest cycles per tick only waste placements.
 
-**Highway offhand build:** Disable silent hotbar swaps while `offhand-build` is on, including main-hand fallbacks and ender chest rebreaks.
+**Highway offhand build:** Disable silent hotbar swaps while `offhand-build` is on, including main-hand fallbacks and ender chest rebreaks. A usable offhand stack replaces a latched hotbar placement slot.
 
 **Highway restock placement:** Use normal placement for containers. Inventory's `enclosure-placement` defaults to Pace and uses the remaining shared packet budget. Normal places one block per tick. Confirm each target separately and retry in the selected mode. OnPlace's default-on `predict-rebreak` predicts air inside the sent STOP's sequence while server air updates stay fresh.
 
@@ -171,15 +171,15 @@ Smart uses the closest usable contact face. Reachable unsupported targets in the
 row pause supported placements and placement lookahead until they are resolved.
 Experimental Packet Build toggles independently test sequenced sends, timed Air Place retries,
 and direct center/UP clicks. The default confirmation path still uses probes.
-Each placement module has a default-off Packet toggle. Its Packet Mode dropdown defaults to Pace.
-Only Pace shares the nine-placement budget per 310 ms. Use nine as the local placement cap in Pace and skip batch delays. Direct sends, normal placements, and confirmation probes bypass the shared budget.
-Use `PlacementUtils` to apply the mode at the send. Use the hand holding the placement item and keep offhand placements free of hotbar changes.
+Each placement module has a default-off Packet toggle. Its Packet Mode dropdown defaults to Burst, which measured fastest on 6b6t.
+Pace, Burst and Refill share the nine-placement budget per 310 ms. Burst also spends a reopened window from HighwayBuilder's render frame instead of the next tick; elsewhere it behaves like Pace. Refill returns slots continuously and loses about half its sends on 6b6t. Strict follows the stricter NoCheatPlus FastPlace config (six per 10 ticks, ten per 2 s), which counts cancelled placements; 6b6t main does not enforce it. Use nine as the local placement cap and skip batch delays. Direct sends, normal placements, and confirmation probes bypass the shared budget.
+Use `PlacementUtils` to apply the mode at the send. HighwayBuilder's default-on `packet-build-predict-items` shrinks the held stack per packet placement; without it, a stack ending mid-burst wastes the rest of that burst. Use the hand holding the placement item and keep offhand placements free of hotbar changes.
 With Check Behind, hold movement for reachable repairs even
 when the active row has no forward boundary. Double Mine promotes N to P after a sent STOP.
 
 **Local client diagnostics:** `-Dthm.localClientBridge=true` enables a private Unix socket.
 Find its path in `latest.log` and send one JSON line per connection. Methods are `status`,
-`settings` and `toggle` (optional `module`, default HighwayBuilder), `set` (`module`, `setting`, `value`), `modules`, `inventory`, `start`, `stop` and `chat` (with a `message` string).
+`settings` and `toggle` (optional `module`, default HighwayBuilder), `set` (`module`, `setting`, `value`), `modules`, `inventory`, `start` (optional `yaw`), `stop`, `chat` (with a `message` string) and `join6b6t` from the title screen. Status includes `pacedSends`.
 Run actions on the client thread and keep chat messages local. Exclude secrets from responses.
 
 **Highway KitBot stock guard:** Remaining supplies or an unchecked bank trigger bounded local

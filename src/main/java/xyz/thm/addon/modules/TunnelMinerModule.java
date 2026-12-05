@@ -1303,7 +1303,7 @@ public class TunnelMinerModule extends Module {
     private int optStealthBreakDelay() { return getEffectiveOptions().stealthBreakDelay(); }
     private int optPlacesPerTick() { return getEffectiveOptions().placesPerTick(); }
     private int optPlaceDelay() {
-        return packetPlacement.mode() == PacketPlacementSettings.Mode.Pace ? 0 : getEffectiveOptions().placeDelay();
+        return packetPlacement.mode().isPaced() ? 0 : getEffectiveOptions().placeDelay();
     }
     private int optInvDelay() { return getEffectiveOptions().invDelay(); }
     private ShapeMode optShapeMode() { return getEffectiveOptions().shapeMode(); }
@@ -1975,7 +1975,7 @@ public class TunnelMinerModule extends Module {
         updateWatchdogProgressTelemetry(blocksLeftFrom(Mth.floor(mc.player.getX()), Mth.floor(mc.player.getZ())));
 
         // Decrement timers and skip phase logic if active
-        if (packetPlacement.mode() == PacketPlacementSettings.Mode.Pace) placeTimer = 0;
+        if (packetPlacement.mode().isPaced()) placeTimer = 0;
         if (placeTimer > 0) {
             placeTimer--;
             watchdogTick("onTick-skip-place-timer", tickStartNs);
@@ -3763,7 +3763,7 @@ public class TunnelMinerModule extends Module {
 
         int configuredLimit = optPlacesPerTick();
         var mode = packetPlacement.mode();
-        boolean pace = mode == PacketPlacementSettings.Mode.Pace;
+        boolean pace = mode.isPaced();
         int maxActions = PlacementUtils.placementsPerTick(mode, configuredLimit);
         while (it.hasNext() && (pace ? actions - brokeForAir - brokeForSolid : actions) < maxActions) {
             Map.Entry<BlockPos, BlockState> entry = it.next();
@@ -4427,7 +4427,7 @@ public class TunnelMinerModule extends Module {
         for (int d = 1; d <= optAirPlaceDistance(); d++) {
             if (PlacementUtils.remainingPlacementPackets(mode) == 0) return placed;
             BlockPos placePos = new BlockPos(px + stepX * d, py - 1, pz + stepZ * d);
-            if (mode == PacketPlacementSettings.Mode.Pace && !mc.player.isWithinBlockInteractionRange(placePos, 0)) continue;
+            if (mode.isPaced() && !mc.player.isWithinBlockInteractionRange(placePos, 0)) continue;
             if (mc.level.getBlockState(placePos).isAir()) {
                 int slot = findTraversalPlacementSlot(placePos);
                 if (slot == -1) {
@@ -4442,7 +4442,7 @@ public class TunnelMinerModule extends Module {
 
                 if (tryAirPlaceAt(placePos, hb, false)) {
                     watchdogCalc("place-ahead", String.format(Locale.ROOT, "result=true,pos=%s,d=%d,slot=%d,hb=%d", formatPos(placePos), d, slot, hb));
-                    if (mode != PacketPlacementSettings.Mode.Pace) return true;
+                    if (!mode.isPaced()) return true;
                     placed = true;
                 }
             }
@@ -4506,7 +4506,7 @@ public class TunnelMinerModule extends Module {
 
         Iterator<Map.Entry<BlockPos, BlockState>> it = fillLog.entrySet().iterator();
         var mode = packetPlacement.mode();
-        boolean pace = mode == PacketPlacementSettings.Mode.Pace;
+        boolean pace = mode.isPaced();
         int sent = 0;
         int maxPlacements = PlacementUtils.placementsPerTick(mode, optPlacesPerTick());
         while (it.hasNext() && (pace ? sent : placed) < maxPlacements) {
@@ -4668,7 +4668,7 @@ public class TunnelMinerModule extends Module {
         int actions = 0;
         int configuredLimit = Math.max(1, optPlacesPerTick());
         var mode = packetPlacement.mode();
-        boolean pace = mode == PacketPlacementSettings.Mode.Pace;
+        boolean pace = mode.isPaced();
         int maxActions = PlacementUtils.placementsPerTick(mode, configuredLimit);
         boolean placed = false;
         double reach = 4 + Objects.requireNonNull(Modules.get().get(Reach.class)).blockReach();

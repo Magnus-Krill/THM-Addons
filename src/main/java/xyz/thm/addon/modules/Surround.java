@@ -470,7 +470,7 @@ public class Surround extends Module {
             return;
         }
         int limit = PlacementUtils.placementsPerTick(mode, blocksPerTick.get());
-        int batchDelay = immediate || mode == PacketPlacementSettings.Mode.Pace ? 0 : delay.get();
+        int batchDelay = immediate || mode.isPaced() ? 0 : delay.get();
         if (!budget.reserve(limit, batchDelay)) return;
         Placement placement = new Placement(world.getBlockState(pos), now);
         pending.put(pos, placement);
@@ -514,7 +514,7 @@ public class Surround extends Module {
     }
 
     private boolean usesLocalPlacementRate() {
-        return packet.mode() != PacketPlacementSettings.Mode.Pace;
+        return !packet.mode().isPaced();
     }
 
     private void cancel(BlockPos pos, Placement placement) {

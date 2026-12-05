@@ -577,7 +577,7 @@ public class THMScaffold extends Module {
     }
 
     private boolean usesLocalPlacementLimit() {
-        return thm$packet.mode() != PacketPlacementSettings.Mode.Pace;
+        return !thm$packet.mode().isPaced();
     }
 
     private boolean atPlacementLimit() {

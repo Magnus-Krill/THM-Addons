@@ -75,18 +75,23 @@ public class PlacementUtils {
         return PACER;
     }
 
+    /** Diagnostics: paced placements sent since launch. */
+    public static long pacedSends() {
+        return PlacementPacer.pacedSends;
+    }
+
     public static int placementsPerTick(Mode mode, int configured) {
-        return mode == Mode.Pace ? PlacementPacer.LIMIT : configured;
+        return mode.isPaced() ? PlacementPacer.LIMIT : configured;
     }
 
     public static int remainingPlacementPackets(Mode mode) {
-        if (mode != Mode.Pace) return Integer.MAX_VALUE;
+        if (!mode.isPaced()) return Integer.MAX_VALUE;
         var listener = mc.getConnection();
-        return listener == null ? 0 : pacer(listener.getConnection()).remaining(System.nanoTime());
+        return listener == null ? 0 : pacer(listener.getConnection()).remaining(mode, System.nanoTime());
     }
 
     private static boolean sendWithMode(Connection connection, Mode mode, BooleanSupplier send) {
-        if (mode != Mode.Pace) return send.getAsBoolean();
+        if (!mode.isPaced()) return send.getAsBoolean();
         return pacer(connection).send(mode, System::nanoTime, () -> {
             var modules = Modules.get();
             var highway = modules == null ? null : modules.get(HighwayBuilderTHM.class);

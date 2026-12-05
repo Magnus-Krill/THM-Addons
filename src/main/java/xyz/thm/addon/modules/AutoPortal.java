@@ -164,7 +164,7 @@ public class AutoPortal extends Module {
             return;
         }
         var mode = packet.mode();
-        boolean pace = mode == PacketPlacementSettings.Mode.Pace;
+        boolean pace = mode.isPaced();
         if (!pace && ++delay < placeDelay.get()) return;
         int limit = PlacementUtils.placementsPerTick(mode, blocksPerTick.get());
         for (int placed = 0; placed < limit && index < portalBlocks.size(); index++) {
@@ -194,7 +194,7 @@ public class AutoPortal extends Module {
     }
 
     private boolean usesLocalPlacementRate() {
-        return packet.mode() != PacketPlacementSettings.Mode.Pace;
+        return !packet.mode().isPaced();
     }
 
     private boolean placeFrame(BlockPos pos, FindItemResult obsidian) {

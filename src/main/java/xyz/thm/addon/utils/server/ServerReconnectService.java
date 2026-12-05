@@ -283,6 +283,15 @@ public final class ServerReconnectService {
         return armReconnectInternal(approxMinutes, safeSeconds, safeContext);
     }
 
+    /** Arms before a fresh connect, so the first join already walks the lobby portals. */
+    public long armForFreshJoin(String contextTag) {
+        long cycleId = armReconnectSeconds(0, contextTag);
+        synchronized (lock) {
+            disconnectObservedSinceArm = true;
+        }
+        return cycleId;
+    }
+
     private long armReconnectInternal(int safeDelayMinutes, int selectedDelaySeconds, String safeContext) {
         long cycleId;
 

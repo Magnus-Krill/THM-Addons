@@ -21,10 +21,15 @@ import net.minecraft.nbt.CompoundTag;
 
 public final class PacketPlacementSettings {
     public enum Mode {
-        Normal, Pace, Direct;
+        Normal, Pace, Burst, Refill, Strict, Direct;
 
         public boolean isPacket() {
             return this != Normal;
+        }
+
+        /** Shares the paced placement budget. */
+        public boolean isPaced() {
+            return this != Normal && this != Direct;
         }
     }
 
@@ -41,7 +46,7 @@ public final class PacketPlacementSettings {
             .defaultValue(false).visible(visible).build());
         mode = group.add(new ProvidedStringSetting.Builder()
             .name("packet-mode").description("Choose how to send placement packets.")
-            .defaultValue("Pace").supplier(() -> new String[]{"Pace", "Direct"})
+            .defaultValue("Burst").supplier(() -> new String[]{"Burst", "Pace", "Refill", "Strict", "Direct"})
             .visible(() -> visible.isVisible() && enabled()).build());
     }
 
@@ -51,7 +56,13 @@ public final class PacketPlacementSettings {
 
     public Mode mode() {
         if (!enabled()) return Mode.Normal;
-        return "Direct".equals(mode.get()) ? Mode.Direct : Mode.Pace;
+        return switch (mode.get()) {
+            case "Direct" -> Mode.Direct;
+            case "Pace" -> Mode.Pace;
+            case "Refill" -> Mode.Refill;
+            case "Strict" -> Mode.Strict;
+            default -> Mode.Burst;
+        };
     }
 
     public static CompoundTag migrateToggle(CompoundTag source, String legacyName) {

@@ -63,16 +63,32 @@ class PacketPlaceTrackerTest {
         assertFalse(tracker.trackUseOn(connection, hand, hit, () -> {}));
     }
     @Test
-    void unansweredLoadedPlacementsStayBlockedAndProbeInsteadOfResending() {
+    void unansweredPlacementsWaitForServerProofBeforeRelease() {
         var tracker = new PacketPlaceTracker();
         BlockPos pos = new BlockPos(5, 64, -2);
         tracker.markSent(pos.asLong(), 100, 20);
         assertFalse(tracker.canSend(pos.asLong()));
-        assertTrue(tracker.tick(119, key -> true, key -> true, true).isEmpty());
-        assertEquals(List.of(pos), tracker.tick(120, key -> true, key -> true, true));
-        assertTrue(tracker.tick(121, key -> true, key -> true, true).isEmpty());
-        assertEquals(List.of(pos), tracker.tick(100_000, key -> true, key -> true, true));
-        assertFalse(tracker.canSend(pos.asLong()), "Silence must never expire a nearby placement.");
+        assertTrue(tracker.tick(119, 0, key -> true, key -> true, true).isEmpty());
+        assertEquals(List.of(pos), tracker.tick(120, 0, key -> true, key -> true, true));
+        assertTrue(tracker.tick(121, 0, key -> true, key -> true, true).isEmpty());
+        assertEquals(List.of(pos), tracker.tick(100_000, 0, key -> true, key -> true, true));
+        assertFalse(tracker.canSend(pos.asLong()), "A lagging server must not release a placement.");
+        assertTrue(tracker.tick(100_001, 2, key -> true, key -> true, true).isEmpty());
+        assertFalse(tracker.canSend(pos.asLong()));
+        assertTrue(tracker.tick(100_002, 3, key -> true, key -> true, true).isEmpty());
+        assertTrue(tracker.canSend(pos.asLong()), "Three server time updates without an answer prove it was ignored.");
+    }
+
+    @Test
+    void twoTimeUpdatesReleaseWhenUpdatesOutlastARoundTrip() {
+        var tracker = new PacketPlaceTracker();
+        tracker.silentTimeUpdates = 2;
+        BlockPos pos = new BlockPos(5, 64, -2);
+        tracker.markSent(pos.asLong(), 100, 20);
+        tracker.tick(101, 1, key -> true, key -> true, true);
+        assertFalse(tracker.canSend(pos.asLong()));
+        tracker.tick(102, 2, key -> true, key -> true, true);
+        assertTrue(tracker.canSend(pos.asLong()));
     }
 
     @Test
@@ -83,14 +99,14 @@ class PacketPlaceTrackerTest {
         tracker.markSentForTimedRetry(target.asLong(), 100, 5);
         tracker.markSent(normal.asLong(), 100, 5);
 
-        assertTrue(tracker.tick(104, key -> true, key -> true, true).isEmpty());
+        assertTrue(tracker.tick(104, 0, key -> true, key -> true, true).isEmpty());
         assertFalse(tracker.canSend(target.asLong()));
-        assertEquals(List.of(normal), tracker.tick(105, key -> true, key -> true, true));
+        assertEquals(List.of(normal), tracker.tick(105, 0, key -> true, key -> true, true));
         assertTrue(tracker.canSend(target.asLong()));
         assertFalse(tracker.canSend(normal.asLong()));
 
         tracker.markSentForTimedRetry(target.asLong(), 106, 5);
-        assertTrue(tracker.tick(107, key -> true, key -> key != target.asLong(), true).isEmpty());
+        assertTrue(tracker.tick(107, 0, key -> true, key -> key != target.asLong(), true).isEmpty());
         assertTrue(tracker.canSend(target.asLong()));
     }
 
@@ -99,14 +115,14 @@ class PacketPlaceTrackerTest {
         var tracker = new PacketPlaceTracker();
         long pos = new BlockPos(5, 64, -2).asLong();
         tracker.markSent(pos, 100, 20);
-        assertTrue(tracker.tick(101, key -> false, key -> {
+        assertTrue(tracker.tick(101, 0, key -> false, key -> {
             fail("Unloaded chunks must not be queried");
             return true;
         }, true).isEmpty());
         assertTrue(tracker.canSend(pos));
         tracker.markSent(pos, 200, 40);
-        assertTrue(tracker.tick(220, key -> true, key -> true, true).isEmpty());
-        assertEquals(1, tracker.tick(240, key -> true, key -> true, true).size());
+        assertTrue(tracker.tick(220, 0, key -> true, key -> true, true).isEmpty());
+        assertEquals(1, tracker.tick(240, 0, key -> true, key -> true, true).size());
     }
 
     @Test
@@ -114,12 +130,12 @@ class PacketPlaceTrackerTest {
         var tracker = new PacketPlaceTracker();
         long pos = BlockPos.ZERO.asLong();
         tracker.markSent(pos, 100, 20);
-        assertTrue(tracker.tick(101, key -> true, key -> false, true).isEmpty());
+        assertTrue(tracker.tick(101, 0, key -> true, key -> false, true).isEmpty());
         assertTrue(tracker.canSend(pos));
         tracker.markSent(pos, 200, 20);
-        assertTrue(tracker.tick(219, key -> true, key -> true, false).isEmpty());
+        assertTrue(tracker.tick(219, 0, key -> true, key -> true, false).isEmpty());
         assertFalse(tracker.canSend(pos));
-        assertTrue(tracker.tick(220, key -> true, key -> true, false).isEmpty());
+        assertTrue(tracker.tick(220, 0, key -> true, key -> true, false).isEmpty());
         assertTrue(tracker.canSend(pos));
     }
 
@@ -129,7 +145,7 @@ class PacketPlaceTrackerTest {
         for (int step = 0; step < 2_000; step++) {
             int currentX = step * 16;
             tracker.markSent(new BlockPos(currentX, 64, 0).asLong(), step, 20);
-            tracker.tick(step, key -> Math.abs(BlockPos.of(key).getX() - currentX) <= 32, key -> true, true);
+            tracker.tick(step, 0, key -> Math.abs(BlockPos.of(key).getX() - currentX) <= 32, key -> true, true);
         }
         for (int step = 0; step < 1_997; step++) {
             assertTrue(tracker.canSend(new BlockPos(step * 16, 64, 0).asLong()));

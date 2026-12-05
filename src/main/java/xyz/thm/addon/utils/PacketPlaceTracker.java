@@ -26,6 +26,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundSetTimePacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.tags.ItemTags;
@@ -57,6 +58,13 @@ public final class PacketPlaceTracker {
 
     private final Long2LongOpenHashMap sentAt = new Long2LongOpenHashMap();
     private final Long2IntOpenHashMap resendTicks = new Long2IntOpenHashMap();
+    // TCP keeps server order, so time updates after a processed probe follow its block update.
+    // Some servers never answer probes on air; three silent updates prove the send was ignored.
+    // Two suffice once updates arrive further apart than a round trip: the second left the server after it read the send.
+    int silentTimeUpdates = 3;
+    private volatile long timeUpdateNanos, timeUpdateInterval;
+    private final Long2IntOpenHashMap sentTimeUpdate = new Long2IntOpenHashMap();
+    private volatile int timeUpdates;
     // Filled from the netty thread, drained on tick.
     private final ConcurrentLinkedQueue<Long> answered = new ConcurrentLinkedQueue<>();
     private volatile boolean listening;
@@ -141,6 +149,7 @@ public final class PacketPlaceTracker {
     void markSent(long key, long now, int delay) {
         sentAt.put(key, now);
         resendTicks.put(key, Math.max(1, delay));
+        sentTimeUpdate.put(key, timeUpdates);
         listening = true;
     }
 
@@ -154,8 +163,14 @@ public final class PacketPlaceTracker {
 
     @EventHandler
     private void onReceive(PacketEvent.Receive event) {
-        if (!listening) return;
-        if (event.packet instanceof ClientboundBlockUpdatePacket update) {
+        if (event.packet instanceof ClientboundSetTimePacket) {
+            long now = System.nanoTime();
+            if (timeUpdateNanos != 0) timeUpdateInterval = now - timeUpdateNanos;
+            timeUpdateNanos = now;
+            timeUpdates++;
+        } else if (!listening) {
+            return;
+        } else if (event.packet instanceof ClientboundBlockUpdatePacket update) {
             answered.add(update.getPos().asLong());
         } else if (event.packet instanceof ClientboundSectionBlocksUpdatePacket delta) {
             delta.runUpdates((pos, state) -> answered.add(pos.asLong()));
@@ -164,6 +179,8 @@ public final class PacketPlaceTracker {
 
     @EventHandler
     private void onTick(TickEvent.Pre event) {
+        // Read before draining, so every answer received ahead of these updates is drained.
+        int updates = timeUpdates;
         for (Long pos; (pos = answered.poll()) != null; ) {
             if (resendTicks.get(pos.longValue()) >= 0) forget(pos);
         }
@@ -172,7 +189,9 @@ public final class PacketPlaceTracker {
             return;
         }
 
-        List<BlockPos> ask = tick(mc.level.getGameTime(),
+        int rtt = PingTracker.rtt();
+        silentTimeUpdates = rtt > 0 && timeUpdateInterval / 1_000_000 >= rtt + 100L ? 2 : 3;
+        List<BlockPos> ask = tick(mc.level.getGameTime(), updates,
             key -> {
                 BlockPos pos = BlockPos.of(key);
                 return mc.level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) != null;
@@ -181,16 +200,18 @@ public final class PacketPlaceTracker {
         if (!ask.isEmpty()) sendProbes(ask);
     }
 
-    List<BlockPos> tick(long now, LongPredicate loaded, LongPredicate replaceable, boolean canProbe) {
+    List<BlockPos> tick(long now, int updates, LongPredicate loaded, LongPredicate replaceable, boolean canProbe) {
         List<BlockPos> ask = null;
         var it = sentAt.long2LongEntrySet().fastIterator();
         while (it.hasNext()) {
             var entry = it.next();
             long key = entry.getLongKey();
             // Unloaded chunks cannot answer probes and must not retain movement history.
-            if (!loaded.test(key) || !replaceable.test(key)) {
+            if (!loaded.test(key) || !replaceable.test(key)
+                || resendTicks.get(key) >= 0 && updates - sentTimeUpdate.get(key) >= silentTimeUpdates) {
                 it.remove();
                 resendTicks.remove(key);
+                sentTimeUpdate.remove(key);
                 continue;
             }
             int interval = resendTicks.get(key);
@@ -199,6 +220,7 @@ public final class PacketPlaceTracker {
             if (interval < 0 || !canProbe) {
                 it.remove();
                 resendTicks.remove(key);
+                sentTimeUpdate.remove(key);
                 continue;
             }
             if (ask == null) ask = new ArrayList<>();
@@ -211,8 +233,10 @@ public final class PacketPlaceTracker {
 
     @EventHandler
     private void onGameLeft(GameLeftEvent event) {
+        timeUpdateNanos = timeUpdateInterval = 0;
         sentAt.clear();
         resendTicks.clear();
+        sentTimeUpdate.clear();
         answered.clear();
         listening = false;
     }
@@ -220,6 +244,7 @@ public final class PacketPlaceTracker {
     private void forget(long key) {
         sentAt.remove(key);
         resendTicks.remove(key);
+        sentTimeUpdate.remove(key);
     }
 
     /**

@@ -354,7 +354,7 @@ public class AutoTrapPlus extends Module {
         shapeLast = shapeNow;
         shapeNow = new HashSet<>();
         var mode = packet.mode();
-        batchLimit = mode == PacketPlacementSettings.Mode.Pace || tick > lastPlacementTick + delay.get()
+        batchLimit = mode.isPaced() || tick > lastPlacementTick + delay.get()
             ? Math.min(PlacementUtils.placementsPerTick(mode, blocksPerTick.get()), PlacementUtils.remainingPlacementPackets(mode)) : 0;
 
         if (!predict.get()) breaks.clear();
@@ -378,7 +378,7 @@ public class AutoTrapPlus extends Module {
     }
 
     private boolean usesLocalPlacementRate() {
-        return packet.mode() != PacketPlacementSettings.Mode.Pace;
+        return !packet.mode().isPaced();
     }
 
     private boolean runLogoutTraps(FindItemResult block) {

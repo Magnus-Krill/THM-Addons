@@ -68,6 +68,9 @@ public final class DropdownDescriptions {
         return switch (setting) {
             case "packet-mode" -> switch (value.toString()) {
                 case "Pace" -> "Share the nine-packet limit across modules in Pace mode.";
+                case "Burst" -> "Recommended. Like Pace, but HighwayBuilder sends the next nine as soon as the window reopens.";
+                case "Refill" -> "Share the nine-packet limit, refilled continuously for about 29 per second.";
+                case "Strict" -> "Stay within strict NoCheatPlus FastPlace: six per 10 ticks, ten per 2 seconds.";
                 case "Direct" -> "Send placement packets without the shared limit.";
                 default -> null;
             };
