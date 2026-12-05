@@ -199,6 +199,7 @@ public class THMAddon extends MeteorAddon implements ClientModInitializer {
         Modules.get().add(new AutoPortal());
         Modules.get().add(new DiscordRPC());
         Modules.get().add(new TunnelMinerModule());
+        Modules.get().add(new TntTunnelModule());
         Modules.get().add(new ElytraRoute());
         Modules.get().add(new SignRender());
         Modules.get().add(new AfkLogout());
