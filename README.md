@@ -1,58 +1,62 @@
 <!--
-  This file is part of THM Addons — https://github.com/Leonn170709/THM-Addons
+  This file is part of THM Addons — https://github.com/Magnus-Krill/THM-Addons
   Copyright (c) THM Addons contributors. Credit the devs, keep the link.
   By using this code you agree to the license terms and to keep your repo public.
 -->
 
 # THM Addons for Meteor Client
 
-THM Addons is a Meteor Client addon focused on highway automation, travel utilities, PvP tooling, and quality-of-life HUD widgets. The `26.2` branch is being ported to Minecraft 26.2; the latest released 1.21.11 code remains on the `1.21.11` branch.
+A Meteor Client addon for highway automation, travel, PvP, and quality-of-life HUDs.
 
-## Highlights
-- Highway automation and monitoring with dedicated HUD support.
-- Utility modules for inventory management, rendering, AFK safety, and performance control.
-- PvP-focused modules grouped under a dedicated THM PVP category.
-- Optional integrations for Discord webhooks and Rich Presence.
-- [More Features](docs/FEATURES.md)
+This branch (`26.2`) is the Minecraft 26.2 port. It builds and passes automated tests, but still needs in-game checks on OpenGL and Vulkan before release ([port status](docs/PORT_26_2.md)). The released 1.21.11 code lives on the [`1.21.11` branch](https://github.com/Magnus-Krill/THM-Addons/tree/1.21.11).
+
+## Features
+
+- Highway building, digging, monitoring and reconnect recovery, with HUD widgets.
+- PvP modules in their own THM PVP category.
+- Utility modules for inventory, rendering, AFK safety and performance.
+- Optional Discord webhooks and Rich Presence.
+
+See the [full feature list](docs/FEATURES.md).
 
 ## Requirements
-- Minecraft `26.2`
-- Fabric Loader `0.20.1`
-- Fabric API `0.161.0+26.2`
-- Meteor Client `26.2-SNAPSHOT`
-- Meteor Baritone `26.2-SNAPSHOT`
-- Java `25`
+
+| Component | Version |
+| --- | --- |
+| Minecraft | `26.2` |
+| Java | `25` |
+| Fabric Loader | `0.20.1` |
+| Fabric API | `0.161.0+26.2` |
+| Meteor Client | `26.2-SNAPSHOT` |
+| Meteor Baritone | `26.2-SNAPSHOT` |
 
 ## Installation
-1. Build the addon (see below) or obtain a prebuilt jar.
-2. Place the jar in your Minecraft `mods` folder alongside Meteor Client, Fabric API, and Baritone.
-3. Launch the game with Fabric.
+
+Put the jar in your `mods` folder next to Meteor Client, Fabric API and Baritone, then start Minecraft with Fabric.
 
 ## Building
 
-1. Clone the repository.
-2. Install Java 25 and `glslangValidator` (`glslang` on Arch, `glslang-tools` on Ubuntu).
-3. In the repository root, run:
-   ```bash
-   ./gradlew build
-   ```
-4. The jar is created in `build/libs`.
+```bash
+./gradlew build
+```
 
-The 26.2 code port builds and passes automated tests. This snapshot still needs in-game checks for gameplay, OpenGL, and Vulkan before release. Progress and test steps: [PORT_26_2.md](docs/PORT_26_2.md).
-
-## Features
-A full module-by-module overview is available in `docs/FEATURES.md`.
+The jar lands in `build/libs`. Shader checks also need `glslangValidator` (`glslang` on Arch, `glslang-tools` on Ubuntu); without it, local builds skip them.
 
 ## Documentation
-- `docs/highway-settings.md`
-- `docs/highwaybuilder-stats-screenshot-simulation.md`
-- `docs/hwymonitor-reconnect-simulation.md`
+
+- [Highway settings](docs/highway-settings.md)
+- [Highway restock states](docs/highway-restock-states.md)
+- [Better Baritone Build](docs/baritone-build.md)
+- [Running tests in IntelliJ](docs/running-tests-intellij.md)
 
 ## Contributing
-Issues and pull requests are welcome.
+
+Issues and pull requests are welcome. Join the [Discord](https://discord.gg/thm) for questions.
 
 ## License
-Licensed under the GNU General Public License v3.0. See `LICENSE` for details.
+
+[GPL-3.0](LICENSE).
 
 ## Credits
+
 Thanks to Stainless and BepHax.
