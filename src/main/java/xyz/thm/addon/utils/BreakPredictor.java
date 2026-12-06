@@ -41,6 +41,11 @@ public final class BreakPredictor {
 
     /** Records a broadcast mining stage; anything outside 0-9 means mining stopped. */
     public void stage(BlockPos pos, int stage, long now) {
+        stage(pos, stage, now, false);
+    }
+
+    /** {@code full} aims at 100% progress instead of the earliest accepted STOP at 70%. */
+    public void stage(BlockPos pos, int stage, long now, boolean full) {
         Entry entry = entries.get(pos);
         if (stage < 0 || stage > 9) {
             // The break effect arrives before the closing -1, so keep its rebreak window.
@@ -56,7 +61,7 @@ public final class BreakPredictor {
         if (stage == entry.firstStage) return;
         double perStage = (now - entry.firstTime) / (double) (stage - entry.firstStage);
         // Stages go out as progress crosses each tenth; vanilla accepts STOP from 70% progress.
-        entry.start = now + (long) ((7 - stage) * perStage);
+        entry.start = now + (long) (((full ? 10 : 7) - stage) * perStage);
         entry.end = now + (long) ((10 - stage) * perStage) + LATE_MARGIN;
     }
 

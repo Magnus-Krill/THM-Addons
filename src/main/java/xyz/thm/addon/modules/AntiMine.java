@@ -14,6 +14,7 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.modules;
 
+import meteordevelopment.meteorclient.events.game.GameLeftEvent;
 import meteordevelopment.meteorclient.events.packets.PacketEvent;
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.settings.*;
@@ -35,6 +36,9 @@ import xyz.thm.addon.utils.BreakPredictor;
 import xyz.thm.addon.utils.PearlPhaser;
 import xyz.thm.addon.utils.PingTracker;
 import xyz.thm.addon.utils.PlacementUtils;
+
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Reacts to your surround being mined out.
@@ -71,6 +75,13 @@ public class AntiMine extends Module {
         .description("Lands the pearl just as the block can first break.")
         .defaultValue(true)
         .visible(() -> mode.get() == Mode.Pearl)
+        .build());
+
+    public final Setting<BreakPoint> breakPoint = sgGeneral.add(new EnumSetting.Builder<BreakPoint>()
+        .name("break-point")
+        .description("When the mined block breaks.")
+        .defaultValue(BreakPoint.Auto)
+        .visible(() -> mode.get() == Mode.Pearl && predict.get())
         .build());
 
     public final Setting<Integer> predictLead = sgGeneral.add(new IntSetting.Builder()
@@ -120,6 +131,10 @@ public class AntiMine extends Module {
 
     private BlockPos lastPearlTarget;
     private final BreakPredictor breaks = new BreakPredictor();
+    /** Last stage seen per mined neighbour: {miner id, stage}. */
+    private final Map<BlockPos, int[]> lastStages = new HashMap<>();
+    /** Miners whose last block broke at 100% instead of 70%. */
+    private final Map<Integer, Boolean> fullMiners = new HashMap<>();
     /** Both modes fire once per break — cleared again when the surround is whole. */
     private boolean triggered;
     private long lastDebug;
@@ -141,6 +156,14 @@ public class AntiMine extends Module {
         alignTicks = 0;
         landBy = 0;
         breaks.clear();
+        lastStages.clear();
+        fullMiners.clear();
+    }
+
+    @EventHandler
+    private void onGameLeft(GameLeftEvent event) {
+        lastStages.clear();
+        fullMiners.clear();
     }
 
     @EventHandler
@@ -220,10 +243,18 @@ public class AntiMine extends Module {
         mc.execute(() -> {
             if (!isActive() || mode.get() != Mode.Pearl || mc.player == null || mc.level == null || !isNeighbor(pos)) return;
             // The block is already gone: throw now, prediction or not.
-            if (broken) pearlInto(pos);
-            else if (!selfMine.get() && by == mc.player.getId()) return;
-            else if (predict.get()) {
-                breaks.stage(pos, progress, System.nanoTime());
+            if (broken) {
+                // Stage 9 was seen only if mining ran to 100%.
+                int[] seen = lastStages.remove(pos);
+                if (seen != null) fullMiners.put(seen[0], seen[1] >= 9);
+                pearlInto(pos);
+                return;
+            }
+            if (!selfMine.get() && by == mc.player.getId()) return;
+            if (progress >= 0 && progress <= 9) lastStages.put(pos, new int[]{by, progress});
+            else lastStages.remove(pos);
+            if (predict.get()) {
+                breaks.stage(pos, progress, System.nanoTime(), breaksFull(by));
                 throwDue();
             } else if (progress >= breakStage.get() && progress <= 9) pearlInto(pos);
         });
@@ -448,6 +479,27 @@ public class AntiMine extends Module {
     @Override
     public String getInfoString() {
         return mode.get().name();
+    }
+
+    private boolean breaksFull(int miner) {
+        return switch (breakPoint.get()) {
+            case Early -> false;
+            case Full -> true;
+            case Auto -> fullMiners.getOrDefault(miner, false);
+        };
+    }
+
+    public enum BreakPoint implements DescribedOption {
+        Auto, Early, Full;
+
+        @Override
+        public String description() {
+            return switch (this) {
+                case Auto -> "Learns each player's break point from their last block.";
+                case Early -> "Breaks at 70% progress, like packet miners.";
+                case Full -> "Breaks at 100% progress, like normal mining.";
+            };
+        }
     }
 
     public enum Mode implements DescribedOption {

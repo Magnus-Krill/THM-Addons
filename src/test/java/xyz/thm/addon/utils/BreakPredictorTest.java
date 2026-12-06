@@ -43,6 +43,17 @@ class BreakPredictorTest {
     }
 
     @Test
+    void fullBreakPointWaitsForFullProgress() {
+        BreakPredictor early = new BreakPredictor(), full = new BreakPredictor();
+        early.stage(POS, 0, 0);
+        early.stage(POS, 1, 100 * MS);
+        full.stage(POS, 0, 0, true);
+        full.stage(POS, 1, 100 * MS, true);
+        assertEquals(450 * MS, early.untilDue(100 * MS, 100 * MS));
+        assertEquals(750 * MS, full.untilDue(100 * MS, 100 * MS));
+    }
+
+    @Test
     void abortedMiningStopsButRebreakWindowSurvivesTheClosingProgressPacket() {
         BreakPredictor predictor = new BreakPredictor();
         predictor.stage(POS, 0, 0);
