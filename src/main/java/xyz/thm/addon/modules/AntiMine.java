@@ -14,18 +14,26 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.modules;
 
+import meteordevelopment.meteorclient.events.packets.PacketEvent;
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
+import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.orbit.EventHandler;
+import meteordevelopment.orbit.EventPriority;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ClientboundBlockDestructionPacket;
+import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.server.level.BlockDestructionProgress;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 import xyz.thm.addon.THMAddon;
 import xyz.thm.addon.settings.DescribedOption;
+import xyz.thm.addon.utils.BreakPredictor;
 import xyz.thm.addon.utils.PearlPhaser;
+import xyz.thm.addon.utils.PingTracker;
 import xyz.thm.addon.utils.PlacementUtils;
 
 /**
@@ -58,13 +66,29 @@ public class AntiMine extends Module {
         .visible(() -> mode.get() == Mode.Clip)
         .build());
 
+    public final Setting<Boolean> predict = sgGeneral.add(new BoolSetting.Builder()
+        .name("predict-break")
+        .description("Lands the pearl just as the block can first break.")
+        .defaultValue(true)
+        .visible(() -> mode.get() == Mode.Pearl)
+        .build());
+
+    public final Setting<Integer> predictLead = sgGeneral.add(new IntSetting.Builder()
+        .name("predict-lead")
+        .description("Extra lead time in milliseconds.")
+        .defaultValue(0)
+        .min(-100)
+        .sliderRange(-50, 100)
+        .visible(() -> mode.get() == Mode.Pearl && predict.get())
+        .build());
+
     public final Setting<Integer> breakStage = sgGeneral.add(new IntSetting.Builder()
         .name("break-stage")
         .description("How far the block has to be broken before phasing. 0 fires the moment mining starts, 9 waits until it is about to pop.")
-        .defaultValue(5)
+        .defaultValue(0)
         .range(0, 9)
         .sliderRange(0, 9)
-        .visible(() -> mode.get() == Mode.Pearl)
+        .visible(() -> mode.get() == Mode.Pearl && !predict.get())
         .build());
 
     public final Setting<Boolean> pearlClip = sgGeneral.add(new BoolSetting.Builder()
@@ -95,12 +119,15 @@ public class AntiMine extends Module {
     private final PearlPhaser pearl = new PearlPhaser(settings, false, () -> mode.get() == Mode.Pearl || pearlCrawl.get());
 
     private BlockPos lastPearlTarget;
+    private final BreakPredictor breaks = new BreakPredictor();
     /** Both modes fire once per break — cleared again when the surround is whole. */
     private boolean triggered;
     private long lastDebug;
     /** Ticks left to wait for the pearl's teleport before clip-align gives up. */
     private int alignTicks;
     private static final int PHASE_WAIT = 60;
+    // nanoTime by which the pearl must have landed; 0 when none is in flight.
+    private long landBy;
 
     public AntiMine() {
         super(THMAddon.PVP, "anti-mine", "Phases or clips when your surround gets mined out.");
@@ -112,6 +139,8 @@ public class AntiMine extends Module {
         lastPearlTarget = null;
         triggered = false;
         alignTicks = 0;
+        landBy = 0;
+        breaks.clear();
     }
 
     @EventHandler
@@ -142,12 +171,85 @@ public class AntiMine extends Module {
             lastPearlTarget = null;
             return;
         }
+        if (predict.get()) throwDue();
+        else pearlInto(target);
+    }
+
+    /** Throws one tick ahead of the earliest break (70% progress), so the pearl lands as the block goes. */
+    private void throwDue() {
+        for (BlockPos pos : breaks.due(System.nanoTime(), BreakPredictor.lead(PingTracker.rtt(), predictLead.get()))) {
+            if (isNeighbor(pos)) {
+                pearlInto(pos);
+                return;
+            }
+        }
+    }
+
+    private void pearlInto(BlockPos target) {
         // One phase per block being mined, not one per tick while it's being mined
-        if (target.equals(lastPearlTarget)) return;
+        if (target.equals(lastPearlTarget) || !pearl.canThrow()) return;
         lastPearlTarget = target;
 
-        pearl.throwPearl(pearlAim(target));
-        if (pearlClip.get()) alignTicks = PHASE_WAIT;
+        if (throwAt(pearlAim(target), pearl.autoPitch.get()) && pearlClip.get()) alignTicks = PHASE_WAIT;
+    }
+
+    private boolean throwAt(Vec3 aim, boolean solvePitch) {
+        if (!pearl.throwPearl(aim, false, solvePitch)) return false;
+        landBy = System.nanoTime() + (PingTracker.rtt() + 250L) * 1_000_000L;
+        return true;
+    }
+
+    /** Break packets fire the pearl before the client world applies them; runs ahead of Surround's handler. */
+    @EventHandler(priority = EventPriority.HIGHEST)
+    private void onReceive(PacketEvent.Receive event) {
+        if (event.packet instanceof ClientboundPlayerPositionPacket) {
+            mc.execute(() -> landBy = 0);
+            return;
+        }
+        BlockPos pos;
+        int breaker = -1, stage = -1;
+        if (event.packet instanceof ClientboundBlockDestructionPacket crack) {
+            pos = crack.getPos().immutable();
+            breaker = crack.getId();
+            stage = crack.getProgress();
+        } else if (Surround.isBreakEffect(event.packet)) {
+            pos = ((ClientboundLevelEventPacket) event.packet).getPos().immutable();
+        } else return;
+        int by = breaker, progress = stage;
+        boolean broken = breaker == -1;
+        mc.execute(() -> {
+            if (!isActive() || mode.get() != Mode.Pearl || mc.player == null || mc.level == null || !isNeighbor(pos)) return;
+            // The block is already gone: throw now, prediction or not.
+            if (broken) pearlInto(pos);
+            else if (!selfMine.get() && by == mc.player.getId()) return;
+            else if (predict.get()) {
+                breaks.stage(pos, progress, System.nanoTime());
+                throwDue();
+            } else if (progress >= breakStage.get() && progress <= 9) pearlInto(pos);
+        });
+    }
+
+    /** Clip reacts to the server's air update instead of waiting for the next tick. */
+    public void onServerBlockUpdate(BlockPos pos) {
+        if (isActive() && mode.get() == Mode.Clip && mc.player != null && isNeighbor(pos)) tickClip();
+    }
+
+    /** Surround holds its placements until this pearl has landed. */
+    public static boolean pearlInFlight() {
+        AntiMine module = instance();
+        return module != null && module.landBy != 0 && System.nanoTime() - module.landBy < 0;
+    }
+
+    /** Surround must not re-center while this module has moved or phased the player. */
+    public static boolean holdsPosition() {
+        AntiMine module = instance();
+        return module != null && (pearlInFlight() || module.triggered || PlacementUtils.isPhasing());
+    }
+
+    private static AntiMine instance() {
+        Modules modules = Modules.get();
+        AntiMine module = modules == null ? null : modules.get(AntiMine.class);
+        return module != null && module.isActive() ? module : null;
     }
 
     /**
@@ -167,6 +269,12 @@ public class AntiMine extends Module {
         return new Vec3(x, feet.getY(), z);
     }
 
+    /** A tenth into the opening at floor level; landing there forces the crawl pose. */
+    private Vec3 crawlAim(BlockPos target) {
+        BlockPos feet = mc.player.blockPosition();
+        return pearlAim(target).add((target.getX() - feet.getX()) * 0.1, 0, (target.getZ() - feet.getZ()) * 0.1);
+    }
+
     /** Aligns once the pearl has actually landed us inside a block, or gives up. */
     private void tickPendingAlign() {
         if (alignTicks <= 0) return;
@@ -182,18 +290,21 @@ public class AntiMine extends Module {
     private BlockPos findBreakingNeighbor() {
         Iterable<BlockDestructionProgress> infos = breakingInfos();
 
-        BlockPos feet = mc.player.blockPosition();
         for (BlockDestructionProgress info : infos) {
             if (!selfMine.get() && info.getId() == mc.player.getId()) continue;
 
-            if (info.getProgress() < breakStage.get()) continue;
+            if (info.getProgress() < (predict.get() ? 0 : breakStage.get())) continue;
 
-            BlockPos pos = info.getPos();
-            int dy = pos.getY() - feet.getY();
-            if (dy != 0 && dy != 1) continue;
-            if (Math.abs(pos.getX() - feet.getX()) + Math.abs(pos.getZ() - feet.getZ()) == 1) return pos;
+            if (isNeighbor(info.getPos())) return info.getPos();
         }
         return null;
+    }
+
+    /** Touches our own column at feet or head level. */
+    private boolean isNeighbor(BlockPos pos) {
+        BlockPos feet = mc.player.blockPosition();
+        int dy = pos.getY() - feet.getY();
+        return (dy == 0 || dy == 1) && Math.abs(pos.getX() - feet.getX()) + Math.abs(pos.getZ() - feet.getZ()) == 1;
     }
 
     private Iterable<BlockDestructionProgress> breakingInfos() {
@@ -260,10 +371,7 @@ public class AntiMine extends Module {
         if (!pearlCrawl.get() || !pearl.canThrow()) return false;
         for (Direction dir : Direction.Plane.HORIZONTAL) {
             BlockPos n = feet.relative(dir);
-            if (open(n.getX(), n.getZ(), feet.getY(), 1)) {
-                pearl.throwPearl(pearlAim(n));
-                return true;
-            }
+            if (open(n.getX(), n.getZ(), feet.getY(), 1)) return throwAt(crawlAim(n), true);
         }
         return false;
     }
@@ -306,11 +414,13 @@ public class AntiMine extends Module {
         return open(x, z, y, 2);
     }
 
-    /** The lowest {@code height} blocks of this column are walk-through. */
+    /** The lowest {@code height} blocks of this column are walk-through and not being refilled by Surround. */
     private boolean open(int x, int z, int y, int height) {
+        Surround surround = Surround.INSTANCE;
         for (int dy = 0; dy < height; dy++) {
             BlockPos pos = new BlockPos(x, y + dy, z);
-            if (!mc.level.getBlockState(pos).getCollisionShape(mc.level, pos).isEmpty()) return false;
+            if (!mc.level.getBlockState(pos).getCollisionShape(mc.level, pos).isEmpty()
+                || surround != null && surround.isPlacing(pos)) return false;
         }
         return true;
     }

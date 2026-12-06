@@ -843,6 +843,8 @@ public class CrystalAura extends Module {
     }
 
     private void attackId(int id) {
+        // An explosion would knock our own pearl off course.
+        if (AntiMine.pearlInFlight()) return;
         Entity known = mc.level.getEntity(id);
         if (known != null && !(known instanceof EndCrystal)) return;
         Runnable attack = () -> {

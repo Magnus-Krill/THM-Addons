@@ -78,6 +78,7 @@ public class HoleJitter extends Module {
     private void onTick(TickEvent.Pre event) {
         if (mc.player == null || mc.level == null) return;
         if (onlyInHole.get() && !inHole()) return;
+        if (AntiMine.holdsPosition()) return;
         if (timer-- > 0) return;
 
         timer = delay.get();

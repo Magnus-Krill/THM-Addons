@@ -174,8 +174,8 @@ public class PearlPhaser {
     }
 
     /** Straight down into your own block, at the configured pitch. */
-    public void throwPearl() {
-        throwPearl(null);
+    public boolean throwPearl() {
+        return throwPearl(null);
     }
 
     /**
@@ -183,15 +183,20 @@ public class PearlPhaser {
      * solved from the real eye position, so any sub-block offset is accounted for and the {@code pitch}
      * setting doesn't apply.
      */
-    public void throwPearl(Vec3 aim) {
-        throwPearl(aim, false);
+    public boolean throwPearl(Vec3 aim) {
+        return throwPearl(aim, false);
     }
 
     /** Keep scaffolding intact when the owner uses a head cobweb. */
-    public void throwPearl(Vec3 aim, boolean keepScaffolding) {
+    public boolean throwPearl(Vec3 aim, boolean keepScaffolding) {
+        return throwPearl(aim, keepScaffolding, autoPitch.get());
+    }
+
+    /** {@code solvePitch} ignores the pitch setting. True once the throw was sent. */
+    public boolean throwPearl(Vec3 aim, boolean keepScaffolding, boolean solvePitch) {
         int pearlSlot = PlacementUtils.getEnderPearlSlot();
         if (pearlSlot == -1 || mc.player.getCooldowns().isOnCooldown(Items.ENDER_PEARL.getDefaultInstance())) {
-            return;
+            return false;
         }
         float yaw, throwPitch;
         if (aim != null) {
@@ -201,7 +206,7 @@ public class PearlPhaser {
             float[] rotations = RotationUtils.getRotationsTo(mc.player.getEyePosition().subtract(0.0, 0.1, 0.0), aim);
             yaw = rotations[0];
             // Yaw stays solved either way — a fixed yaw would just miss the block sideways.
-            throwPitch = autoPitch.get() ? rotations[1] : pitch.get();
+            throwPitch = solvePitch ? rotations[1] : pitch.get();
         } else {
             Vec3 pearlTargetVec = new Vec3(Math.floor(mc.player.getX()) + 0.5, 0.0, Math.floor(mc.player.getZ()) + 0.5);
             yaw = RotationUtils.getRotationsTo(mc.player.getEyePosition(), pearlTargetVec)[0] + 180.0f;
@@ -222,9 +227,9 @@ public class PearlPhaser {
             performSelfPlace(false);
         }
 
-        if (pearlSlot >= 9 && !swapAlternative.get()) return;
+        if (pearlSlot >= 9 && !swapAlternative.get()) return false;
         RotationUtils rotationManager = RotationUtils.getInstance();
-        InventoryManager.withItem(this, pearlSlot, true, SwapManager.PEARL, () -> {
+        return InventoryManager.withItem(this, pearlSlot, true, SwapManager.PEARL, () -> {
             rotationManager.setRotationSilent(yaw, throwPitch);
             try {
                 if (selfPlace.get() && optimize.get()) performSelfPlace(true);

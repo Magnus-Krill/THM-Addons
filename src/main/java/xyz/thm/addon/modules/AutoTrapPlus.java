@@ -100,7 +100,7 @@ public class AutoTrapPlus extends Module {
     private final Setting<Double> placeWallsRange = sgGeneral.add(new DoubleSetting.Builder()
         .name("walls-range")
         .description("Range in which to place when behind blocks.")
-        .defaultValue(5.2)
+        .defaultValue(0)
         .min(0)
         .sliderMax(6)
         .build()
@@ -177,7 +177,7 @@ public class AutoTrapPlus extends Module {
     private final Setting<Boolean> rotate = sgGeneral.add(new BoolSetting.Builder()
         .name("rotate")
         .description("Rotate towards blocks when placing.")
-        .defaultValue(false)
+        .defaultValue(true)
         .build()
     );
     private final PacketPlacementSettings packet = new PacketPlacementSettings(sgGeneral);

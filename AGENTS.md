@@ -304,6 +304,8 @@ and server updates, skipping batch delay and queued rotation while keeping the t
 inventory swaps restore items and client/server slots. Compact dropdowns migrate previous toggle values.
 Only Advanced starts collapsed; later layout changes remain saved.
 
+**AntiMine sync:** Pearl mode times the throw with `BreakPredictor` so the pearl lands at the earliest break (70%), or throws at once on the break effect. While it flies, Surround places nothing and Crystal Aura sends no attacks. Surround and HoleJitter leave the player where AntiMine put them; Clip skips columns Surround is refilling.
+
 **AutoTrap and Self Trap:** AutoTrap plans around the target's current footprint and can build vertical supports for the roof.
 Air Place prioritizes head-height walls, then the roof.
 Logout traps use Meteor's recorded logout spots and share the live-trap placement budget. Surround's Self Trap adds head-height walls and an optional roof.

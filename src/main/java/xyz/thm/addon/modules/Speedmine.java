@@ -230,7 +230,7 @@ public class Speedmine extends Module {
     public final Setting<Boolean> rotate = sgMine.add(new BoolSetting.Builder()
         .name("rotate")
         .description("Silently look at each block before mining it. Bedrock has its own toggle.")
-        .defaultValue(false)
+        .defaultValue(true)
         .build());
 
     public final Setting<Boolean> grimBypass = sgMine.add(new BoolSetting.Builder()
@@ -869,6 +869,7 @@ public class Speedmine extends Module {
     /** STOP must use the same tool as START. */
     private boolean stopWithTool(MineContext ctx, boolean silent) {
         if (!ctx.started || mc.level == null || mc.player == null) return false;
+        if (rotate.get()) lookAt(ctx.pos);
         withMiningTool(ctx, silent, () -> ctx.stopSent = sendSequencedAction(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, ctx, false));
         return ctx.stopSent;
     }
@@ -1396,8 +1397,10 @@ public class Speedmine extends Module {
     }
 
     /** Server-side only look at {@code pos} — the camera doesn't move. */
+    /** NCP checks the look already received, so the rotation goes out before the dig packet. */
     private void lookAt(BlockPos pos) {
-        Rotations.rotate(Rotations.getYaw(pos), Rotations.getPitch(pos));
+        mc.getConnection().send(new ServerboundMovePlayerPacket.Rot((float) Rotations.getYaw(pos), (float) Rotations.getPitch(pos),
+            mc.player.onGround(), mc.player.horizontalCollision));
     }
 
     public boolean outOfRange(BlockPos pos) {

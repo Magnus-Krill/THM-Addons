@@ -21,6 +21,7 @@ import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.renderer.ShapeMode;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
+import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.meteorclient.utils.player.PlayerUtils;
 import meteordevelopment.meteorclient.utils.player.Rotations;
 import meteordevelopment.meteorclient.utils.player.SlotUtils;
@@ -119,7 +120,7 @@ public class Surround extends Module {
 
     private final Setting<Boolean> rotate = sgPlace.add(new BoolSetting.Builder()
         .name("rotate").description("Rotate toward each placement.")
-        .defaultValue(false).build());
+        .defaultValue(true).build());
 
     private final Setting<Boolean> airplace = sgPlace.add(new BoolSetting.Builder()
         .name("airplace").description("Place without an adjacent block.")
@@ -135,7 +136,7 @@ public class Surround extends Module {
 
     private final Setting<Boolean> strict = sgPlace.add(new BoolSetting.Builder()
         .name("strict-directions").description("Require a visible support face.")
-        .defaultValue(false).build());
+        .defaultValue(true).build());
 
     private final Setting<CenterMode> centerMode = sgMovement.add(new EnumSetting.Builder<CenterMode>()
         .name("center-mode").description("How to center the player.")
@@ -213,6 +214,7 @@ public class Surround extends Module {
     private double initialY;
     private volatile int generation;
     private boolean attackedThisTick;
+    private boolean antiMineHeld;
 
     public Surround() {
         super(THMAddon.PVP, "surround-plus", "Builds and maintains a server-confirmed surround.");
@@ -361,8 +363,12 @@ public class Surround extends Module {
         long now = System.nanoTime();
         mining.entrySet().removeIf(entry -> now - entry.getValue() > 2_000_000_000L);
         renderMap.entrySet().removeIf(entry -> now - entry.getValue() > fadeTime.get() * 1_000_000_000L);
+        // AntiMine moves the player on purpose; keep its spot and rebase the height once it lets go.
+        boolean held = AntiMine.holdsPosition();
+        if (held || antiMineHeld) initialY = mc.player.getY();
+        antiMineHeld = held;
         if (shouldDisable()) { toggle(); return; }
-        if (centerMode.get() == CenterMode.NCP) center();
+        if (centerMode.get() == CenterMode.NCP && !held && !Modules.get().isActive(HoleJitter.class)) center();
         rebuildTargets();
         if (!canAct()) return;
         predictBreaks();
@@ -378,7 +384,8 @@ public class Surround extends Module {
 
     private boolean canAct() {
         if (!isActive() || world == null || world != mc.level || mc.player == null || mc.gameMode == null
-            || mc.getConnection() == null || shouldDisable() || (onlyOnGround.get() && !mc.player.onGround())) return false;
+            || mc.getConnection() == null || shouldDisable() || (onlyOnGround.get() && !mc.player.onGround())
+            || AntiMine.pearlInFlight()) return false;
         int priority = InventoryManager.getInstance().getCurrentPriority();
         if (priority > InventoryManager.Priority.SURROUND) return false;
         return multitask.get() || (!mc.player.isUsingItem() && !InventoryManager.getInstance().isEating());
@@ -568,6 +575,11 @@ public class Surround extends Module {
         InventoryManager.withItem(this, slot, mode.isPacket(), xyz.thm.addon.utils.SwapManager.SURROUND, multitask.get(),
             () -> sent[0] = PlacementUtils.sendPlacement(pos, hit, hand, mode));
         return sent[0];
+    }
+
+    /** A placement into {@code pos} is awaiting the server. */
+    public boolean isPlacing(BlockPos pos) {
+        return isActive() && pending.containsKey(pos);
     }
 
     /** Called on the client thread before vanilla applies an authoritative block update. */
