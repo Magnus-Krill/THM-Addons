@@ -304,7 +304,7 @@ and server updates, skipping batch delay and queued rotation while keeping the t
 inventory swaps restore items and client/server slots. Compact dropdowns migrate previous toggle values.
 Only Advanced starts collapsed; later layout changes remain saved.
 
-**AntiMine sync:** Pearl mode times the throw with `BreakPredictor` so the pearl lands at the earliest break (70%), or throws at once on the break effect. While it flies, Surround places nothing and Crystal Aura sends no attacks. Surround and HoleJitter leave the player where AntiMine put them; Clip skips columns Surround is refilling.
+**PvP Sync:** `modules/PvpSync` decides which PvP modules coordinate; off, every module acts alone. AntiMine Pearl times the throw with `BreakPredictor` so the pearl lands at the earliest break (70%), or throws at once on the break effect. Toggles hold Surround placements and Crystal Aura attacks while the pearl flies, keep AntiMine and HoleJitter positions, and make Clip skip Surround refills. Rotating modules ask `PvpSync.allowsRotation` first: it holds turns shortly before a predicted throw and turns that exceed the shared yaw rate, until `max-hold` passes.
 
 **AutoTrap and Self Trap:** AutoTrap plans around the target's current footprint and can build vertical supports for the roof.
 Air Place prioritizes head-height walls, then the roof.

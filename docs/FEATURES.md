@@ -67,6 +67,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - `mainhand` — Refills a hotbar slot with totems, with optional danger-based selection and a golden-apple bind. Based on [Open Zio](https://github.com/minecraftlover74/open-zio).
 - `anti-mine` — Phases, clips, or pearl-crawls when your surround gets mined out.
 - `hole-jitter` — Random sub-block clips to break enemy crystal aura prediction.
+- `pvp-sync` — Decides which PvP modules wait for each other: pearl holds, position holds, and a shared yaw-rate limit.
 - `Loadouts` — Save and load inventory configurations.
 
 ## HUD Widgets

@@ -759,7 +759,7 @@ public class Speedmine extends Module {
         ctx.rebreak = true;
         ctx.packetRebreak = packet;
         ctx.crystalOpening = crystalOpening || pos.equals(lastCrystalOpening);
-        if (rotate.get()) lookAt(pos);
+        if (rotate.get() && !lookAt(pos)) return;
         if (finishBreak(ctx, silentSwap.get()) && !strong && tpsSync.get()) startCredit = Math.max(0, startCredit - 1);
     }
 
@@ -845,7 +845,7 @@ public class Speedmine extends Module {
 
     private void sendStart(MineContext ctx) {
         if (ctx.started || !ctx.active) return;
-        if (rotate.get()) lookAt(ctx.pos);
+        if (rotate.get() && !lookAt(ctx.pos)) return;
         withMiningTool(ctx, silentSwap.get(), () -> {
             if (grimBypass.get() && !sendSequencedAction(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, ctx, false)) return;
             if (!sendSequencedAction(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, ctx, false)) return;
@@ -869,7 +869,7 @@ public class Speedmine extends Module {
     /** STOP must use the same tool as START. */
     private boolean stopWithTool(MineContext ctx, boolean silent) {
         if (!ctx.started || mc.level == null || mc.player == null) return false;
-        if (rotate.get()) lookAt(ctx.pos);
+        if (rotate.get() && !lookAt(ctx.pos)) return false;
         withMiningTool(ctx, silent, () -> ctx.stopSent = sendSequencedAction(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, ctx, false));
         return ctx.stopSent;
     }
@@ -1165,7 +1165,7 @@ public class Speedmine extends Module {
         if (mc.gameMode == null) return;
 
         bedrockPos = pos;
-        if (bedrockRotate.get()) lookAt(pos);
+        if (bedrockRotate.get() && !lookAt(pos)) return;
 
         mc.gameMode.continueDestroyBlock(pos, RangeUtils.nearestFace(pos));
         mc.player.swing(InteractionHand.MAIN_HAND);
@@ -1397,10 +1397,13 @@ public class Speedmine extends Module {
     }
 
     /** Server-side only look at {@code pos} — the camera doesn't move. */
-    /** NCP checks the look already received, so the rotation goes out before the dig packet. */
-    private void lookAt(BlockPos pos) {
-        mc.getConnection().send(new ServerboundMovePlayerPacket.Rot((float) Rotations.getYaw(pos), (float) Rotations.getPitch(pos),
+    /** Anticheats check the look they already received, so the rotation goes out before the dig packet. False when PvP Sync holds it. */
+    private boolean lookAt(BlockPos pos) {
+        float yaw = (float) Rotations.getYaw(pos);
+        if (!PvpSync.allowsRotation(yaw)) return false;
+        mc.getConnection().send(new ServerboundMovePlayerPacket.Rot(yaw, (float) Rotations.getPitch(pos),
             mc.player.onGround(), mc.player.horizontalCollision));
+        return true;
     }
 
     public boolean outOfRange(BlockPos pos) {

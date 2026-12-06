@@ -91,6 +91,15 @@ public final class BreakPredictor {
         return result;
     }
 
+    /** Nanoseconds until {@link #due} next returns a position; MAX_VALUE without an estimate. */
+    public long untilDue(long now, long lead) {
+        long best = Long.MAX_VALUE;
+        for (Entry entry : entries.values()) {
+            if (entry.end != 0 && now + lead <= entry.end) best = Math.min(best, Math.max(0, entry.start - TICK - now - lead));
+        }
+        return best;
+    }
+
     public boolean tracks(BlockPos pos) { return entries.containsKey(pos); }
 
     public void clear() { entries.clear(); }

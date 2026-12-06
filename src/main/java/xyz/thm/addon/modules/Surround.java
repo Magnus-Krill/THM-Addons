@@ -21,7 +21,6 @@ import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.renderer.ShapeMode;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
-import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.meteorclient.utils.player.PlayerUtils;
 import meteordevelopment.meteorclient.utils.player.Rotations;
 import meteordevelopment.meteorclient.utils.player.SlotUtils;
@@ -363,12 +362,12 @@ public class Surround extends Module {
         long now = System.nanoTime();
         mining.entrySet().removeIf(entry -> now - entry.getValue() > 2_000_000_000L);
         renderMap.entrySet().removeIf(entry -> now - entry.getValue() > fadeTime.get() * 1_000_000_000L);
-        // AntiMine moves the player on purpose; keep its spot and rebase the height once it lets go.
-        boolean held = AntiMine.holdsPosition();
+        // Rebase the height once AntiMine lets go of the player.
+        boolean held = PvpSync.keepsAntiMinePosition();
         if (held || antiMineHeld) initialY = mc.player.getY();
         antiMineHeld = held;
         if (shouldDisable()) { toggle(); return; }
-        if (centerMode.get() == CenterMode.NCP && !held && !Modules.get().isActive(HoleJitter.class)) center();
+        if (centerMode.get() == CenterMode.NCP && !held && !PvpSync.keepsJitter()) center();
         rebuildTargets();
         if (!canAct()) return;
         predictBreaks();
@@ -385,7 +384,7 @@ public class Surround extends Module {
     private boolean canAct() {
         if (!isActive() || world == null || world != mc.level || mc.player == null || mc.gameMode == null
             || mc.getConnection() == null || shouldDisable() || (onlyOnGround.get() && !mc.player.onGround())
-            || AntiMine.pearlInFlight()) return false;
+            || PvpSync.surroundWaits()) return false;
         int priority = InventoryManager.getInstance().getCurrentPriority();
         if (priority > InventoryManager.Priority.SURROUND) return false;
         return multitask.get() || (!mc.player.isUsingItem() && !InventoryManager.getInstance().isEating());
@@ -476,6 +475,7 @@ public class Surround extends Module {
             if (support.get() && targets.contains(pos.below())) tryPlace(pos.below());
             return;
         }
+        if (rotate.get() && !PvpSync.allowsRotation(Rotations.getYaw(hit.getLocation()))) return;
         int limit = PlacementUtils.placementsPerTick(mode, blocksPerTick.get());
         int batchDelay = immediate || mode.isPaced() ? 0 : delay.get();
         if (!budget.reserve(limit, batchDelay)) return;

@@ -342,6 +342,7 @@ public class AntiFeetPlace extends Module {
 
         if (rotate.get()) {
             float[] yp = lookAt(Vec3.atCenterOf(placeAt));
+            if (!PvpSync.allowsRotation(yp[0])) return;
             Rotations.rotate(yp[0], yp[1], 25, () -> {});
         }
 
@@ -483,6 +484,7 @@ public class AntiFeetPlace extends Module {
         if (st.isAir() || isBlocker(st)) return;
         if (rotate.get()) {
             float[] yp = lookAt(Vec3.atCenterOf(pos));
+            if (!PvpSync.allowsRotation(yp[0])) return;
             Rotations.rotate(yp[0], yp[1], 25, () -> {});
         }
         Direction face = faceFor(pos);
@@ -498,6 +500,7 @@ public class AntiFeetPlace extends Module {
         if (st.isAir() || isBlocker(st)) return;
         if (rotate.get()) {
             float[] yp = lookAt(Vec3.atCenterOf(pos));
+            if (!PvpSync.allowsRotation(yp[0])) return;
             Rotations.rotate(yp[0], yp[1], 25, () -> {});
         }
         Direction face = faceFor(pos);

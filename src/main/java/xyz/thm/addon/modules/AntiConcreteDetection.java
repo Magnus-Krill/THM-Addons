@@ -67,6 +67,7 @@ public class AntiConcreteDetection extends Module {
             Block block = mc.level.getBlockState(blockPos).getBlock();
 
             if (isButtonBlock(block) || isTorchBlock(block)) {
+                if (rotate.get() && !PvpSync.allowsRotation(Rotations.getYaw(net.minecraft.world.phys.Vec3.atCenterOf(blockPos)))) continue;
                 if (rotate.get()) {
                     Rotations.rotate(Rotations.getYaw(net.minecraft.world.phys.Vec3.atCenterOf(blockPos)), Rotations.getPitch(net.minecraft.world.phys.Vec3.atCenterOf(blockPos)));
                 }

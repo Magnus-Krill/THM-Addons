@@ -789,7 +789,7 @@ public class CrystalAura extends Module {
             action.run();
         };
         if (!rotate.get() || skipFacing.get() && facesSent(face)) checked.run();
-        else {
+        else if (PvpSync.allowsRotation(Rotations.getYaw(hit))) {
             actionPending = true;
             debugWaits++;
             holdYaw = (float) Rotations.getYaw(hit);
@@ -844,7 +844,7 @@ public class CrystalAura extends Module {
 
     private void attackId(int id) {
         // An explosion would knock our own pearl off course.
-        if (AntiMine.pearlInFlight()) return;
+        if (PvpSync.crystalWaits()) return;
         Entity known = mc.level.getEntity(id);
         if (known != null && !(known instanceof EndCrystal)) return;
         Runnable attack = () -> {

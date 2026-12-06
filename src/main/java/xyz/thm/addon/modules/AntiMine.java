@@ -199,7 +199,7 @@ public class AntiMine extends Module {
         return true;
     }
 
-    /** Break packets fire the pearl before the client world applies them; runs ahead of Surround's handler. */
+    /** Break packets fire the pearl before the client world applies them, ahead of other modules. */
     @EventHandler(priority = EventPriority.HIGHEST)
     private void onReceive(PacketEvent.Receive event) {
         if (event.packet instanceof ClientboundPlayerPositionPacket) {
@@ -234,13 +234,20 @@ public class AntiMine extends Module {
         if (isActive() && mode.get() == Mode.Clip && mc.player != null && isNeighbor(pos)) tickClip();
     }
 
-    /** Surround holds its placements until this pearl has landed. */
+    /** Until the predicted throw; MAX_VALUE when none is expected. */
+    public static long nanosUntilThrow() {
+        AntiMine module = instance();
+        if (module == null || module.mode.get() != Mode.Pearl || !module.predict.get() || !module.pearl.canThrow()) return Long.MAX_VALUE;
+        return module.breaks.untilDue(System.nanoTime(), BreakPredictor.lead(PingTracker.rtt(), module.predictLead.get()));
+    }
+
+    /** An AntiMine pearl has been thrown and not landed yet. */
     public static boolean pearlInFlight() {
         AntiMine module = instance();
         return module != null && module.landBy != 0 && System.nanoTime() - module.landBy < 0;
     }
 
-    /** Surround must not re-center while this module has moved or phased the player. */
+    /** This module has moved or phased the player, or is about to. */
     public static boolean holdsPosition() {
         AntiMine module = instance();
         return module != null && (pearlInFlight() || module.triggered || PlacementUtils.isPhasing());
@@ -414,13 +421,12 @@ public class AntiMine extends Module {
         return open(x, z, y, 2);
     }
 
-    /** The lowest {@code height} blocks of this column are walk-through and not being refilled by Surround. */
+    /** The lowest {@code height} blocks of this column are walk-through. */
     private boolean open(int x, int z, int y, int height) {
-        Surround surround = Surround.INSTANCE;
         for (int dy = 0; dy < height; dy++) {
             BlockPos pos = new BlockPos(x, y + dy, z);
             if (!mc.level.getBlockState(pos).getCollisionShape(mc.level, pos).isEmpty()
-                || surround != null && surround.isPlacing(pos)) return false;
+                || PvpSync.clipAvoids(pos)) return false;
         }
         return true;
     }

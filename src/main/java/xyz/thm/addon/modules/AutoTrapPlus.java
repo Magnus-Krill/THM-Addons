@@ -501,7 +501,7 @@ public class AutoTrapPlus extends Module {
         // Clicking toward the target puts a duplicate block into its own space, which is blocked.
         BlockHitResult hit = side == null && predict.get() && target != null
             ? PlacementUtils.towardHit(pos, target.getBoundingBox().getCenter()) : PlacementUtils.packetPlacementHit(pos, side);
-        if (!inRange(hit.getLocation()) || !scheduled.add(pos)) return;
+        if (!inRange(hit.getLocation()) || rotate.get() && !PvpSync.allowsRotation(Rotations.getYaw(hit.getLocation())) || !scheduled.add(pos)) return;
 
         var player = mc.player;
         var world = level;

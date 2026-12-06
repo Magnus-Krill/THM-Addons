@@ -195,6 +195,7 @@ public class AntiConcrete extends Module {
             return;
         }
 
+        if (rotate.get() && !PvpSync.allowsRotation(Rotations.getYaw(net.minecraft.world.phys.Vec3.atCenterOf(currentPos)))) return;
         // rotate only briefly — rotate to center of block (yaw/pitch)
         if (rotate.get()) {
             Rotations.rotate(Rotations.getYaw(net.minecraft.world.phys.Vec3.atCenterOf(currentPos)), Rotations.getPitch(net.minecraft.world.phys.Vec3.atCenterOf(currentPos)));
