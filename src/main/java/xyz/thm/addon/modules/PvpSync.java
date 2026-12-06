@@ -13,6 +13,7 @@ By using this code you agree to the license terms and to keep your repo public.
 package xyz.thm.addon.modules;
 
 import meteordevelopment.meteorclient.events.packets.PacketEvent;
+import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.settings.BoolSetting;
 import meteordevelopment.meteorclient.settings.IntSetting;
 import meteordevelopment.meteorclient.settings.Setting;
@@ -78,7 +79,17 @@ public class PvpSync extends Module {
         .name("max-hold").description("Milliseconds a rotation may be held before it goes through anyway.")
         .defaultValue(500).range(0, 3000).sliderRange(0, 2000).visible(yawLimit::get).build());
 
+    private final Setting<Boolean> packetLimit = sgRotation.add(new BoolSetting.Builder()
+        .name("packet-limit").description("Holds rotations that would send too many extra movement packets.")
+        .defaultValue(true).build());
+
+    private final Setting<Integer> extraPackets = sgRotation.add(new IntSetting.Builder()
+        .name("extra-packets").description("Extra movement packets allowed per 6 seconds.")
+        .defaultValue(10).range(0, 120).sliderRange(0, 60).visible(packetLimit::get).build());
+
     private final YawWindow turns = new YawWindow();
+    private final ArrayDeque<Long> extras = new ArrayDeque<>();
+    private int movesThisTick, rotationsThisTick, grantedExtras;
     private float lastYaw = Float.NaN;
     private long heldSince;
 
@@ -91,11 +102,21 @@ public class PvpSync extends Module {
         turns.clear();
         lastYaw = Float.NaN;
         heldSince = 0;
+        extras.clear();
+    }
+
+    @EventHandler
+    private void onTick(TickEvent.Pre event) {
+        movesThisTick = rotationsThisTick = grantedExtras = 0;
     }
 
     @EventHandler
     private void onSent(PacketEvent.Sent event) {
         float yaw;
+        if (event.packet instanceof ServerboundMovePlayerPacket && movesThisTick++ > 0) {
+            extras.add(System.nanoTime());
+            pruneExtras(System.nanoTime());
+        }
         if (event.packet instanceof ServerboundMovePlayerPacket move && move.hasRotation()) yaw = move.getYRot(0);
         else if (event.packet instanceof ServerboundUseItemPacket use) yaw = use.getYRot();
         else return;
@@ -139,22 +160,44 @@ public class PvpSync extends Module {
         return sync != null && sync.clipAvoidsRefill.get() && Surround.INSTANCE != null && Surround.INSTANCE.isPlacing(pos);
     }
 
-    /** False while a pearl throw is near or turning to {@code yaw} would break the yaw budget. */
+    /** For rotations sent with the next movement packet; only the first one each tick rides along for free. */
     public static boolean allowsRotation(double yaw) {
+        return allowsRotation(yaw, false);
+    }
+
+    /** False while a pearl throw is near, or turning to {@code yaw} would break the yaw or packet budget. {@code direct}: sends its own packet. */
+    public static boolean allowsRotation(double yaw, boolean direct) {
         PvpSync sync = active();
         if (sync == null) return true;
         long now = System.nanoTime();
         if (sync.pearlFirst.get() && AntiMine.nanosUntilThrow() < sync.pearlWindow.get() * 1_000_000L) return false;
-        if (!sync.yawLimit.get() || Float.isNaN(sync.lastYaw)) return true;
+        boolean extra = direct || sync.rotationsThisTick > 0;
+        if (extra && sync.packetLimit.get()) {
+            sync.pruneExtras(now);
+            // Rejected moves set the player back, so this budget never yields to max-hold.
+            if (sync.extras.size() + sync.grantedExtras >= sync.extraPackets.get()) return false;
+        }
+        if (!sync.yawWithinBudget(now, yaw)) return false;
+        sync.rotationsThisTick++;
+        if (extra) sync.grantedExtras++;
+        return true;
+    }
+
+    private void pruneExtras(long now) {
+        while (!extras.isEmpty() && now - extras.peekFirst() >= 6 * YawWindow.SECOND) extras.removeFirst();
+    }
+
+    private boolean yawWithinBudget(long now, double yaw) {
+        if (!yawLimit.get() || Float.isNaN(lastYaw)) return true;
         // A silent rotation turns there and back.
-        double turn = 2 * Math.abs(Mth.wrapDegrees(yaw - sync.lastYaw));
-        if (sync.turns.allows(now, turn, sync.maxYawRate.get())) {
-            sync.heldSince = 0;
+        double turn = 2 * Math.abs(Mth.wrapDegrees(yaw - lastYaw));
+        if (turns.allows(now, turn, maxYawRate.get())) {
+            heldSince = 0;
             return true;
         }
-        if (sync.heldSince == 0) sync.heldSince = now;
-        if (now - sync.heldSince < sync.maxHold.get() * 1_000_000L) return false;
-        sync.heldSince = 0;
+        if (heldSince == 0) heldSince = now;
+        if (now - heldSince < maxHold.get() * 1_000_000L) return false;
+        heldSince = 0;
         return true;
     }
 

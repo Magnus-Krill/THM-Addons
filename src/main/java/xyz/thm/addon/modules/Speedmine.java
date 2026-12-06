@@ -1400,7 +1400,7 @@ public class Speedmine extends Module {
     /** Anticheats check the look they already received, so the rotation goes out before the dig packet. False when PvP Sync holds it. */
     private boolean lookAt(BlockPos pos) {
         float yaw = (float) Rotations.getYaw(pos);
-        if (!PvpSync.allowsRotation(yaw)) return false;
+        if (!PvpSync.allowsRotation(yaw, true)) return false;
         mc.getConnection().send(new ServerboundMovePlayerPacket.Rot(yaw, (float) Rotations.getPitch(pos),
             mc.player.onGround(), mc.player.horizontalCollision));
         return true;

@@ -195,7 +195,7 @@ public class CrystalAura extends Module {
         .name("explode-range").description("Maximum crystal attack distance.").defaultValue(3.0).min(1).max(7).sliderRange(1, 7).build());
 
     private final Setting<Integer> explodeDelay = sgBreak.add(new IntSetting.Builder()
-        .name("explode-delay").description("Milliseconds between crystal attacks.").defaultValue(10).min(0).sliderRange(0, 1000).build());
+        .name("explode-delay").description("Milliseconds between crystal attacks.").defaultValue(60).min(0).sliderRange(0, 1000).build());
 
     private final Setting<Double> explodeWallRange = sgBreak.add(new DoubleSetting.Builder()
         .name("explode-wall-range").description("Attack distance without line of sight.").defaultValue(7.0).min(0).max(7).sliderRange(0, 7).build());

@@ -475,7 +475,7 @@ public class Surround extends Module {
             if (support.get() && targets.contains(pos.below())) tryPlace(pos.below());
             return;
         }
-        if (rotate.get() && !PvpSync.allowsRotation(Rotations.getYaw(hit.getLocation()))) return;
+        if (rotate.get() && !PvpSync.allowsRotation(Rotations.getYaw(hit.getLocation()), immediate)) return;
         int limit = PlacementUtils.placementsPerTick(mode, blocksPerTick.get());
         int batchDelay = immediate || mode.isPaced() ? 0 : delay.get();
         if (!budget.reserve(limit, batchDelay)) return;
