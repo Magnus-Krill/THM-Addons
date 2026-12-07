@@ -657,6 +657,10 @@ public class Speedmine extends Module {
         startCredit = replenishStartCredit(startCredit, now - lastStartCreditMs, effectiveTps());
         lastStartCreditMs = now;
         pendingBreaks.removeIf(pending -> now >= pending.deadlineMs());
+        // The server finishes a delayed break with the held tool: replace one that broke.
+        pendingBreaks.replaceAll(p -> p.state() == null
+            || (p.toolSlot() >= 0 && mc.player.getInventory().getItem(p.toolSlot()).getDestroySpeed(p.state()) > 1) ? p
+            : new PendingBreak(p.pos(), findBestToolSlot(p.state(), 9), p.normal(), p.secondary(), p.deadlineMs(), p.state()));
         if (rebreakPending && now >= rebreakDeadlineMs) rebreakPending = false;
         updateRebreakMonitor();
 
@@ -1639,7 +1643,7 @@ public class Speedmine extends Module {
         public boolean          isPrimary;
         public boolean          instaBreak;
         /** Hotbar slot holding the tool this block was started with; -1 if none. */
-        public final int        startSlot;
+        public int              startSlot;
         public boolean          active = true;
         private boolean rebreak;
         private boolean packetRebreak;
@@ -1673,6 +1677,10 @@ public class Speedmine extends Module {
         }
 
         private void advance(long now, boolean paused) {
+            // The tool broke or left the hotbar: go on with the best one left instead of at hand speed.
+            if (mc.player != null && (startSlot < 0 || mc.player.getInventory().getItem(startSlot).getDestroySpeed(state) <= 1)) {
+                startSlot = findBestToolSlot(state, 9);
+            }
             tickDamage = paused ? 0 : calcDelta();
             timing.advance(now, tickDamage, effectiveTps(), paused);
         }
