@@ -183,6 +183,10 @@ Find its path in `latest.log` and send one JSON line per connection. Methods are
 `settings` and `toggle` (optional `module`, default HighwayBuilder), `set` (`module`, `setting`, `value`), `modules`, `inventory`, `start` (optional `yaw`), `stop`, `chat` (with a `message` string) and `join6b6t` from the title screen. Status includes `pacedSends`.
 Run actions on the client thread and keep chat messages local. Exclude secrets from responses.
 
+**Hub Cleaner:** `docs/hub-cleaner/SPEC.md` is the source of truth, including its design notes.
+Geometry and detection live in `utils/hub/` without Minecraft classes. Diagonals must keep matching
+HighwayBuilder's providers.
+
 **Highway KitBot stock guard:** Remaining supplies or an unchecked bank trigger bounded local
 restock recovery before order entry. Reopen enabled sources and preserve the configured bank order;
 do not treat the stock veto itself as a fatal error.

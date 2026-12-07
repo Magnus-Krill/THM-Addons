@@ -12,6 +12,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - `THM-HighwayBuilder` — Builds highways with mapped-road alignment, optional catch-up pacing, and item-drop protection.
 - `THM Highway Monitor` — Monitors alignment and recovers HighwayBuilder from drift, with reconnect or chunk-refresh recovery. Requires Baritone.
 - `Highway-Tools` — Highway utilities: axis walker, highway teleporter, boundary finder, and highway checker. Requires Baritone.
+- `hub-cleaner` — Detects a Nether hub (center, floor Y, radius/shape, the 8 highways and where their railings start) and highlights valid floor/railings, repairs and junk to clear. Clean mode auto-detects the hub if needed, then in one pass (core, highways, and between them) with Baritone movement mines junk and fire, fills liquids, and repairs the floor and railings with packet-placed obsidian, asking the server about ghost blocks; it keeps mining when obsidian runs out and can disconnect when done. Requires Baritone. Guide: [hub-cleaner/README.md](hub-cleaner/README.md).
 - `axis-viewer` — Displays world axes and Nether highways, including XaeroPlus rings, diamonds, the 50k grid, and 125k extensions.
 - `THMScaffold` — Scaffold with a horizontal radius, player-reach support searches, support-first air-place, optional confirmation waits for packet retries, silent swaps, an internal packet budget, gap filling, lookahead, tower, safe movement, and height locking.
 - `auto-portal` — For the Base Hunter who has places to be.
