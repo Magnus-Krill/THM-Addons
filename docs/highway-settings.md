@@ -205,6 +205,7 @@ migrate in module configs, Highway Profiles and custom presets.
 | `choke-max-hold-ticks` | `20`, range `1-200` | Forces a release when the hold reaches this many ticks. |
 | `predictive-echest-rebreak` | `false`; shown for offhand OnPlace rebreak | Sends three STOP packets per tick to try to break each EChest sooner. |
 | `ghost-block-check` | `false`; shown when `check-behind` is on | Has the server confirm the row behind before moving on. |
+| `stall-ghost-probe` | `false`; shown when `enable-experimental` is on | Asks the server for the blocks ahead when you stop moving forward. |
 
 ### Inventory And Restock
 
@@ -299,6 +300,7 @@ Vanilla 26.2 clamps the client request to a server-side minimum of 2 and retains
 | `packets-per-tick` | `23`, range `4-200` | `packet-budget` is on | The tick's packet allowance, including movement and optional silent swaps. |
 | `check-behind` | `true` | Always | Repairs reachable gaps or obstructions behind the player. Legacy Mode rechecks floor and railings up to four rows back with normal placement and one row with Packet. |
 | `ghost-block-check` | `false` | `enable-experimental` and `check-behind` are on | Before moving into the next row, has the server confirm the floor/railings of the row behind (one use-on-block packet per two blocks, needs an empty hand, pickaxe or totem). A ghost block turns into a hole client-side and is re-placed first. Forward scheduler only. |
+| `stall-ghost-probe` | `false` | `enable-experimental` is on | After half a second of pushing forward on the ground without moving, probes the blocks the player walks into (one use-on-block packet per two blocks, needs an empty hand, pickaxe or totem) and repeats every half second while stuck. The server answers with the real states, which clears ghost blocks ahead. |
 | `advertise` | `false` | Always | Sends THM advertisement messages in chat. |
 | `advertise-interval` | `5`, range `1-60` minutes | `advertise` is on | Delay between advertisement messages. |
 | `toggle-perspective` | `true` | Always | Switches to third person while active and restores the previous perspective afterward. |

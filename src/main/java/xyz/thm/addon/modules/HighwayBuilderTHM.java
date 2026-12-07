@@ -1399,6 +1399,14 @@ public class HighwayBuilderTHM extends Module {
         .build()
     );
 
+    private final Setting<Boolean> stallGhostProbe = sgExperimental.add(new BoolSetting.Builder()
+        .name("stall-ghost-probe")
+        .description("Asks the server for the blocks ahead when you stop moving forward.")
+        .defaultValue(false)
+        .visible(enableExperimental::get)
+        .build()
+    );
+
     private final Setting<Boolean> advertise = sgGeneral.add(new BoolSetting.Builder()
         .name("advertise")
         .description("Sends THM Advertisements in chat")
@@ -2021,6 +2029,9 @@ public class HighwayBuilderTHM extends Module {
     // {pos, solid ? 1 : 0}, filled from the netty thread.
     private final ConcurrentLinkedQueue<long[]> ghostProbeUpdates = new ConcurrentLinkedQueue<>();
     private boolean ghostProbeNoHandWarned;
+    private boolean stallProbePushed;
+    private double stallProbeX, stallProbeZ;
+    private int stallProbeTicks;
 
     private boolean antiHungerOwned;
     private boolean writingAdaptiveRate;
@@ -15029,6 +15040,34 @@ public class HighwayBuilderTHM extends Module {
         ghostProbeUpdates.clear();
         ghostProbeListening = false;
         ghostProbeNoHandWarned = false;
+        stallProbePushed = false;
+        stallProbeTicks = 0;
+    }
+
+    /** Probes the blocks the player walks into when pushing forward without moving. */
+    private void tickStallGhostProbe() {
+        if (!experimental(stallGhostProbe)) return;
+        // Position changes one tick after the input, so compare against last tick's push.
+        boolean moved = Math.hypot(mc.player.getX() - stallProbeX, mc.player.getZ() - stallProbeZ) >= 0.02;
+        boolean pushed = stallProbePushed;
+        stallProbeX = mc.player.getX();
+        stallProbeZ = mc.player.getZ();
+        stallProbePushed = state == State.Forward && input.forward;
+        if (!pushed || moved || !mc.player.onGround()) {
+            stallProbeTicks = 0;
+            return;
+        }
+        if (++stallProbeTicks < 10) return;
+        stallProbeTicks = 0;
+
+        double step = 0.5 / directionStepLength();
+        AABB box = mc.player.getBoundingBox().move(dir.offsetX * step, 0, dir.offsetZ * step).deflate(1.0E-4);
+        List<BlockPos> targets = new ArrayList<>();
+        for (BlockPos pos : BlockPos.betweenClosed(BlockPos.containing(box.minX, box.minY, box.minZ),
+            BlockPos.containing(box.maxX, box.maxY, box.maxZ))) {
+            targets.add(pos.immutable());
+        }
+        PacketPlaceTracker.sendProbes(targets);
     }
 
     /** Stops before the next row until the row behind is server-confirmed. */
@@ -15933,16 +15972,16 @@ public class HighwayBuilderTHM extends Module {
             protected void tick(HighwayBuilderTHM b) {
                 if (b.useForwardRowSchedulerMode()) {
                     b.tickForwardScheduler();
-                    return;
+                } else {
+                    checkTasks(b);
+                    b.mc.player.setXRot(20);
+                    if (b.state == Forward) {
+                        b.mc.player.setYRot(b.dir.yaw);
+                        b.input.forward(true); // Move
+                        b.applyForwardDriftCorrection();
+                    }
                 }
-
-                checkTasks(b);
-                b.mc.player.setXRot(20);
-                if (b.state == Forward) {
-                    b.mc.player.setYRot(b.dir.yaw);
-                    b.input.forward(true); // Move
-                    b.applyForwardDriftCorrection();
-                }
+                b.tickStallGhostProbe();
             }
 
             private void checkTasks(HighwayBuilderTHM b) {
