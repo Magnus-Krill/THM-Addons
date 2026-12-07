@@ -153,6 +153,21 @@ public final class PacketPlaceTracker {
         listening = true;
     }
 
+    /** Blocks this tracker will ask the server about within the given ticks; probes pair neighbours, so at most this many packets. */
+    public static int dueWithin(int ticks) {
+        if (mc.level == null) return 0;
+        return INSTANCE.dueWithin(mc.level.getGameTime(), ticks);
+    }
+
+    int dueWithin(long now, int ticks) {
+        int n = 0;
+        for (var entry : sentAt.long2LongEntrySet()) {
+            int interval = resendTicks.get(entry.getLongKey());
+            if (interval > 0 && now - entry.getLongValue() >= interval - ticks) n++;
+        }
+        return n;
+    }
+
     public static void forget(BlockPos pos) {
         if (pos == null) return;
         long key = pos.asLong();
