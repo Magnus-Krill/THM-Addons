@@ -704,7 +704,7 @@ public class Speedmine extends Module {
         pruneCompletedOrInvalid();
 
         if (secondary != null && secondary.progress() >= 1.0) finishBreak(secondary, silentSwap.get());
-        if (primary != null && primary.progress() >= 1.0) finishBreak(primary, silentSwap.get());
+        if (primary != null && primary.progress() >= 1.0 && !waitsForDelayedSlot(primary)) finishBreak(primary, silentSwap.get());
 
         drainQueue();
     }
@@ -900,6 +900,11 @@ public class Speedmine extends Module {
     private boolean behindDelayed(MineContext ctx) {
         return ctx.isPrimary && ctx.requiresValidation() && (secondary != null && secondary.requiresValidation()
             || pendingBreaks.stream().anyMatch(pending -> pending.normal() && pending.secondary() && !pending.pos().equals(ctx.pos)));
+    }
+
+    /** Behind a delayed break, a STOP the server counts one tick short is dropped, so wait one tick more. */
+    private boolean waitsForDelayedSlot(MineContext ctx) {
+        return behindDelayed(ctx) && !ctx.timing.reached(breakThreshold.get() + ctx.tickDamage);
     }
 
     private boolean finishBreak(MineContext ctx, boolean silent) {
@@ -1606,6 +1611,10 @@ public class Speedmine extends Module {
 
         double fraction(double threshold) {
             return Math.clamp(damage / threshold, 0, 1);
+        }
+
+        boolean reached(double threshold) {
+            return damage >= threshold;
         }
 
         double renderFraction(long now, double threshold) {
