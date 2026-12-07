@@ -393,6 +393,8 @@ public class Speedmine extends Module {
     private final RebreakConfirmations rebreakConfirmations = new RebreakConfirmations();
     private MiningAction miningAction;
     private BlockPos lastStartedPos;
+    /** Primary STOP sent while the server still held a delayed break; it may have been dropped. */
+    private BlockPos stopBehindDelayed;
     public final Deque<BlockPos> queue = new ArrayDeque<>();
 
     /** Tool slot owned by this miner; InventoryManager tracks the actual server slot. */
@@ -498,6 +500,7 @@ public class Speedmine extends Module {
         packetReplacement = null;
         resetRebreakMonitor();
         lastStartedPos = null;
+        stopBehindDelayed = null;
         bedrockPos         = null;
         warnedSwingBlocked = false;
         pendingBreaks.clear();
@@ -580,6 +583,8 @@ public class Speedmine extends Module {
 
     private void confirmBreak(BlockPos pos, BlockState state) {
         if (!state.isAir()) return;
+        boolean delayedDone = secondary != null && pos.equals(secondary.pos)
+            || pendingBreaks.stream().anyMatch(pending -> pending.secondary() && pending.pos().equals(pos));
         if (rebreakConfirmations.confirm(pos, System.nanoTime())) rebreakCount++;
         if (pos.equals(lastStartedPos) && (pos.equals(lastBrokenPos) || (primary != null && pos.equals(primary.pos)))) {
             lastBrokenPos = pos.immutable();
@@ -591,6 +596,24 @@ public class Speedmine extends Module {
         pendingBreaks.removeIf(pending -> pending.pos().equals(pos));
         if (primary != null && pos.equals(primary.pos)) primary = null;
         if (secondary != null && pos.equals(secondary.pos)) secondary = null;
+        if (pos.equals(stopBehindDelayed)) stopBehindDelayed = null;
+        else if (delayedDone) resendDroppedStop();
+    }
+
+    /**
+     * The server keeps one delayed break and ignores a STOP below 0.7 while it has one. It keeps that
+     * block as its target, so a STOP after the delayed break finishes breaks it.
+     */
+    private void resendDroppedStop() {
+        BlockPos pos = stopBehindDelayed;
+        stopBehindDelayed = null;
+        if (pos == null || !pos.equals(lastStartedPos) || mc.level == null || mc.player == null) return;
+        PendingBreak pending = pendingBreaks.stream().filter(p -> p.normal() && p.pos().equals(pos)).findFirst().orElse(null);
+        if (pending == null || pending.state() == null) return;
+        int slot = pending.toolSlot() >= 0 ? pending.toolSlot() : findBestToolSlot(pending.state(), 9);
+        MineContext ctx = new MineContext(pos, pending.state(), true, slot);
+        ctx.started = true;
+        withMiningTool(ctx, silentSwap.get(), () -> sendSequencedAction(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, ctx, false));
     }
 
     // ── Events ────────────────────────────────────────────────────────────────
@@ -874,6 +897,11 @@ public class Speedmine extends Module {
         return ctx.stopSent;
     }
 
+    private boolean behindDelayed(MineContext ctx) {
+        return ctx.isPrimary && ctx.requiresValidation() && (secondary != null && secondary.requiresValidation()
+            || pendingBreaks.stream().anyMatch(pending -> pending.normal() && pending.secondary() && !pending.pos().equals(ctx.pos)));
+    }
+
     private boolean finishBreak(MineContext ctx, boolean silent) {
         if (!ctx.active || (!ctx.started && !ctx.rebreak) || mc.level == null || mc.player == null || mc.gameMode == null) return false;
 
@@ -884,8 +912,10 @@ public class Speedmine extends Module {
         var action = ctx.rebreak && ctx.instaBreak
             ? ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK
             : ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK;
+        boolean behindDelayed = behindDelayed(ctx);
         withMiningTool(ctx, silent, () -> ctx.stopSent = sendSequencedAction(action, ctx, clientRemove));
         if (!ctx.stopSent) return false;
+        if (behindDelayed) stopBehindDelayed = ctx.pos;
         if (aura != null) aura.awaitMiningOpening(ctx.pos);
         lastCrystalOpening = ctx.crystalOpening ? ctx.pos : null;
 
@@ -895,7 +925,7 @@ public class Speedmine extends Module {
                 ticksPerMs > 0 ? 1 / ticksPerMs + 1000 : 30000, 2000, 30000);
             // At most two normal validations and the latest instant/rebreak hold.
             pendingBreaks.removeIf(pending -> !pending.normal() || pending.pos().equals(ctx.pos));
-            pendingBreaks.add(new PendingBreak(ctx.pos, ctx.startSlot, ctx.requiresValidation(), !ctx.isPrimary, deadline));
+            pendingBreaks.add(new PendingBreak(ctx.pos, ctx.startSlot, ctx.requiresValidation(), !ctx.isPrimary, deadline, ctx.state));
         }
 
         if (clientRemove) {
@@ -1202,7 +1232,11 @@ public class Speedmine extends Module {
         return pendingBreaks.stream().anyMatch(pending -> pending.normal() && !pending.pos().equals(completedTarget));
     }
 
-    record PendingBreak(BlockPos pos, int toolSlot, boolean normal, boolean secondary, long deadlineMs) {}
+    record PendingBreak(BlockPos pos, int toolSlot, boolean normal, boolean secondary, long deadlineMs, BlockState state) {
+        PendingBreak(BlockPos pos, int toolSlot, boolean normal, boolean secondary, long deadlineMs) {
+            this(pos, toolSlot, normal, secondary, deadlineMs, null);
+        }
+    }
 
     private boolean holdTool(int slot) {
         if (slot < 0 || !SwapManager.get().hold(this, slot, SwapManager.MINING, multitask.get())) return false;
@@ -1607,11 +1641,15 @@ public class Speedmine extends Module {
         private final MiningProgress timing = new MiningProgress();
 
         public MineContext(BlockPos pos, BlockState state, boolean isPrimary) {
+            this(pos, state, isPrimary, toolSlot(state));
+        }
+
+        private MineContext(BlockPos pos, BlockState state, boolean isPrimary, int startSlot) {
             this.pos            = pos.immutable();
             this.state          = state;
             this.hardness       = mc.level != null ? state.getDestroySpeed(mc.level, pos) : 0;
             this.isPrimary      = isPrimary;
-            this.startSlot      = toolSlot(state);
+            this.startSlot      = startSlot;
             this.startMs        = System.currentTimeMillis();
             this.tickDamage     = calcDelta();
             this.instaBreak     = tickDamage >= 1.0f;
