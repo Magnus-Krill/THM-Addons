@@ -148,6 +148,7 @@ migrate in module configs, Highway Profiles and custom presets.
 | `tps-safety-enclosure` | `true` | Builds a small safety enclosure during confirmed low/unknown TPS pauses. |
 | `destroy-crystal-traps` | `true` | Uses a bow to safely defuse crystal traps from range. |
 | `manage-thm-highway-monitor` | `true`; shown only when Baritone is installed | Lets HighwayBuilder toggle/manage THM Highway Monitor. |
+| `fall-save-setback` | `true`; shown when `manage-thm-highway-monitor` is on | Sends one upward move while falling below the highway so the server sets you back to your last ground position. If no setback arrives, HwyMonitor walks back after landing. |
 | `fall-save-air-place` | `false`; shown when `manage-thm-highway-monitor` is on | Places safety blocks while descending at least 0.25 below the managed paving or digging level with support missing. |
 | `fall-save-distance` | `3`, range `3-5`; shown when fall-save is on | How far below the hitbox fall-save can place. |
 | `autosetup-modules` | `true` | Configures and enables Meteor Speed Mine, Reach, Velocity, and KillAura, enables Criticals, and sets HighwayBuilder place range. |
@@ -290,6 +291,7 @@ Vanilla 26.2 clamps the client request to a server-side minimum of 2 and retains
 | `catch-up-pacing` | `false` | Always | Caps catch-up bursts at three client ticks per 60 ms and defers extra ticks. |
 | `destroy-crystal-traps` | `true` | Always | Uses a bow to defuse crystal traps safely from distance. |
 | `manage-thm-highway-monitor` | `true` when Baritone is installed | Baritone is installed | Lets HighwayBuilder enable and manage THM Highway Monitor while active. |
+| `fall-save-setback` | `true` | `manage-thm-highway-monitor` is on | Sends one upward move per fall once the player is descending below the managed operating level without support. Waits one round trip plus 10 ticks for the setback; air placement only runs after that wait fails. Landing below the highway leaves recovery to HwyMonitor misalignment handling. |
 | `fall-save-air-place` | `false` | `manage-thm-highway-monitor` is on | Places one safety block per tick while the player remains below the managed operating level, is still descending by position and velocity, and has no direct support. Turning monitor management off also turns fall-save off. |
 | `fall-save-distance` | `3`, range `3-5` | Monitor management and `fall-save-air-place` are on | Vertical distance below the hitbox used by fall-save placement. |
 | `autosetup-modules` | `true` | Always | Configures and enables Meteor Speed Mine, Reach, Velocity, and KillAura, enables Criticals, and sets HighwayBuilder place range. |

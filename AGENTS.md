@@ -221,6 +221,8 @@ Movement uses collision-checked sub-block steps and cancels for manual input, wo
 
 **Highway Traveler:** A suspected end is held still and re-checked before it counts; fast flight outruns chunk loading. Repair scans stop at the first unloaded row. In the paving profile only the floor triggers a repair. The builder starts only after the player has landed.
 
+**Highway fall-save:** Default-on `fall-save-setback` sends one upward move per fall so the server sets the player back to the last ground position. Air place only runs after that setback times out; HwyMonitor recovers a failed setback after landing.
+
 **Highway pause:** Manual pause checkpoints stats and fully deactivates the builder. An independent return listener uses Baritone before reactivation; failures retain the pause. Return positions last for the client session and require the original world and dimension.
 
 **Highway statistics:** Movement/world-change invalidation is commented out. Ignore saved invalidation flags and allow legacy artifacts without continuity metadata. Keep finite-coordinate validation and the adventure-lobby checkpoint behavior.

@@ -268,6 +268,8 @@ public class HighwayBuilderTHM extends Module {
     private static final double FALL_SAVE_PAVING_OPERATING_Y = 120.0;
     private static final double FALL_SAVE_DIGGING_OPERATING_Y = 119.0;
     private static final double FALL_SAVE_TRIGGER_DEPTH = 0.25;
+    private static final double FALL_SAVE_SETBACK_RISE = 0.5;
+    private static final int FALL_SAVE_SETBACK_GRACE_TICKS = 10;
     private static final int HIGHWAY_END_SCAN_DISTANCE = 24;
     private static final int HIGHWAY_END_NEAR_THRESHOLD = 10;
     private static final int PAVED_END_REQUIRED_CONSECUTIVE_MISSES = 2;
@@ -975,6 +977,14 @@ public class HighwayBuilderTHM extends Module {
         .defaultValue(THMUtils.isBaritoneInstalled())
         .onChanged(this::onManageThmHwyMonitorChanged)
         .visible(THMUtils::isBaritoneInstalled)
+        .build()
+    );
+
+    private final Setting<Boolean> fallSaveSetback = sgGeneral.add(new BoolSetting.Builder()
+        .name("fall-save-setback")
+        .description("Sends an impossible move while falling to get set back to your last ground position.")
+        .defaultValue(true)
+        .visible(manageThmHwyMonitor::get)
         .build()
     );
 
@@ -3201,6 +3211,8 @@ public class HighwayBuilderTHM extends Module {
     @Override
     public void onActivate() {
         catchUpTickPacer.clear();
+        fallSetbackSentTick = -1;
+        fallSetbackFailed = false;
         customStatusMode = null;
         loopProgressStart = null;
         if (mc.player == null || mc.level == null) return;
@@ -5706,7 +5718,7 @@ public class HighwayBuilderTHM extends Module {
             clearTpsSafetyEnclosureRuntime("tps-recovered", true);
             if (wasSafetyCenter) setState(State.Forward);
         }
-        tryFallSaveAirPlace();
+        tickFallSave();
         if (shouldPauseForTpsThrottle()) {
             boolean preserveCenterInput = tickTpsSafetyEnclosureDuringPause();
             handleTpsThrottlePauseTick(!preserveCenterInput);
@@ -8066,30 +8078,63 @@ public class HighwayBuilderTHM extends Module {
         return false;
     }
 
-    private boolean tryFallSaveAirPlace() {
-        if (!manageThmHwyMonitor.get() || !fallSaveAirPlace.get()) return false;
-        if (isTpsSettlingPause()) return false;
-        if (!isSafetyForwardEligible()) return false;
-        if (mc.player == null || mc.level == null) return false;
+    private int fallSetbackSentTick = -1;
+    private boolean fallSetbackFailed;
 
-        double operatingY = blocksToPlace.get().contains(Blocks.NETHERRACK)
-            ? FALL_SAVE_DIGGING_OPERATING_Y
-            : FALL_SAVE_PAVING_OPERATING_Y;
-        double currentY = mc.player.getY();
-        double descentDepth = operatingY - currentY;
-        boolean positionDescending = currentY < mc.player.yo;
+    private void tickFallSave() {
+        if (mc.player == null || mc.level == null || !manageThmHwyMonitor.get()) return;
+        if (mc.player.onGround()) {
+            if (fallSetbackSentTick >= 0 && debugLog.get()) highwayDebug("HB fall-save setback ended on ground at Y=%.2f.", mc.player.getY());
+            fallSetbackSentTick = -1;
+            fallSetbackFailed = false;
+            return;
+        }
+        if (fallSetbackSentTick >= 0 && !fallSetbackFailed) {
+            if (mc.player.tickCount - fallSetbackSentTick <= PingTracker.rtt() / 50 + FALL_SAVE_SETBACK_GRACE_TICKS) return;
+            // A failed setback lands below the highway, where HwyMonitor's misalignment recovery walks back.
+            fallSetbackFailed = true;
+            warning("Fall setback was not applied; HwyMonitor will recover after landing.");
+        }
+
+        BlockPos column = fallSaveColumn();
+        if (column == null) return;
+        if (fallSaveSetback.get() && fallSetbackSentTick < 0) {
+            // The server sets airborne players back to their last ground position after an impossible move.
+            mc.player.connection.send(new ServerboundMovePlayerPacket.Pos(
+                mc.player.getX(), mc.player.getY() + FALL_SAVE_SETBACK_RISE, mc.player.getZ(), false, mc.player.horizontalCollision));
+            fallSetbackSentTick = mc.player.tickCount;
+            if (debugLog.get()) highwayDebug("HB fall-save setback sent at Y=%.2f.", mc.player.getY());
+            return;
+        }
+        if (fallSaveAirPlace.get()) tryFallSaveAirPlace(column);
+    }
+
+    /** Hitbox column while descending below the highway without support, else null. */
+    private BlockPos fallSaveColumn() {
+        if (isTpsSettlingPause() || !isSafetyForwardEligible()) return null;
+
+        double descentDepth = fallSaveOperatingY() - mc.player.getY();
+        boolean positionDescending = mc.player.getY() < mc.player.yo;
         boolean velocityDescending = mc.player.getDeltaMovement().y < 0.0;
-        if (descentDepth < FALL_SAVE_TRIGGER_DEPTH || !positionDescending || !velocityDescending) return false;
+        if (descentDepth < FALL_SAVE_TRIGGER_DEPTH || !positionDescending || !velocityDescending) return null;
 
         AABB hitbox = mc.player.getBoundingBox();
         BlockPos dominantColumn = dominantHitboxColumn(hitbox, Mth.floor(hitbox.minY));
-        if (dominantColumn == null) return false;
+        if (dominantColumn == null) return null;
 
-        int supportY = Mth.floor(hitbox.minY - 0.01);
-        BlockPos supportPos = new BlockPos(dominantColumn.getX(), supportY, dominantColumn.getZ());
-        boolean supportMissing = mc.level.getBlockState(supportPos).canBeReplaced();
-        if (!supportMissing) return false;
+        BlockPos supportPos = new BlockPos(dominantColumn.getX(), Mth.floor(hitbox.minY - 0.01), dominantColumn.getZ());
+        return mc.level.getBlockState(supportPos).canBeReplaced() ? dominantColumn : null;
+    }
 
+    private double fallSaveOperatingY() {
+        return blocksToPlace.get().contains(Blocks.NETHERRACK) ? FALL_SAVE_DIGGING_OPERATING_Y : FALL_SAVE_PAVING_OPERATING_Y;
+    }
+
+    private void tryFallSaveAirPlace(BlockPos dominantColumn) {
+        AABB hitbox = mc.player.getBoundingBox();
+        double operatingY = fallSaveOperatingY();
+        double currentY = mc.player.getY();
+        double descentDepth = operatingY - currentY;
         int feetY = Mth.floor(hitbox.minY);
         int minY = feetY - fallSaveDistance.get();
         int maxY = feetY - 1;
@@ -8101,7 +8146,7 @@ public class HighwayBuilderTHM extends Module {
             int slot = findSafetyBlockHotbarSlot();
             if (slot == -1) {
                 if (debugLog.get()) highwayDebug("HB fall-save skipped: no non-hard-fail block slot.");
-                return false;
+                return;
             }
             if (!canSafetyPlaceBlockAt(target, slot)) continue;
 
@@ -8117,11 +8162,9 @@ public class HighwayBuilderTHM extends Module {
                         mc.player.getDeltaMovement().y
                     );
                 }
-                return true;
+                return;
             }
         }
-
-        return false;
     }
 
     private BlockPos dominantHitboxColumn(AABB hitbox, int y) {
