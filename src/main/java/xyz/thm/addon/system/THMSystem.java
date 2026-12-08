@@ -232,6 +232,13 @@ public class THMSystem extends System<THMSystem> {
             if (mc == null || mc.player == null) return;
             if (!ThmMembers.isThmMember(mc.player)) return;
             if (!hasApiToken()) return;
+            String name = mc.player.getGameProfile().name();
+            if (!CapeManager.canWear(id, name)) {
+                // The server rejects it too; fall back to the cape it still holds.
+                String current = ThmMembers.getCapeByMcName(name);
+                this.cape.set(current != null && CapeManager.canWear(current, name) ? current : "None");
+                return;
+            }
             APIUtils.postCapeSelection(id);
         })
         .build()

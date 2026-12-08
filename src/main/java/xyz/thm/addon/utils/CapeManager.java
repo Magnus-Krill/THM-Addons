@@ -28,13 +28,15 @@ import java.util.regex.Pattern;
 
 /** Downloads THM capes listed in the API's cape index to disk and registers them as textures on demand. */
 public final class CapeManager {
-    public record CapeEntry(String id, String url) {}
+    /** Empty {@code ranks} lets everyone wear the cape. */
+    public record CapeEntry(String id, String url, Set<String> ranks) {}
 
     // Capes are full texture images, not JSON metadata - much larger cap than TrustedHttp's
     // default JSON-response limit.
     private static final int MAX_CAPE_BYTES = 50 * 1024 * 1024;
 
     private static volatile String[] availableIds = {"None"};
+    private static volatile Map<String, Set<String>> rankLimits = Map.of();
     // Rendered (e.g. on the KitBot NPC via its assigned cape) but hidden from the self-cape picker.
     private static final Set<String> HIDDEN_CAPE_IDS = Set.of("kitbot");
     private static final Map<String, Identifier> textureCache = new HashMap<>();
@@ -77,11 +79,14 @@ public final class CapeManager {
         if (entries == null) return;
 
         List<String> ids = new ArrayList<>();
+        Map<String, Set<String>> limits = new HashMap<>();
         ids.add("None");
         for (CapeEntry entry : entries) {
             downloadIfMissing(entry);
+            if (!entry.ranks().isEmpty()) limits.put(entry.id().toLowerCase(Locale.ROOT), Set.copyOf(entry.ranks()));
             if (!HIDDEN_CAPE_IDS.contains(entry.id().toLowerCase(Locale.ROOT))) ids.add(entry.id());
         }
+        rankLimits = Map.copyOf(limits);
         availableIds = ids.toArray(new String[0]);
     }
 
@@ -108,9 +113,20 @@ public final class CapeManager {
         }
     }
 
-    /** Options for the self-cape picker: "None" plus every id known from the cape index. */
+    /** Options for the self-cape picker: "None" plus every index cape the local player may wear. */
     public static String[] availableCapeIds() {
-        return availableIds;
+        Minecraft mc = Minecraft.getInstance();
+        String self = mc.player == null ? null : mc.player.getGameProfile().name();
+        return Arrays.stream(availableIds).filter(id -> canWear(id, self)).toArray(String[]::new);
+    }
+
+    /** False when the index limits {@code capeId} to ranks the player does not hold. */
+    public static boolean canWear(String capeId, String mcName) {
+        if (capeId == null) return true;
+        Set<String> ranks = rankLimits.get(capeId.toLowerCase(Locale.ROOT));
+        if (ranks == null) return true;
+        ThmMembers.Member member = mcName == null ? null : ThmMembers.getMemberByMcName(mcName);
+        return member != null && member.rank != null && ranks.contains(member.rank.trim().toLowerCase(Locale.ROOT));
     }
 
     /** Resolves (loading + registering the texture on first use) the render Identifier for a cape id, or null if unavailable. */

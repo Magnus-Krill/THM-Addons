@@ -379,7 +379,13 @@ public class APIUtils {
                 if (element == null || !element.isJsonObject()) continue;
                 JsonObject o = element.getAsJsonObject();
                 if (!o.has("id") || !o.has("url")) continue;
-                result.add(new CapeManager.CapeEntry(o.get("id").getAsString(), o.get("url").getAsString()));
+                Set<String> ranks = new HashSet<>();
+                if (o.has("ranks") && o.get("ranks").isJsonArray()) {
+                    for (JsonElement rank : o.getAsJsonArray("ranks")) {
+                        if (rank.isJsonPrimitive()) ranks.add(rank.getAsString().trim().toLowerCase(Locale.ROOT));
+                    }
+                }
+                result.add(new CapeManager.CapeEntry(o.get("id").getAsString(), o.get("url").getAsString(), ranks));
             }
             return result;
         } catch (Exception e) {
