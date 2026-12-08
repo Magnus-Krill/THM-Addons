@@ -306,14 +306,17 @@ class HubWorkOrderTest {
             line.add(new HubWorkOrder.Target(x, 123, -3, Action.MINE));
         }
         HubWorkOrder.Group g = HubWorkOrder.group(line, 7);
-        // 6 wide in z, so x may span sqrt(49 - 36) = 3.6 -> x 14..17, 8 targets.
-        assertEquals(8, g.size());
+        // 3 from the center in z leaves sqrt(3.5² - 3²) = 1.8 in x -> x 14..16 around 15, 6 targets.
+        assertEquals(6, g.size());
         assertEquals(15, g.x());
         assertEquals(0, g.z());
         HubWorkOrder.Group one = HubWorkOrder.group(List.of(new HubWorkOrder.Target(5, 120, 5, Action.MINE),
             new HubWorkOrder.Target(30, 120, 5, Action.MINE)), 7);
         assertEquals(1, one.size());
         assertEquals(5, one.x());
+        // The bounding box diagonal fits 8, but the rounded center (3, 1) is 4.5 from (7, 3).
+        assertEquals(1, HubWorkOrder.group(List.of(new HubWorkOrder.Target(0, 120, 0, Action.MINE),
+            new HubWorkOrder.Target(7, 120, 3, Action.MINE)), 8).size());
     }
 
     @Test

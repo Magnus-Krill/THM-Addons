@@ -37,7 +37,8 @@ with obsidian.
    scans the loaded chunks and prints a report in chat, also saved to
    `meteor-client/thm/hub-cleaner/last-detection.txt`:
    - center, floor Y and hub radius/shape, each with a confidence from 0 to 1;
-   - for each highway: found or not, built length, how far it is loaded, and where the railings start.
+   - for each highway: found or not with a confidence, how far it is loaded, and, if found, its built
+     length and where the railings start.
    Values that differ from your settings are marked `[settings ...]`.
 2. Correct any setting the report disagrees with. With `auto-detect` on, Clean applies the
    confident values when it starts. Toggle the module again to scan again.
@@ -59,16 +60,18 @@ module config.
 
 1. With `auto-detect` on (default), Clean first runs Detect if nothing was applied since you joined
    or changed dimension, and applies only confident values. It never applies a hub radius limited
-   by loaded chunks and never turns a highway off. Obsidian on any highway's railing line is
-   never mined, even if the settings are wrong. While cleaning it re-detects every 30 s and
+   by loaded chunks and never turns a highway off. Obsidian on a railing line is never mined,
+   even with a wrong radius or highway selection, unless it lies on an enabled road. Railing lines
+   follow the center and floor Y, so check those before cleaning. While cleaning it re-detects every 30 s and
    replans when the same confident change shows up twice in a row (more chunks loaded).
 2. Stand in the hub or on a mapped highway with a pickaxe and obsidian in the
    inventory, set `mode` to `Clean` and enable the module.
 3. It walks with Baritone and mines through Speedmine (which is turned on if needed and off
-   again afterwards). It works outward from the center in bands of 48 blocks: everything within
-   48 blocks of the center first (core, highways and the ground between them, `clear-between`),
-   then 49–96, and so on. Inside a band it walks to the nearest work (junk or repair, straight
-   line around you) and does everything in reach, whatever part it belongs to. Each column is
+   again afterwards). It picks where to walk outward from the center in bands of 48 blocks:
+   work within 48 blocks of the center first (core, highways and the ground between them,
+   `clear-between`), then 49–96, and so on. Inside a band it walks to the nearest work (junk or
+   repair, straight line around you) and does everything in reach, whatever part or band it
+   belongs to. Each column is
    worked from the top down. A block only counts once the server confirms it.
 4. Repairs: a missing floor or railing block is placed; a wrong block there (netherrack, a slab…)
    is mined first, then replaced. Liquids in the cleared space are filled with obsidian, which is

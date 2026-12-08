@@ -162,7 +162,7 @@ Only `VALID` versus not-`VALID` matters, plus `UNLOADED`.
 5. **Railing start**: for each side, railings must be present in at least 4 of the first 8 rows
    outside the hub. The start is the innermost step of the contiguous run (one missing row
    tolerated) reaching inward from there. The highway's start is the smaller side value;
-   differing sides are noted. No railing on either side gives `0` (automatic).
+   differing sides are noted. No railing on either side keeps the configured start.
 
 Confidence values are 0..1.
 
@@ -190,8 +190,9 @@ The last detection report is written to `thm/hub-cleaner/last-detection.txt`.
 
 - `auto-detect` (default on): when Clean starts and no detection has been applied in the current
   level (a rejoin or dimension change starts a new one), it runs Detect and applies only values
-  with confidence >= 0.75: center, floor Y, hub radius/shape (never when limited by loaded chunks),
-  found highways (turned on, never off) and their railing starts. Everything else keeps the
+  with confidence >= 0.75: center, floor Y, hub radius/shape (never when limited by loaded chunks,
+  and only when measured at the center and floor Y that end up used), found highways (turned on,
+  never off) and railing starts where railings were seen. Everything else keeps the
   settings.
   During the pass it re-detects every 600 ticks (`redetect`, about 20 ms). When the same
   confident changes show up twice in a row, they are applied and the plan is rebuilt from the
@@ -199,7 +200,7 @@ The last detection report is written to `thm/hub-cleaner/last-detection.txt`.
   missed. During a pass only hub radius/shape, highways and railing starts change; center and
   floor Y stay pinned, since the railing guard depends on them. With `repair-between` on, the hub
   radius/shape stay pinned too: repaired between ground looks like hub to the detector. A replan also picks up manual
-  setting changes.
+  setting changes, except center and floor Y, and stops the pass when the new plan is over the size limit.
 - One pass over a plan built at start (`HubWorkOrder.bands`); only a replan rebuilds it.
   Clean refuses plans over 2,000,000 columns (the between square grows with
   `highway-length` squared). The plan is every mapped column once, in bands of 48 blocks from
@@ -286,7 +287,8 @@ The last detection report is written to `thm/hub-cleaner/last-detection.txt`.
   overrides included. If `baritone/settings.txt` changed during the pass, it is saved again
   after the restore. A crash after such a command leaves the overrides in the file.
 - Stops (module turns off, summary printed): pass finished (the cursor is past the last column and
-  no break or placement is waiting for its answer); you more than 3 blocks below `floor-y` (lower ground between highways is fine); in lava or
+  no break, placement or ghost probe is waiting for its answer, and no probe is left to send in reach;
+  a server update that leaves work in a passed column sends the cursor back to that band first); you more than 3 blocks below `floor-y` (lower ground between highways is fine); in lava or
   burning; more than 16 blocks outside the mapped area (32 lateral units on diagonals); no
   pickaxe left in the inventory; Speedmine turned off; disconnect; dimension change; mode changed.
   `disconnect-when-done` (default on) disconnects after the summary when the pass finished, after a
@@ -316,7 +318,7 @@ The last detection report is written to `thm/hub-cleaner/last-detection.txt`.
   target per column), at most `places-per-tick` placements, at most 8 placements waiting for their
   answer, and only while fewer than 8 use packets (placements, probes, any use-item from you or another module) went out in the last
   350 ms: Paper drops use packets past 9 per ~300 ms without answering them. Room is kept for the
-  tracker probes due within 2 ticks (`PacketPlaceTracker.dueWithin`). None while Baritone is
+  tracker probes due within the 350 ms window (7 ticks) (`PacketPlaceTracker.dueWithin`). None while Baritone is
   walking, and none into the cell on the clicked side of an unanswered ghost probe (its answer
   would read as a refusal). An update in such a cell for a pending break or placement is no answer.
 - Click: the neighbouring support block (not replaceable, no fluid, no GUI, not pending a break)
@@ -371,8 +373,9 @@ The last detection report is written to `thm/hub-cleaner/last-detection.txt`.
   pending, so you never walk onto a block that is still breaking.
 - Out of obsidian (no `valid-blocks` item anywhere in the inventory, checked every tick): a chat
   warning, then mining goes on. Each target reached is skipped ("no obsidian") when it is a
-  placement, a liquid, anything under a skipped liquid in its column, or a block with a liquid on
-  any of its 6 sides (mining it would let the liquid in). These wait: picking obsidian up again
+  placement, a wrong block that would be replaced (mining it would leave a hole), a liquid, anything
+  under a skipped liquid in its column, or a block with a liquid on any of its 6 sides (mining it
+  would let the liquid in). These wait: picking obsidian up again
   (cursor stack included) says so in chat and searches the current band again. Waiting targets
   count as skipped when their band ends, when obsidian comes back after their band, or at the end.
 - A column seen clean is searched again after a server block update in it (gravel, liquid).

@@ -32,12 +32,13 @@ import xyz.thm.addon.modules.Surround;
 public class ClientLevelBlockUpdateMixin {
     @Inject(method = "setServerVerifiedBlockState", at = @At("HEAD"))
     private void thm$beforeServerBlockUpdate(BlockPos pos, BlockState state, int flags, CallbackInfo ci) {
+        // First: it reads the cell before Surround can rewrite it.
+        HubCleaner hubCleaner = HubCleaner.INSTANCE;
+        if (hubCleaner != null) hubCleaner.onServerBlockUpdate((ClientLevel) (Object) this, pos, state);
         Surround surround = Surround.INSTANCE;
         if (surround != null) surround.onServerBlockUpdate((ClientLevel) (Object) this, pos, state);
         Speedmine speedmine = Speedmine.INSTANCE;
         if (speedmine != null) speedmine.onServerBlockUpdate((ClientLevel) (Object) this, pos, state);
-        HubCleaner hubCleaner = HubCleaner.INSTANCE;
-        if (hubCleaner != null) hubCleaner.onServerBlockUpdate((ClientLevel) (Object) this, pos, state);
     }
 
     @Inject(method = "setServerVerifiedBlockState", at = @At("TAIL"))

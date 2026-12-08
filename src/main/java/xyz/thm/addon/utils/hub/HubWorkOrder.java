@@ -237,16 +237,17 @@ public final class HubWorkOrder {
     }
 
     /**
-     * The longest prefix of {@code upcoming} (pass order) whose horizontal bounding box has a diagonal of
-     * at most {@code span}, and the center of that box. Standing there keeps the whole group within
-     * {@code span / 2} blocks.
+     * The longest prefix of {@code upcoming} (pass order) whose horizontal bounding box lies within
+     * {@code span / 2} blocks of its rounded center, and that center.
      */
     public static Group group(List<Target> upcoming, double span) {
         Target first = upcoming.getFirst();
         int minX = first.x(), maxX = first.x(), minZ = first.z(), maxZ = first.z(), n = 0;
         for (Target t : upcoming) {
             int x0 = Math.min(minX, t.x()), x1 = Math.max(maxX, t.x()), z0 = Math.min(minZ, t.z()), z1 = Math.max(maxZ, t.z());
-            if ((double) (x1 - x0) * (x1 - x0) + (double) (z1 - z0) * (z1 - z0) > span * span) break;
+            int cx = Math.floorDiv(x0 + x1, 2), cz = Math.floorDiv(z0 + z1, 2);
+            double rx = Math.max(cx - x0, x1 - cx), rz = Math.max(cz - z0, z1 - cz);
+            if (rx * rx + rz * rz > span * span / 4) break;
             minX = x0;
             maxX = x1;
             minZ = z0;

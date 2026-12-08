@@ -24,7 +24,12 @@ public final class HubDetector {
     /** {@code railingStart} 0 = automatic; per-side values use -1 for "no railing". */
     public record HighwayReport(HubHighway highway, boolean found, double confidence, int firstStep,
                                 int visibleLength, int builtLength, int railingStart, int railingLeft,
-                                int railingRight, String note) {}
+                                int railingRight, String note) {
+        /** Railings seen on at least one side; otherwise {@code railingStart} is only a default. */
+        public boolean railingFound() {
+            return railingLeft >= 0 || railingRight >= 0;
+        }
+    }
 
     public record Report(HubConfig proposal, double floorConfidence, double centerXConfidence,
                          double centerZConfidence, double radiusConfidence, boolean radiusLimitedByLoading,
@@ -93,7 +98,7 @@ public final class HubDetector {
             // Fewer than the 3 rows needed to find a highway can't show it missing.
             boolean visible = report.visibleLength >= report.firstStep + 2;
             proposal = proposal.withHighway(h, new HubConfig.Highway(report.found || (!visible && old.enabled()),
-                old.length(), report.found ? report.railingStart : old.railingStart()));
+                old.length(), report.railingFound() ? report.railingStart : old.railingStart()));
         }
         return new Report(proposal, floorConfidence, cxConf, czConf, radius.confidence, radius.limited,
             radius.squareContrast, radius.circleContrast, List.copyOf(reports), List.copyOf(notes));

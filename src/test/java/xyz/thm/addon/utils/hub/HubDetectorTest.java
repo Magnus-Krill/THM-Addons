@@ -127,6 +127,17 @@ class HubDetectorTest {
     }
 
     @Test
+    void highwaysWithoutRailingsKeepTheirRailingStart() {
+        HubConfig expected = EXPECTED.withHighway(HubHighway.PX, new HubConfig.Highway(true, 128, 6));
+        HubTestWorld w = new HubTestWorld(100).allHighways(0, 0, 70).hub(0, 0, 20, false);
+        w.highway(HorizontalDirection.East, 0, 0, 70, 1000);
+        Report r = HubDetector.detect(w, expected, HubDetector.Options.DEFAULT);
+        assertTrue(report(r, HubHighway.PX).found());
+        assertFalse(report(r, HubHighway.PX).railingFound());
+        assertEquals(6, r.proposal().highway(HubHighway.PX).railingStart());
+    }
+
+    @Test
     void twoLoadedRowsDoNotTurnAHighwayOff() {
         Report r = detect(new HubTestWorld(22).allHighways(0, 0, 60).hub(0, 0, 20, false));
         HighwayReport px = report(r, HubHighway.PX);

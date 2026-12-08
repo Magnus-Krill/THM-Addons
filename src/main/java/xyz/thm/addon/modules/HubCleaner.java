@@ -441,6 +441,8 @@ public class HubCleaner extends Module {
     /** Paper drops use packets past 9 per ~300 ms without any answer; placements and probes share this. */
     private static final int USE_BUDGET = 8, PROBE_ROOM = 4;
     private static final long USE_WINDOW_NANOS = 350_000_000L;
+    /** Tracker probes due this soon are kept room for; their sends count for the whole window. */
+    private static final int USE_WINDOW_TICKS = 7;
     /** Longest a placement counts against its slot's stack while the server has not shrunk it. */
     private static final int SLOT_USE_TICKS = 10;
     /** Step-off goal: within this radius, at least 2 columns away so the hitbox is clear. */
@@ -461,6 +463,8 @@ public class HubCleaner extends Module {
     private final Long2IntOpenHashMap bandOf = new Long2IntOpenHashMap();
     /** Columns seen without work this pass; the ring search skips them. */
     private final LongOpenHashSet clean = new LongOpenHashSet();
+    /** Columns a server update touched; work found there after the cursor passed rewinds the pass. */
+    private final LongOpenHashSet revisit = new LongOpenHashSet();
     /** Columns that stayed unloaded next to the player; counted as skipped. */
     private final LongOpenHashSet unloadedSkipped = new LongOpenHashSet();
     /** Unloaded columns already in the summary; a replan retries them without counting them again. */
@@ -639,10 +643,10 @@ public class HubCleaner extends Module {
     private List<String> reportLines(HubDetector.Report r) {
         HubConfig p = r.proposal();
         List<String> lines = new ArrayList<>();
-        lines.add(String.format("Center %d, %d%s (%.2f / %.2f), floor Y %d%s",
+        lines.add(String.format("Center %d, %d%s (%.2f / %.2f), floor Y %d%s (%.2f)",
             p.centerX(), p.centerZ(), differs(p.centerX() != centerX.get() || p.centerZ() != centerZ.get(),
                 centerX.get() + ", " + centerZ.get()), r.centerXConfidence(), r.centerZConfidence(),
-            p.floorY(), differs(p.floorY() != floorY.get(), String.valueOf(floorY.get()))));
+            p.floorY(), differs(p.floorY() != floorY.get(), String.valueOf(floorY.get())), r.floorConfidence()));
         lines.add(String.format("Hub %s radius %d%s (%.2f%s)", p.shape(), p.hubRadius(),
             differs(p.hubRadius() != hubRadius.get() || p.shape() != hubShape.get(), hubShape.get() + " " + hubRadius.get()),
             r.radiusConfidence(), r.radiusLimitedByLoading() ? ", limited by loaded chunks" : ""));
@@ -650,7 +654,7 @@ public class HubCleaner extends Module {
             String railing = railingText(h.highway(), h.railingStart());
             String state = h.found()
                 ? String.format("found, built %d, visible %d, railings %s", h.builtLength(), h.visibleLength(), railing)
-                : "not found";
+                : String.format("not found, visible %d", h.visibleLength());
             lines.add(String.format("%s: %s (%.2f)%s", h.highway().id, state, h.confidence(),
                 h.note().isEmpty() ? "" : " - " + h.note()));
         }
@@ -734,6 +738,7 @@ public class HubCleaner extends Module {
         clean.clear();
         unloadedSkipped.clear();
         unloadedCounted.clear();
+        revisit.clear();
         deferred.clear();
         placeStuck.clear();
         counted.clear();
@@ -800,20 +805,27 @@ public class HubCleaner extends Module {
     private List<String> confidentChanges(HubDetector.Report r, boolean apply, boolean pinned) {
         HubConfig p = r.proposal();
         List<String> out = new ArrayList<>();
+        HubConfig base = pinned ? plan.config() : config();
+        int cx = base.centerX(), cz = base.centerZ(), fy = base.floorY();
         if (!pinned && r.centerXConfidence() >= AUTO_CONFIDENCE && r.centerZConfidence() >= AUTO_CONFIDENCE
-            && (p.centerX() != centerX.get() || p.centerZ() != centerZ.get())) {
+            && (p.centerX() != cx || p.centerZ() != cz)) {
             out.add("center " + p.centerX() + ", " + p.centerZ());
+            cx = p.centerX();
+            cz = p.centerZ();
             if (apply) {
-                centerX.set(p.centerX());
-                centerZ.set(p.centerZ());
+                centerX.set(cx);
+                centerZ.set(cz);
             }
         }
-        if (!pinned && r.floorConfidence() >= AUTO_CONFIDENCE && p.floorY() != floorY.get()) {
+        if (!pinned && r.floorConfidence() >= AUTO_CONFIDENCE && p.floorY() != fy) {
             out.add("floor Y " + p.floorY());
-            if (apply) floorY.set(p.floorY());
+            fy = p.floorY();
+            if (apply) floorY.set(fy);
         }
+        // The radius was measured around the proposed center and floor; it says nothing about others.
+        boolean sameBase = p.centerX() == cx && p.centerZ() == cz && p.floorY() == fy;
         // Repaired between ground looks like hub to the detector.
-        if (!(pinned && repairBetween.get()) && r.radiusConfidence() >= AUTO_CONFIDENCE && !r.radiusLimitedByLoading()
+        if (sameBase && !(pinned && repairBetween.get()) && r.radiusConfidence() >= AUTO_CONFIDENCE && !r.radiusLimitedByLoading()
             && (p.hubRadius() != hubRadius.get() || p.shape() != hubShape.get())) {
             out.add("hub " + p.shape() + " " + p.hubRadius());
             if (apply) {
@@ -826,7 +838,7 @@ public class HubCleaner extends Module {
         for (HubDetector.HighwayReport h : r.highways()) {
             if (!h.found() || h.confidence() < AUTO_CONFIDENCE) continue;
             if (selection.selected().add(h.highway().id)) out.add(h.highway().id + " on");
-            if (railingStart(h.highway()) != h.railingStart()) {
+            if (h.railingFound() && railingStart(h.highway()) != h.railingStart()) {
                 out.add(h.highway().id + " railings " + railingText(h.highway(), h.railingStart()));
                 starts.put(h.highway(), h.railingStart());
             }
@@ -841,7 +853,14 @@ public class HubCleaner extends Module {
 
     /** Rebuilds the plan from the settings and restarts from the first segment; finished columns pass quickly. */
     private void replan() {
-        plan = geometry();
+        // Center and floor Y stay those of the pass, even if the settings changed since.
+        HubConfig c = config().withCenter(plan.config().centerX(), plan.config().centerZ()).withFloorY(plan.config().floorY());
+        long columns = estimatedColumns(c);
+        if (columns > MAX_COLUMNS) {
+            stop(String.format("highway-length is too large for Clean (%d columns, max %d).", columns, MAX_COLUMNS), true);
+            return;
+        }
+        if (!c.equals(plan.config())) plan = c.equals(geometry().config()) ? geometry() : new HubGeometry(c);
         setSegments(HubWorkOrder.bands(plan, BAND));
         segment = column = 0;
         focus = NO_COLUMN;
@@ -1002,10 +1021,15 @@ public class HubCleaner extends Module {
             climb();
             return isActive();
         }
-        if (autoDetect.get() && tick % REDETECT_TICKS == 0) redetect();
+        if (autoDetect.get() && tick % REDETECT_TICKS == 0) {
+            redetect();
+            if (!cleaning) return false;
+        }
         if (!advance()) {
-            // Work sent behind the cursor still waits for its answer.
+            // Work sent behind the cursor still waits for its answer, and ghost probes can still reveal holes.
             if (!pending.isEmpty()) return isActive();
+            cancelGoal();
+            if (probeGhosts() || !probeWait.isEmpty()) return isActive();
             stop("Pass finished.", true);
             return false;
         }
@@ -1099,9 +1123,11 @@ public class HubCleaner extends Module {
                 giveUp(t, key, Skip.LIQUID);
                 continue;
             }
-            // Without obsidian a liquid can't be filled, and mining next to or under one lets it flow in.
+            // Without obsidian a liquid can't be filled, mining next to or under one lets it flow in, and a repair's
+            // mine would leave a hole.
             boolean liquid = t.action() == Action.FILL_THEN_MINE;
-            if (!underLiquid && !liquid && !HubWorkOrder.places(t.action()) && !touchesLiquid(t)) return t;
+            if (!underLiquid && !liquid && !HubWorkOrder.places(t.action()) && t.action() != Action.MINE_THEN_PLACE
+                && !touchesLiquid(t)) return t;
             underLiquid |= liquid;
             deferred.put(key, part(t));
         }
@@ -1202,7 +1228,24 @@ public class HubCleaner extends Module {
             if (counted.add(columns[column])) work.skips().forEach((reason, n) -> summary.skip(name, reason, n));
             column++;
         }
-        return false;
+        return rewind();
+    }
+
+    /** Goes back to the earliest band with new work behind the cursor; false when there is none. */
+    private boolean rewind() {
+        int band = -1;
+        for (var it = revisit.iterator(); it.hasNext(); ) {
+            long c = it.nextLong();
+            it.remove();
+            int b = bandOf.get(c);
+            if ((band < 0 || b < band) && openTarget(work(c)) != null) band = b;
+        }
+        if (band < 0) return false;
+        segment = band;
+        column = 0;
+        focus = NO_COLUMN;
+        resetColumn();
+        return true;
     }
 
     /** Ticks waited on this target; another target starts over. */
@@ -1285,7 +1328,7 @@ public class HubCleaner extends Module {
         }
         if (pending.values().stream().filter(Pending::place).count() >= MAX_UNANSWERED_PLACES) return false;
         // Room is kept for the tracker's probes about unanswered placements, which go out next tick.
-        if (useRoom() <= PacketPlaceTracker.dueWithin(2)) return false;
+        if (useRoom() <= PacketPlaceTracker.dueWithin(USE_WINDOW_TICKS)) return false;
         if (probeEcho.containsKey(key)) return false;
         if (!canPlaceAt(pos)) {
             // A mob in the spot, or a send still waiting for its answer.
@@ -1342,7 +1385,7 @@ public class HubCleaner extends Module {
      * HighwayBuilder's ghost block check: valid floor, railing and repaired ground in reach is re-asked from the server
      * every {@link #REPROBE_TICKS}; an air answer turns the ghost into air client-side, so it gets repaired.
      */
-    private void probeGhosts() {
+    private boolean probeGhosts() {
         for (var it = probeWait.long2IntEntrySet().fastIterator(); it.hasNext(); ) {
             var e = it.next();
             if (tick - e.getIntValue() < PROBE_TIMEOUT) continue;
@@ -1352,7 +1395,7 @@ public class HubCleaner extends Module {
         probeEcho.values().removeIf(sent -> tick - sent >= PROBE_TIMEOUT);
         // Found while walking, a ghost could be left behind unrepaired.
         if (!ghostCheck.get() || goal != null || PacketPlaceTracker.inertHand() == null || pendingMines() < pending.size()
-            || useRoom() - PacketPlaceTracker.dueWithin(2) <= PROBE_ROOM) return;
+            || useRoom() - PacketPlaceTracker.dueWithin(USE_WINDOW_TICKS) <= PROBE_ROOM) return false;
         Vec3 eye = mc.player.getEyePosition();
         double reach = mc.player.blockInteractionRange();
         int r = (int) Math.ceil(reach), floor = plan.config().floorY();
@@ -1374,7 +1417,7 @@ public class HubCleaner extends Module {
                 }
             }
         }
-        if (ask.isEmpty()) return;
+        if (ask.isEmpty()) return false;
         List<BlockPos> send = new ArrayList<>();
         List<GhostBlockProbe.Probe> probes = GhostBlockProbe.plan(ask);
         for (int i = 0; i < Math.min(PROBES_PER_TICK, probes.size()); i++) {
@@ -1389,6 +1432,7 @@ public class HubCleaner extends Module {
         for (GhostBlockProbe.Probe probe : GhostBlockProbe.plan(send)) {
             if (!send.contains(probe.other())) probeEcho.put(probe.other().asLong(), tick);
         }
+        return true;
     }
 
     /** Climbing out of a pit: Baritone may place valid blocks until the feet are above the floor. */
@@ -1492,13 +1536,14 @@ public class HubCleaner extends Module {
         slotUses.removeIf(u -> tick - u.tick() > SLOT_USE_TICKS);
         // Sends before the first answer share one count; each item gone answers one send, oldest first.
         for (int slot : slotUses.stream().mapToInt(SlotUse::slot).distinct().toArray()) {
-            int answered = slotUses.stream().filter(u -> u.slot() == slot).findFirst().orElseThrow().count()
-                - slotStack(slot).getCount();
-            for (var it = slotUses.iterator(); answered > 0 && it.hasNext(); ) {
-                if (it.next().slot() == slot) {
-                    it.remove();
-                    answered--;
-                }
+            int count = slotStack(slot).getCount();
+            int answered = slotUses.stream().filter(u -> u.slot() == slot).findFirst().orElseThrow().count() - count;
+            for (var it = slotUses.listIterator(); it.hasNext(); ) {
+                SlotUse u = it.next();
+                if (u.slot() != slot) continue;
+                if (answered-- > 0) it.remove();
+                // The remaining sends start from the count seen now, so this drop isn't counted twice.
+                else if (u.count() > count) it.set(new SlotUse(slot, count, u.tick()));
             }
         }
         if (hasItemsLeft(OFFHAND)) return OFFHAND;
@@ -1603,6 +1648,7 @@ public class HubCleaner extends Module {
         workCache.remove(c);
         // Gravel or a liquid can come back into a column already seen clean.
         clean.remove(c);
+        if (bandOf.containsKey(c)) revisit.add(c);
         // A ghost probe's neighbour is answered with its current state, which is no answer to a send.
         boolean echo = probeEcho.containsKey(key);
         probeEcho.remove(key);
