@@ -218,7 +218,11 @@ public final class PacketPlaceTracker {
         int room = Math.max(0, probeRoom.getAsInt());
         if (ask.size() > room) {
             long now = mc.level.getGameTime();
-            for (BlockPos pos : ask.subList(room, ask.size())) sentAt.put(pos.asLong(), now - Math.abs(resendTicks.get(pos.asLong())));
+            // Still due next tick; an unsent probe must not count toward the silent-answer expiry.
+            for (BlockPos pos : ask.subList(room, ask.size())) {
+                sentAt.put(pos.asLong(), now - Math.abs(resendTicks.get(pos.asLong())));
+                sentTimeUpdate.put(pos.asLong(), updates);
+            }
             ask = ask.subList(0, room);
         }
         if (!ask.isEmpty()) sendProbes(ask);

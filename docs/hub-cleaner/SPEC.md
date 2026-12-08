@@ -130,7 +130,7 @@ The module maps block states to kinds; the rules never see Minecraft blocks.
 | any | `UNLOADED` | `UNKNOWN` |
 
 Railing line: `|v|` = railing offset of any of the 8 highways, enabled or not, at step
-`1..max(L, B)`, and not inside an enabled highway's floor band (another road still wins).
+`1..max(L, B, R)` (R = hub radius), and not inside an enabled highway's floor band (another road still wins).
 Railings are never mined, even when the hub radius or the highway list is wrong.
 
 Never mine below `floorY` or outside the mapped volume. Placing outside it is limited to helper
@@ -192,7 +192,8 @@ The last detection report is written to `thm/hub-cleaner/last-detection.txt`.
   level (a rejoin or dimension change starts a new one), it runs Detect and applies only values
   with confidence >= 0.75: center, floor Y, hub radius/shape (never when limited by loaded chunks,
   and only when measured at the center and floor Y that end up used), found highways (turned on,
-  never off) and railing starts where railings were seen. Everything else keeps the
+  never off) and railing starts where railings were seen; highways and railing starts also only at
+  the center and floor Y in use. Everything else keeps the
   settings.
   During the pass it re-detects every 600 ticks (`redetect`, about 20 ms). When the same
   confident changes show up twice in a row, they are applied and the plan is rebuilt from the
@@ -249,7 +250,8 @@ The last detection report is written to `thm/hub-cleaner/last-detection.txt`.
   attempts the block is skipped ("not confirmed by the server"). A block already queued in Speedmine
   before Clean asked is waited for but never cancelled by Clean. Nothing lower in a column is worked
   while a block above it waits for its answer. A repair break starts only while a valid block is
-  left for its hole, counting blocks promised to sent placements, other repair breaks and their holes.
+  left for its hole, counting blocks promised to sent placements, other repair breaks and their holes;
+  other placements only use blocks nobody was promised.
 - Standable check: before walking to a column (when no goal is active), there must be a support block within 2 columns,
   not the column itself, from `floor-y - 1` to the clearance top, with two passable blocks
   (air or replaceable) above it. Otherwise the column is skipped as unreachable without
@@ -353,11 +355,13 @@ The last detection report is written to `thm/hub-cleaner/last-detection.txt`.
   inert hand, two neighbours per packet) asks the server about valid blocks that must stay valid
   (`HubWorkOrder.mustBeValid`: repaired floor, railings, and between ground with `repair-between`)
   within `blockInteractionRange` of the eye, in mapped columns, at most every 600 ticks per block.
-  While Clean runs, the tracker's own probes also wait for room in the use budget.
+  While Clean runs, the tracker's own probes also wait for room in the use budget. Such a
+  placement waits up to 4 timeouts for its probe. The first 350 ms of a pass send no use packets,
+  since earlier ones were not seen.
   Blocks under your hitbox wait until you step off (an air answer would drop you into the hole).
   An air answer turns the block into air client-side, so the column is searched again and repaired;
   it is counted in the summary. A probe with no answer in 40 ticks is not asked again for 600 ticks
-  and is listed as unverified in the summary. Needs an
+  and is listed as unverified in the summary, as are blocks still under you when the pass ends. Needs an
   empty hand, pickaxe or totem in a hand, otherwise it waits. None while walking (a ghost found
   then could be left behind), while a placement waits for its answer, or when fewer than 5 of the
   8 use packets per 350 ms are left.

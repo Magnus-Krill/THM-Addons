@@ -487,7 +487,8 @@ public class HubCleaner extends Module {
     private final Long2IntOpenHashMap probeEcho = new Long2IntOpenHashMap();
     /** Placements sent from a slot whose stack the server has not shrunk yet; the client count stays stale until then. */
     private final List<SlotUse> slotUses = new ArrayList<>();
-    private int ghosts, unanswered;
+    private int ghosts, unanswered, probesUnderYou;
+    private boolean warnedHand;
     private final Long2IntOpenHashMap attempts = new Long2IntOpenHashMap();
     private final LongOpenHashSet givenUp = new LongOpenHashSet();
     /** Confirmed liquid fills per position; liquid that keeps flowing back is skipped. */
@@ -656,6 +657,7 @@ public class HubCleaner extends Module {
             r.radiusConfidence(), r.radiusLimitedByLoading() ? ", limited by loaded chunks" : ""));
         for (HubDetector.HighwayReport h : r.highways()) {
             String railing = h.railingFound() ? railingText(h.highway(), h.railingStart())
+                + differs(h.railingStart() != railingStart(h.highway()), railingText(h.highway(), railingStart(h.highway())))
                 : "not detected [settings " + railingText(h.highway(), railingStart(h.highway())) + "]";
             String state = h.found()
                 ? String.format("found, built %d, visible %d, railings %s", h.builtLength(), h.visibleLength(), railing)
@@ -759,7 +761,9 @@ public class HubCleaner extends Module {
         probeEcho.clear();
         slotUses.clear();
         ghosts = unanswered = 0;
+        // Sends from before the pass went unseen; the first window is assumed full.
         useSends.clear();
+        for (int i = 0; i < USE_BUDGET; i++) useSends.enqueue(System.nanoTime());
         noObsidian = false;
         climbing = false;
         resetColumn();
@@ -845,7 +849,8 @@ public class HubCleaner extends Module {
         Map<HubHighway, Integer> starts = new EnumMap<>(HubHighway.class);
         for (HubDetector.HighwayReport h : r.highways()) {
             if (!h.found() || h.confidence() < AUTO_CONFIDENCE) continue;
-            if (selection.selected().add(h.highway().id)) out.add(h.highway().id + " on");
+            // Like the radius and railing starts, a highway seen at another center or floor says nothing about this one.
+            if (sameBase && selection.selected().add(h.highway().id)) out.add(h.highway().id + " on");
             if (sameBase && h.railingFound() && railingStart(h.highway()) != h.railingStart()) {
                 out.add(h.highway().id + " railings " + railingText(h.highway(), h.railingStart()));
                 starts.put(h.highway(), h.railingStart());
@@ -945,7 +950,7 @@ public class HubCleaner extends Module {
         }
         lines.addAll(summary.lines(HubWorkOrder.parts()));
         if (ghosts > 0) lines.add(String.format("Found %d ghost blocks.", ghosts));
-        if (unanswered > 0) lines.add(String.format("%d ghost probes got no answer; those blocks are unverified.", unanswered));
+        if (unanswered > 0) lines.add(String.format("%d ghost probes got no answer or stayed under you; those blocks are unverified.", unanswered));
         return lines;
     }
 
@@ -1040,6 +1045,7 @@ public class HubCleaner extends Module {
             if (!pending.isEmpty()) return isActive();
             cancelGoal();
             if (probeGhosts() || !probeWait.isEmpty()) return isActive();
+            unanswered += probesUnderYou;
             stop("Pass finished.", true);
             return false;
         }
@@ -1337,7 +1343,9 @@ public class HubCleaner extends Module {
     private int spareBlocks() {
         int reserved = slotUses.size();
         for (Pending p : pending.values()) if (!p.place() && p.action() == Action.MINE_THEN_PLACE) reserved++;
-        repairHoles.removeIf(k -> givenUp.contains(k) || pending.containsKey(k)
+        reconcileSlotUses();
+        // Kept while its placement is in flight: a refused one still needs the block.
+        repairHoles.removeIf(k -> givenUp.contains(k)
             || kindAt(BlockPos.getX(k), BlockPos.getY(k), BlockPos.getZ(k)) == BlockKind.VALID);
         return obsidianCount() - reserved - repairHoles.size();
     }
@@ -1361,6 +1369,8 @@ public class HubCleaner extends Module {
             summary.skip(name, Skip.LIQUID, 1);
             return false;
         }
+        // A repair break's block is promised to its hole.
+        if (!repairHoles.contains(key) && spareBlocks() <= 0) return false;
         if (pending.values().stream().filter(Pending::place).count() >= MAX_UNANSWERED_PLACES) return false;
         // Room is kept for the tracker's probes about unanswered placements, which go out next tick.
         if (useRoom() <= PacketPlaceTracker.dueWithin(USE_WINDOW_TICKS)) return false;
@@ -1430,7 +1440,8 @@ public class HubCleaner extends Module {
             it.remove();
         }
         probeEcho.values().removeIf(sent -> tick - sent >= PROBE_TIMEOUT);
-        if (!ghostCheck.get() || PacketPlaceTracker.inertHand() == null) return false;
+        probesUnderYou = 0;
+        if (!ghostCheck.get()) return false;
         Vec3 eye = mc.player.getEyePosition();
         double reach = mc.player.blockInteractionRange();
         int r = (int) Math.ceil(reach), floor = plan.config().floorY();
@@ -1440,19 +1451,26 @@ public class HubCleaner extends Module {
         for (int x = px - r; x <= px + r; x++) {
             for (int z = pz - r; z <= pz + r; z++) {
                 if (!bandOf.containsKey(HubWorkOrder.pack(x, z))) continue;
-                // A ghost answered under you drops you into the hole; it is asked once you step off.
-                if (x < box.maxX && x + 1 > box.minX && z < box.maxZ && z + 1 > box.minZ) continue;
+                boolean under = x < box.maxX && x + 1 > box.minX && z < box.maxZ && z + 1 > box.minZ;
                 for (int y = floor; y <= floor + 1; y++) {
                     long key = BlockPos.asLong(x, y, z);
                     if (probeWait.containsKey(key) || probedAt.containsKey(key) && tick - probedAt.get(key) < REPROBE_TICKS) continue;
                     if (eye.distanceToSqr(x + 0.5, y + 0.5, z + 0.5) > reach * reach) continue;
                     if (kindAt(x, y, z) != BlockKind.VALID || !HubWorkOrder.mustBeValid(plan, x, y, z,
                         repairFloor.get(), repairRailings.get(), repairBetween.get())) continue;
-                    ask.add(new BlockPos(x, y, z));
+                    // A ghost answered under you drops you into the hole; it is asked once you step off.
+                    if (under) probesUnderYou++;
+                    else ask.add(new BlockPos(x, y, z));
                 }
             }
         }
         if (ask.isEmpty()) return false;
+        if (PacketPlaceTracker.inertHand() == null) {
+            if (!warnedHand) warning("Ghost check waits for an empty hand, pickaxe or totem.");
+            warnedHand = true;
+            return true;
+        }
+        warnedHand = false;
         // Found while walking, a ghost could be left behind unrepaired.
         if (goal != null || pendingMines() < pending.size()
             || useRoom() - PacketPlaceTracker.dueWithin(USE_WINDOW_TICKS) <= PROBE_ROOM) return true;
@@ -1573,6 +1591,16 @@ public class HubCleaner extends Module {
      * the server has not counted yet; -1 when none is usable now.
      */
     private int obsidianSlot() {
+        reconcileSlotUses();
+        if (hasItemsLeft(OFFHAND)) return OFFHAND;
+        for (int i = 0; i < 9; i++) if (hasItemsLeft(i)) return i;
+        if (mc.player.containerMenu != mc.player.inventoryMenu || !mc.player.containerMenu.getCarried().isEmpty()) return -1;
+        for (int i = 9; i < 36; i++) if (hasItemsLeft(i)) return i;
+        return -1;
+    }
+
+    /** Drops placements the server has counted (or that are too old) from the stale-count reservations. */
+    private void reconcileSlotUses() {
         slotUses.removeIf(u -> tick - u.tick() > SLOT_USE_TICKS);
         // Sends before the first answer share one count; each item gone answers one send, oldest first.
         for (int slot : slotUses.stream().mapToInt(SlotUse::slot).distinct().toArray()) {
@@ -1586,11 +1614,6 @@ public class HubCleaner extends Module {
                 else if (u.count() > count) it.set(new SlotUse(slot, count, u.tick()));
             }
         }
-        if (hasItemsLeft(OFFHAND)) return OFFHAND;
-        for (int i = 0; i < 9; i++) if (hasItemsLeft(i)) return i;
-        if (mc.player.containerMenu != mc.player.inventoryMenu || !mc.player.containerMenu.getCarried().isEmpty()) return -1;
-        for (int i = 9; i < 36; i++) if (hasItemsLeft(i)) return i;
-        return -1;
     }
 
     private boolean hasItemsLeft(int slot) {
@@ -1666,7 +1689,8 @@ public class HubCleaner extends Module {
             Pending p = e.getValue();
             int age = tick - p.sentTick();
             BlockPos pos = BlockPos.of(key);
-            if (p.place() ? age < PLACE_TIMEOUT : age < 40 || (age < 600 && Speedmine.INSTANCE.isMining(pos))) continue;
+            // A placement whose tracker probe waits for room keeps waiting, up to 4 timeouts.
+            if (p.place() ? age < PLACE_TIMEOUT || age < 4 * PLACE_TIMEOUT && !PacketPlaceTracker.canSend(pos) : age < 40 || (age < 600 && Speedmine.INSTANCE.isMining(pos))) continue;
             it.remove();
             // Left running, it could finish under you once walking starts.
             if (!p.place() && !foreignMines.contains(key)) Speedmine.INSTANCE.cancel(pos);
