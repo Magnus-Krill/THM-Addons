@@ -357,6 +357,7 @@ Vanilla 26.2 clamps the client request to a server-side minimum of 2 and retains
 | `protected-items` | Ender chest, obsidian, netherite pickaxe/sword/shovel/axe, elytra, totem, enchanted golden apple, XP bottle | Always | Items trash cleanup must never throw out; everything else can be treated as trash. |
 | `food-restock` | `false` | Always | Restocks one configured food stack when valid food count drops to the saved amount. |
 | `food-management` | `None`; options `None`, `Auto Eat`, `Auto Gap` | Always | Keeps the selected Meteor food module enabled while HighwayBuilder is running. |
+| `multitask` | `false` | Always | Keeps building while Auto Eat or Auto Gap eats from the offhand. Main-hand eating still pauses, since a hotbar swap ends it on the server. |
 | `food-types` | Empty list, any number of items | `food-restock` is on or `food-management` is not `None` | Food items counted for restock and food module setup. Multiple can be selected; list order is priority (top = highest), used for the restock max-stack-size math. Picker screen has Up/Down/remove buttons per row instead of a plain checklist. |
 | `save-food` | `16`, range `1-32` | `food-restock` is on | Restock threshold for the configured food count. |
 | `keep-trash-block-stacks` | `1`, range `1-10` | Always | Total trash block stacks to keep across the hotbar and main inventory. |

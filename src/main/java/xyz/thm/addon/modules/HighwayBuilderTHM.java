@@ -1536,6 +1536,13 @@ public class HighwayBuilderTHM extends Module {
         .build()
     );
 
+    private final Setting<Boolean> multitask = sgInventory.add(new BoolSetting.Builder()
+        .name("multitask")
+        .description("Keep building while eating from the offhand.")
+        .defaultValue(false)
+        .build()
+    );
+
     private final Setting<ItemPriorityList> foodTypes = sgInventory.add(new GenericSetting.Builder<ItemPriorityList>()
         .name("food-types")
         .description("Which food items count as restock food. Selection order sets priority — the item on top is preferred.")
@@ -2007,6 +2014,8 @@ public class HighwayBuilderTHM extends Module {
     private boolean minePacketAttempted;
     private final double[] mineFractionCarry = new double[1];
     private int placeActionsThisTick;
+    // False while this tick returned before forward work (eating, KillAura, TPS throttle, server state).
+    private boolean forwardBudgetReady;
     private final double[] placeFractionCarry = new double[1];
     private final PacketChoke<ChokedPacket> packetChoke = new PacketChoke<>();
     private boolean chokeEnabledLastTick;
@@ -3984,7 +3993,7 @@ public class HighwayBuilderTHM extends Module {
 
             BlockState floorState = mc.level.getBlockState(new BlockPos(x, floorY, z));
             boolean floorOk = pavedProfile
-                ? isObsidian(floorState)
+                ? isObsidian(floorState) || blocksToPlace.get().contains(floorState.getBlock())
                 : (isNetherrack(floorState) || blocksToPlace.get().contains(floorState.getBlock()));
             if (!floorOk) return false;
             if (floorOnly) continue;
@@ -5641,6 +5650,7 @@ public class HighwayBuilderTHM extends Module {
     @EventHandler
     private void onTick(TickEvent.Pre event) {
         packetCostsThisTick = null;
+        forwardBudgetReady = false;
         minePacketsLeft = 0;
         minePacketAttempted = false;
         tickPacketChoke();
@@ -5649,6 +5659,7 @@ public class HighwayBuilderTHM extends Module {
         long rateNow = System.nanoTime();
         if (packetDigLevel != mc.level) {
             pendingPacketDigs.clear();
+            pendingBlockPlacements.clear();
             packetDigLevel = mc.level;
             lastEChestServerAirNanos = 0;
             enclosureAttempts.clear();
@@ -5780,7 +5791,11 @@ public class HighwayBuilderTHM extends Module {
         EatingPauseOwner activeEatingPauseOwner = resolveActiveEatingPauseOwner();
         boolean killAuraPauseActive = isKillAuraPauseActive();
         boolean shouldPauseForEatingWatchdog = shouldPauseForEatingWatchdog(activeEatingPauseOwner);
-        if (shouldPauseForEatingWatchdog || killAuraPauseActive) {
+        // A hotbar swap ends main-hand eating on the server, so only offhand eating runs alongside building.
+        boolean eatingMultitask = shouldPauseForEatingWatchdog && multitask.get()
+            && eatingRetryPhase == EatingRetryPhase.NONE
+            && mc.player.isUsingItem() && mc.player.getUsedItemHand() == InteractionHand.OFF_HAND;
+        if (shouldPauseForEatingWatchdog && !eatingMultitask || killAuraPauseActive) {
             if (shouldPauseForEatingWatchdog
                 && eatingRetryPhase == EatingRetryPhase.NONE
                 && mc.player.containerMenu != null
@@ -5800,7 +5815,8 @@ public class HighwayBuilderTHM extends Module {
             return;
         }
 
-        resetEatingPauseWatchdog();
+        if (eatingMultitask) tickEatingPauseWatchdog(activeEatingPauseOwner);
+        else resetEatingPauseWatchdog();
 
         count = 0;
         forwardMineCount = 0;
@@ -5810,6 +5826,7 @@ public class HighwayBuilderTHM extends Module {
         mineActionsThisTick = computeMineActionsThisTick();
         placeActionsThisTick = computePlaceActionsThisTick();
         pruneExpiredForwardBreakCredits();
+        forwardBudgetReady = true;
         refreshCountedForwardStatPositions();
 
         if (mc.player.getY() < start.y - 0.5) setState(State.ReLevel); // don't let the current state keep ticking, switch to re-levelling straight away
@@ -6311,7 +6328,9 @@ public class HighwayBuilderTHM extends Module {
     }
 
     private boolean skipsEnderChestBankForActiveRestock() {
-        return isEChestKitbotRestock() && restockSecondarySourceOrder.get() == RestockSecondarySourceOrder.KitBotThenEnderChest;
+        // Only until KitBot was tried, so a failed order can still fall back to the bank.
+        return isEChestKitbotRestock() && restockSecondarySourceOrder.get() == RestockSecondarySourceOrder.KitBotThenEnderChest
+            && !restockTask.hasTriedKitbot();
     }
 
     private boolean isEChestKitbotBankStock(ItemStack stack) {
@@ -9593,20 +9612,24 @@ public class HighwayBuilderTHM extends Module {
     }
 
     private boolean placeWithoutPrediction(BlockPos pos, int slot, ItemStack stack) {
-        boolean directAir = experimental(packetBuildDirectAir) && packetBuildAirPlace.get() != AirPlaceMode.Never;
-        Direction side = directAir ? null : packetBuildSide(pos);
+        AirPlaceMode airMode = packetBuildAirPlace.get();
+        boolean directAir = experimental(packetBuildDirectAir) && airMode != AirPlaceMode.Never;
+        boolean forceAir = directAir || airMode == AirPlaceMode.Always;
+        Direction side = forceAir ? null : packetBuildSide(pos);
         if (side == null && packetBuildAirPlace.get() == AirPlaceMode.Never) return false;
         boolean trackPending = side == null || normalRatePacketBuild() || experimental(chokeBuild);
         if (!PacketPlaceTracker.canSend(pos) || PlacementUtils.remainingPlacementPackets(packetBuild.mode()) == 0) return false;
         // offhand-build: place straight from the offhand obsidian instead of swapping the main hand.
         FindItemResult item = new FindItemResult(slot, stack.getCount());
         BlockPos target = pos.immutable();
-        BlockHitResult hit = side == null ? packetAirPlaceHit(target, mc.player.getEyePosition(), directAir || legacyAirPlace.get()) : PlacementUtils.packetPlacementHit(target, side);
+        // The legacy hit is only for unsupported targets.
+        boolean legacyHit = directAir || legacyAirPlace.get() && (airMode != AirPlaceMode.Always || PlacementUtils.getPlaceSide(target) == null);
+        BlockHitResult hit = side == null ? packetAirPlaceHit(target, mc.player.getEyePosition(), legacyHit) : PlacementUtils.packetPlacementHit(target, side);
         boolean rotate = rotation.get().place;
         boolean placed = PlacementUtils.placeBlockPacket(target, item, rotate, 0, allowsSilentForwardPlaceSwap(), hit, packet -> {
             if (!isActive() || !packetBuild.enabled() || !BlockUtils.canPlace(target)
                 || !PacketPlaceTracker.canSend(target)
-                || rotate && !directAir && packetBuildSide(target) != side
+                || rotate && !forceAir && packetBuildSide(target) != side
                 || side == null && packetBuildAirPlace.get() == AirPlaceMode.Never
                 || !(mc.player.getItemInHand(packet.getHand()).getItem() instanceof BlockItem)) return false;
             var mode = packetBuild.mode();
@@ -12216,7 +12239,8 @@ public class HighwayBuilderTHM extends Module {
     private void writeBytesAtomically(Path path, byte[] bytes) throws IOException {
         Path tmp = path.resolveSibling(path.getFileName().toString() + ".tmp");
         try (FileChannel channel = FileChannel.open(tmp, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
-            channel.write(ByteBuffer.wrap(bytes));
+            ByteBuffer buffer = ByteBuffer.wrap(bytes);
+            while (buffer.hasRemaining()) channel.write(buffer);
             channel.force(true);
         }
 
@@ -12323,9 +12347,10 @@ public class HighwayBuilderTHM extends Module {
         working = commitAndSendFinalExternalStats(working, report, reason);
         if (working == null) return false;
 
-        if (!allowPrinting || working.printedToChat()) flushPendingWebhookStats(null);
+        boolean print = allowPrinting && printStatistics.get();
+        if (!print || working.printedToChat()) flushPendingWebhookStats(null);
 
-        if (allowPrinting && !working.printedToChat()) {
+        if (print && !working.printedToChat()) {
             long captureToken = beginStatsProofScreenshotCaptureIfEnabled(working.sessionId());
             boolean printed = false;
             try {
@@ -14761,7 +14786,10 @@ public class HighwayBuilderTHM extends Module {
     }
 
     private void seedForwardSchedulerWindow() {
+        // Reseeding is not progress: keep the retry count so a repair that stays blocked reaches the limit.
+        int retries = forwardSchedulerRuntime.recoveryRetries;
         resetForwardSchedulerRuntime();
+        forwardSchedulerRuntime.recoveryRetries = retries;
         if (!useForwardRowSchedulerMode() || mc.player == null || mc.level == null || blockPosProvider == null) return;
 
         ForwardRowSchedule firstRow = buildForwardSeedRow(0);
@@ -15275,6 +15303,7 @@ public class HighwayBuilderTHM extends Module {
         forwardSchedulerRuntime.recoveryRetries++;
         forwardSchedulerRuntime.backstepping = true;
         forwardSchedulerRuntime.backstepStartProjection = currentForwardProjection();
+        forwardSchedulerRuntime.backstepDeadlineMs = System.currentTimeMillis() + ForwardSchedulerRuntime.BACKSTEP_TIMEOUT_MS;
         input.stop();
         logForwardSchedulerStatus("recovery-start", forwardSchedulerRuntime.rows.peekFirst(), "stuck watchdog fired", true);
     }
@@ -15287,11 +15316,12 @@ public class HighwayBuilderTHM extends Module {
         logForwardSchedulerStatus("recovery", forwardSchedulerRuntime.rows.peekFirst(), "backstepping toward center", false);
 
         double progress = forwardSchedulerRuntime.backstepStartProjection - currentForwardProjection();
-        if (progress >= 2.0) {
+        boolean timedOut = System.currentTimeMillis() >= forwardSchedulerRuntime.backstepDeadlineMs;
+        if (progress >= 2.0 || timedOut) {
             input.stop();
             forwardSchedulerRuntime.backstepping = false;
             seedForwardSchedulerWindow();
-            logForwardSchedulerStatus("recovery-finish", forwardSchedulerRuntime.rows.peekFirst(), "backstep complete, recentering", true);
+            logForwardSchedulerStatus("recovery-finish", forwardSchedulerRuntime.rows.peekFirst(), timedOut ? "backstep blocked, recentering" : "backstep complete, recentering", true);
             setState(State.Center, State.Forward);
         }
     }
@@ -15420,7 +15450,7 @@ public class HighwayBuilderTHM extends Module {
     @EventHandler
     private void onBurstFrame(Render3DEvent event) {
         Mode mode = packetBuild.mode();
-        if (mode != Mode.Burst || suspended || state != State.Forward || !useForwardRowSchedulerMode()
+        if (mode != Mode.Burst || suspended || state != State.Forward || !useForwardRowSchedulerMode() || !forwardBudgetReady
             || forwardSchedulerRuntime.backstepping || mc.player == null || mc.level == null) return;
         if (PlacementUtils.remainingPlacementPackets(mode) < PlacementUtils.placementsPerTick(mode, 0)) return;
         ForwardRowSchedule activeRow = getActiveForwardRow();
@@ -15526,6 +15556,8 @@ public class HighwayBuilderTHM extends Module {
                         Item tool = bestForwardMineTool(state);
                         if (pairTool == null) pairTool = tool;
                         else if (tool != pairTool) continue;
+                        // Lookahead rows can repeat a live target.
+                        if (toDoubleMine.contains(task.pos)) continue;
                         toDoubleMine.add(task.pos);
                     }
                 }
@@ -15565,7 +15597,8 @@ public class HighwayBuilderTHM extends Module {
             if (slot == -1) return changedWorld;
             if (this.state != State.Forward) return changedWorld;
 
-            boolean multiBreak = currentMineActionsThisTick() > 1 && safeCanInstaBreakForBreaking(task.pos);
+            boolean rotateMine = rotation.get().mine;
+            boolean multiBreak = currentMineActionsThisTick() > 1 && safeCanInstaBreakForBreaking(task.pos) && !rotateMine;
             if (safeCanBreak(task.pos, state)) {
                 Block blockBefore = state.getBlock();
                 boolean silentAllowed = canUseSilentForwardToolSwap(state, slot);
@@ -15584,7 +15617,7 @@ public class HighwayBuilderTHM extends Module {
                         if (tryPacketDig(task.pos, isSchedulerCountableFrontMineTask(task.type))) forwardMineCount += mineCost;
                         continue;
                     }
-                    if (!tryMineBlock(task.pos, state, false, () -> createOrRefreshForwardBreakCredit(task.type, task.pos, state))) continue;
+                    if (!tryMineBlock(task.pos, state, rotateMine, () -> createOrRefreshForwardBreakCredit(task.type, task.pos, state))) continue;
                 } finally {
                     if (swapped) InvUtils.swapBack();
                 }
@@ -15780,6 +15813,7 @@ public class HighwayBuilderTHM extends Module {
         private static final int LOOKAHEAD_ROWS = 5;
         private static final long STUCK_TIMEOUT_MS = 30_000L;
         private static final int MAX_RECOVERY_RETRIES = 2;
+        private static final long BACKSTEP_TIMEOUT_MS = 3_000L;
 
         private final ArrayDeque<ForwardRowSchedule> rows = new ArrayDeque<>();
         private int nextRowId;
@@ -15787,6 +15821,7 @@ public class HighwayBuilderTHM extends Module {
         private int recoveryRetries;
         private boolean backstepping;
         private double backstepStartProjection;
+        private long backstepDeadlineMs;
 
         private void reset() {
             rows.clear();
@@ -16752,13 +16787,8 @@ public class HighwayBuilderTHM extends Module {
             private boolean isProtectedShulkerForTrash(HighwayBuilderTHM b, ItemStack itemStack) {
                 if (itemStack == null || itemStack.isEmpty()) return false;
                 if (!Utils.isShulker(itemStack.getItem())) return false;
-                if (b.isProtectedItemStack(itemStack)) return true;
-
-                for (ItemStack stack : THMUtils.getContainerContents(itemStack)) {
-                    if (b.isProtectedItemStack(stack)) return true;
-                }
-
-                return false;
+                // Same check restock uses, so shulkers of configured supplies (e.g. crying obsidian) stay.
+                return b.isUsefulShulkerStack(itemStack);
             }
 
             private boolean dropTrashCursorStack(HighwayBuilderTHM b, String reason) {

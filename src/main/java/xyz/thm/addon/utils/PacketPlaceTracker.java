@@ -149,6 +149,8 @@ public final class PacketPlaceTracker {
     }
 
     void markSent(long key, long now, int delay) {
+        // Updates received before this send answer an earlier attempt, not this one.
+        answered.removeIf(answer -> answer == key);
         sentAt.put(key, now);
         resendTicks.put(key, Math.max(1, delay));
         sentTimeUpdate.put(key, timeUpdates);
@@ -188,9 +190,9 @@ public final class PacketPlaceTracker {
         } else if (!listening) {
             return;
         } else if (event.packet instanceof ClientboundBlockUpdatePacket update) {
-            answered.add(update.getPos().asLong());
+            answer(update.getPos().asLong());
         } else if (event.packet instanceof ClientboundSectionBlocksUpdatePacket delta) {
-            delta.runUpdates((pos, state) -> answered.add(pos.asLong()));
+            delta.runUpdates((pos, state) -> answer(pos.asLong()));
         }
     }
 
@@ -198,9 +200,7 @@ public final class PacketPlaceTracker {
     private void onTick(TickEvent.Pre event) {
         // Read before draining, so every answer received ahead of these updates is drained.
         int updates = timeUpdates;
-        for (Long pos; (pos = answered.poll()) != null; ) {
-            if (resendTicks.get(pos.longValue()) >= 0) forget(pos);
-        }
+        drainAnswers();
         if (sentAt.isEmpty() || mc.level == null || mc.player == null) {
             listening = !sentAt.isEmpty();
             return;
@@ -226,6 +226,16 @@ public final class PacketPlaceTracker {
             ask = ask.subList(0, room);
         }
         if (!ask.isEmpty()) sendProbes(ask);
+    }
+
+    void drainAnswers() {
+        for (Long pos; (pos = answered.poll()) != null; ) {
+            if (resendTicks.get(pos.longValue()) >= 0) forget(pos);
+        }
+    }
+
+    void answer(long key) {
+        answered.add(key);
     }
 
     List<BlockPos> tick(long now, int updates, LongPredicate loaded, LongPredicate replaceable, boolean canProbe) {

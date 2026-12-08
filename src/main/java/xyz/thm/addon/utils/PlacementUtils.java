@@ -439,8 +439,11 @@ public class PlacementUtils {
      */
     public static boolean placeBlockPacket(BlockPos pos, FindItemResult item, boolean rotate, int rotateTicks, boolean swapBack, Mode mode) {
         if (remainingPlacementPackets(mode) == 0) return false;
-        Direction side = getPlaceSide(pos);
-        return placeBlockPacket(pos, item, rotate, rotateTicks, swapBack, packetPlacementHit(pos, side), packet -> sendPlacementPacket(packet, mode));
+        BlockPos target = pos.immutable();
+        Direction side = getPlaceSide(target);
+        // A rotation delays the send; the target may have filled meanwhile.
+        return placeBlockPacket(target, item, rotate, rotateTicks, swapBack, packetPlacementHit(target, side),
+            packet -> BlockUtils.canPlace(target) && getPlaceSide(target) == side && sendPlacementPacket(packet, mode));
     }
 
     /** Clicks {@code pos} on the face toward {@code toward}; a filled target then spills into the player's own space, which is blocked. */

@@ -62,6 +62,20 @@ class PacketPlaceTrackerTest {
         assertTrue(tracker.trackUseOn(connection, hand, hit, () -> tracker.onSent(new PacketEvent.Sent(use, connection))));
         assertFalse(tracker.trackUseOn(connection, hand, hit, () -> {}));
     }
+
+    @Test
+    void answersReceivedBeforeASendDoNotReleaseIt() {
+        var tracker = new PacketPlaceTracker();
+        long pos = new BlockPos(5, 64, -2).asLong();
+        tracker.answer(pos);
+        tracker.markSent(pos, 100, 20);
+        tracker.drainAnswers();
+        assertFalse(tracker.canSend(pos));
+        tracker.answer(pos);
+        tracker.drainAnswers();
+        assertTrue(tracker.canSend(pos));
+    }
+
     @Test
     void unansweredPlacementsWaitForServerProofBeforeRelease() {
         var tracker = new PacketPlaceTracker();
