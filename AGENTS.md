@@ -214,9 +214,11 @@ Meteor Scaffold is unmodified. The budget reserves complete placement transactio
 
 **Highway utility settings:** General's `catch-up-pacing` carries deferred ticks through `DeltaTracker.Timer`. Inventory's `Anti-drop` filters Meteor drop events with a scoped cursor recovery bypass. Both default off and run only while HighwayBuilder is active. `ModulesMixin` migrates the former standalone settings.
 
-**Optional utilities:** `ShulkerOverview` uses `RenderUtilsTHM.renderItemBadge` and bounds its component cache. AutoArmor mending rotation, AutoTotem pop refill and Speedmine tool-latency checks are opt-in.
+**Optional utilities:** `ShulkerOverview` uses `RenderUtilsTHM.renderItemBadge` and bounds its component cache. AutoArmor mending rotation, AutoTotem pop refill and Speedmine tool-latency checks are opt-in. AutoTool's default-off `inventory-switch` stages tools through `DeepSwapManager` and restores them once mining stops.
 
 **Meteor Offhand:** `OffhandMixin` adds `held-item-filter`: Off, Only when holding, or Only when not holding. `held-items` supplies the whitelist/blocklist. Filtering includes Offhand's totem swaps and releases its lock when blocked. `ModuleMixin` migrates the old toggle.
+
+**Meteor BlockESP:** `BlockESPMixin` keeps one `CachedMesh` per ESP chunk, keyed by block positions, neighbour masks, states and block configs. Chunk searches skip sections whose palette lacks every target block.
 
 **Meteor AutoFish:** `AutoFishMixin` adds default-off `random-rotate` and `random-move` after fish reels.
 Wait for the bobber to disappear, step back and return, look away and back, then permit recasting.
@@ -356,7 +358,8 @@ The title window's `window-style` defaults to THM, picks any registered GUI them
   2D backgrounds. `renderBlocks`/`renderBlockSet` drop the faces two adjacent blocks share, so use
   them for any multi-block render instead of a box-per-position loop. `renderBlockFaded` and
   `renderBackground2D` reuse a scratch `Color` — never allocate a `Color`/`SettingColor` per block
-  per frame in a render handler.
+  per frame in a render handler. For sets of hundreds of blocks, keep a `CachedMesh`: it holds the
+  mesh in GPU buffers and rebuilds only when its content key changes. Close it on deactivate.
 - `utils/render/GhostRenderer` — entities with their real model and skin. `submit()` draws them in
   the vanilla entity pass (blocks occlude, glass and portals don't); `renderThroughWalls()` draws
   after the world through pipelines with depth testing disabled. Chams model depth also uses Blaze3D pipelines.

@@ -36,9 +36,11 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - `hotbar-manager` — Refills configurable hotbar slots and supplies a custom layout for HighwayBuilder.
 - `auto-totem` — Meteor AutoTotem with atomic offhand swaps and optional pop-triggered refill.
 - `auto-armor` — Meteor AutoArmor with optional mending equipment rotation.
+- `auto-tool` — Meteor AutoTool with an optional inventory switch that borrows better tools from the main inventory and returns them after mining.
 - `auto-fish` — Meteor AutoFish with optional post-catch random look-around and short backward/return movement before recasting.
 - `shulker-overview` — Shows the dominant contents on shulker item icons, with a bounded component cache.
 - `offhand` — Meteor Offhand with main-hand item whitelist and blocklist modes for swaps.
+- `block-esp` — Meteor BlockESP with cached per-chunk meshes and a faster chunk search.
 - `offhand-manager` — Automatically manages your offhand (optimized for highway work).
 - `chest-tracker` — Track items in containers.
 - `paket-limiter` — Limits outgoing packets per tick with a bypass list.

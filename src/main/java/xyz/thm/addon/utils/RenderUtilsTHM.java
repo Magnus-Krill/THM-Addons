@@ -14,11 +14,17 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.utils;
 
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
+import meteordevelopment.meteorclient.renderer.MeshRenderer;
+import meteordevelopment.meteorclient.renderer.MeteorRenderPipelines;
 import meteordevelopment.meteorclient.renderer.Renderer2D;
+import meteordevelopment.meteorclient.renderer.Renderer3D;
 import meteordevelopment.meteorclient.renderer.ShapeMode;
 import meteordevelopment.meteorclient.systems.modules.render.blockesp.ESPBlockData;
 import meteordevelopment.meteorclient.utils.render.color.Color;
@@ -32,6 +38,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.NotNull;
+import org.joml.Matrix4f;
 
 import java.util.function.Predicate;
 
@@ -69,6 +76,11 @@ public class RenderUtilsTHM {
      */
     public static void renderBlockSet(Render3DEvent event, LongOpenHashSet set,
                                       Color sideColor, Color lineColor, ShapeMode shapeMode) {
+        emitBlockSet(event.renderer, set, sideColor, lineColor, shapeMode);
+    }
+
+    private static void emitBlockSet(Renderer3D renderer, LongOpenHashSet set,
+                                     Color sideColor, Color lineColor, ShapeMode shapeMode) {
         if (set.isEmpty()) return;
         var iter = set.longIterator();
         while (iter.hasNext()) {
@@ -86,7 +98,104 @@ public class RenderUtilsTHM {
                     excludeDir |= Dir.get(side);
                 }
             }
-            event.renderer.box(x, y, z, x + 1, y + 1, z + 1, sideColor, lineColor, shapeMode, excludeDir);
+            renderer.box(x, y, z, x + 1, y + 1, z + 1, sideColor, lineColor, shapeMode, excludeDir);
+        }
+    }
+
+    /**
+     * Geometry kept in GPU buffers and rebuilt only when the caller's content key changes.
+     * Use for large, mostly static renders; small or per-frame changing ones are cheaper drawn directly.
+     */
+    public static final class CachedMesh implements AutoCloseable {
+        private final Renderer3D builder = new Renderer3D(MeteorRenderPipelines.WORLD_COLORED_LINES, MeteorRenderPipelines.WORLD_COLORED);
+        private final Matrix4f transform = new Matrix4f();
+        private GpuBuffer lineVertices, lineIndices, triangleVertices, triangleIndices;
+        private long key;
+        private boolean built, building;
+        // Vertex X/Z are stored relative to the camera at build time.
+        private double originX, originZ;
+
+        public boolean isCurrent(long key) {
+            return built && this.key == key;
+        }
+
+        /** Starts a rebuild; emit into the returned renderer, then call {@link #draw}. */
+        public Renderer3D rebuild(Render3DEvent event, long key) {
+            close();
+            builder.begin();
+            originX = event.offsetX;
+            originZ = event.offsetZ;
+            this.key = key;
+            building = true;
+            return builder;
+        }
+
+        public void draw(Render3DEvent event) {
+            if (building) upload();
+            if (!built) return;
+            transform.set(event.matrices.last().pose()).translate((float) (originX - event.offsetX), 0, (float) (originZ - event.offsetZ));
+            draw(MeteorRenderPipelines.WORLD_COLORED_LINES, lineVertices, lineIndices);
+            draw(MeteorRenderPipelines.WORLD_COLORED, triangleVertices, triangleIndices);
+        }
+
+        public void renderBlockSet(Render3DEvent event, LongOpenHashSet set, Color sideColor, Color lineColor, ShapeMode shapeMode) {
+            if (set.isEmpty()) return;
+            long k = blockSetKey(set, sideColor, lineColor, shapeMode);
+            if (!isCurrent(k)) emitBlockSet(rebuild(event, k), set, sideColor, lineColor, shapeMode);
+            draw(event);
+        }
+
+        private void upload() {
+            builder.lines.end();
+            builder.triangles.end();
+            if (builder.lines.getIndicesCount() > 0) {
+                lineVertices = builder.lines.getVertexBuffer();
+                lineIndices = builder.lines.getIndexBuffer();
+            }
+            if (builder.triangles.getIndicesCount() > 0) {
+                triangleVertices = builder.triangles.getVertexBuffer();
+                triangleIndices = builder.triangles.getIndexBuffer();
+            }
+            building = false;
+            built = true;
+        }
+
+        private void draw(RenderPipeline pipeline, GpuBuffer vertices, GpuBuffer indices) {
+            if (vertices == null) return;
+            MeshRenderer.begin()
+                .attachments(mc.gameRenderer.mainRenderTarget())
+                .pipeline(pipeline)
+                .mesh(vertices.slice(), indices.slice())
+                .transform(transform)
+                .end();
+        }
+
+        private static long blockSetKey(LongOpenHashSet set, Color sideColor, Color lineColor, ShapeMode shapeMode) {
+            long sum = 0, xor = 0;
+            var iter = set.longIterator();
+            while (iter.hasNext()) {
+                long h = HashCommon.mix(iter.nextLong());
+                sum += h;
+                xor ^= Long.rotateLeft(h, 29);
+            }
+            long colors = ((long) sideColor.getPacked() << 32) ^ (lineColor.getPacked() & 0xFFFFFFFFL);
+            return HashCommon.mix(sum ^ HashCommon.mix(xor + set.size())) ^ HashCommon.mix(colors + shapeMode.ordinal());
+        }
+
+        /** Frees the GPU buffers; the next render rebuilds them. */
+        @Override
+        public void close() {
+            if (building) {
+                builder.lines.end();
+                builder.triangles.end();
+                building = false;
+            }
+            if (lineVertices != null) lineVertices.close();
+            if (lineIndices != null) lineIndices.close();
+            if (triangleVertices != null) triangleVertices.close();
+            if (triangleIndices != null) triangleIndices.close();
+            lineVertices = lineIndices = triangleVertices = triangleIndices = null;
+            built = false;
         }
     }
 

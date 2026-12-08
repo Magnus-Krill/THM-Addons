@@ -1472,6 +1472,7 @@ public class HighwayBuilderTHM extends Module {
     private final LongOpenHashSet reachBehindRender = new LongOpenHashSet();
     private static final Color REACH_ALL_SIDE = new Color(255, 255, 255, 12), REACH_ALL_LINE = new Color(255, 255, 255, 90);
     private final LongOpenHashSet reachAllRender = new LongOpenHashSet();
+    private final RenderUtilsTHM.CachedMesh reachAllMesh = new RenderUtilsTHM.CachedMesh();
 
     private final Setting<Boolean> forwardSchedulerDebugLog = sgDebugging.add(new BoolSetting.Builder()
         .name("forward-scheduler-debug")
@@ -3427,6 +3428,7 @@ public class HighwayBuilderTHM extends Module {
     @Override
     public void onDeactivate() {
         catchUpTickPacer.clear();
+        reachAllMesh.close();
         boolean restockingAtStop = kitbotRestockBusy();
         initialAlignmentTarget = null;
         initialAlignmentLevel = null;
@@ -14884,7 +14886,7 @@ public class HighwayBuilderTHM extends Module {
             }
         }
 
-        RenderUtilsTHM.renderBlockSet(event, reachAllRender, REACH_ALL_SIDE, REACH_ALL_LINE, ShapeMode.Both);
+        reachAllMesh.renderBlockSet(event, reachAllRender, REACH_ALL_SIDE, REACH_ALL_LINE, ShapeMode.Both);
         RenderUtilsTHM.renderBlockSet(event, reachAheadRender, REACH_AHEAD_SIDE, REACH_AHEAD_LINE, ShapeMode.Both);
         RenderUtilsTHM.renderBlockSet(event, reachBehindRender, REACH_BEHIND_SIDE, REACH_BEHIND_LINE, ShapeMode.Both);
     }

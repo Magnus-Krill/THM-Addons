@@ -391,6 +391,7 @@ public class HubCleaner extends Module {
     private final LongOpenHashSet betweenClear = new LongOpenHashSet();
     private final int[] skipped = new int[1];
     private final Color side = new Color(), line = new Color();
+    private final RenderUtilsTHM.CachedMesh[] meshes = new RenderUtilsTHM.CachedMesh[6];
     private final BlockPos.MutableBlockPos lookupPos = new BlockPos.MutableBlockPos();
 
     private HubGeometry geometry;
@@ -590,6 +591,7 @@ public class HubCleaner extends Module {
         if (cleaning) endClean(stopReason == null ? "Stopped." : stopReason);
         stopDone = false;
         clearSets();
+        for (RenderUtilsTHM.CachedMesh mesh : meshes) if (mesh != null) mesh.close();
     }
 
     // Before Meteor's own game-left handler turns modules off without a reason.
@@ -2124,19 +2126,20 @@ public class HubCleaner extends Module {
 
     @EventHandler
     private void onRender(Render3DEvent event) {
-        render(event, renderValidFloor, validFloorColor, validFloor);
-        render(event, renderFloorRepair, floorRepairColor, floorRepair);
-        render(event, renderValidRailing, validRailingColor, validRailing);
-        render(event, renderRailingRepair, railingRepairColor, railingRepair);
-        render(event, renderClear, clearColor, toClear);
-        render(event, renderBetween, betweenColor, betweenClear);
+        render(event, 0, renderValidFloor, validFloorColor, validFloor);
+        render(event, 1, renderFloorRepair, floorRepairColor, floorRepair);
+        render(event, 2, renderValidRailing, validRailingColor, validRailing);
+        render(event, 3, renderRailingRepair, railingRepairColor, railingRepair);
+        render(event, 4, renderClear, clearColor, toClear);
+        render(event, 5, renderBetween, betweenColor, betweenClear);
     }
 
-    private void render(Render3DEvent event, Setting<Boolean> toggle, Setting<SettingColor> color, LongOpenHashSet set) {
+    private void render(Render3DEvent event, int slot, Setting<Boolean> toggle, Setting<SettingColor> color, LongOpenHashSet set) {
         if (!toggle.get() || set.isEmpty()) return;
         SettingColor c = color.get();
         side.set(c);
         line.set(c.r, c.g, c.b, Math.min(255, c.a * 2 + 60));
-        RenderUtilsTHM.renderBlockSet(event, set, side, line, shapeMode.get());
+        if (meshes[slot] == null) meshes[slot] = new RenderUtilsTHM.CachedMesh();
+        meshes[slot].renderBlockSet(event, set, side, line, shapeMode.get());
     }
 }
