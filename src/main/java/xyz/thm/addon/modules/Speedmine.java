@@ -1258,7 +1258,7 @@ public class Speedmine extends Module {
     }
 
     private PendingBreak retool(PendingBreak p) {
-        if (p.state() == null || p.toolSlot() >= 0 && mc.player.getInventory().getItem(p.toolSlot()).getDestroySpeed(p.state()) > 1) return p;
+        if (p.state() == null || usableTool(p.toolSlot(), p.state())) return p;
         return new PendingBreak(p.pos(), findBestToolSlot(p.state(), 9), p.normal(), p.secondary(), p.deadlineMs(), p.state());
     }
 
@@ -1350,14 +1350,25 @@ public class Speedmine extends Module {
     }
 
     // Hotbar first, so ties keep the hotbar tool.
+    /** Below anti-break's durability floor. */
+    private boolean worn(ItemStack stack) {
+        return antiBreak.get() && stack.isDamageableItem() && stack.getMaxDamage() - stack.getDamageValue() <= minDurability.get();
+    }
+
+    /** The slot still holds a tool that mines this block faster than a hand and anti-break allows. */
+    private boolean usableTool(int slot, BlockState state) {
+        if (slot < 0 || mc.player == null) return false;
+        ItemStack stack = mc.player.getInventory().getItem(slot);
+        return stack.getDestroySpeed(state) > 1 && !worn(stack);
+    }
+
     private int findBestToolSlot(BlockState state, int slots) {
         if (mc.player == null) return -1;
         int   best      = -1;
         float bestSpeed = -1;
         for (int i = 0; i < slots; i++) {
             ItemStack stack = mc.player.getInventory().getItem(i);
-            if (antiBreak.get() && stack.isDamageableItem()
-                && stack.getMaxDamage() - stack.getDamageValue() <= minDurability.get()) continue;
+            if (worn(stack)) continue;
             float s = stack.getDestroySpeed(state);
             if (s > 1) {
                 for (var entry : stack.getEnchantments().entrySet()) {
@@ -1699,7 +1710,7 @@ public class Speedmine extends Module {
 
         private void advance(long now, boolean paused) {
             // The tool broke or left the hotbar: go on with the best one left instead of at hand speed.
-            if (mc.player != null && (startSlot < 0 || mc.player.getInventory().getItem(startSlot).getDestroySpeed(state) <= 1)) {
+            if (mc.player != null && !usableTool(startSlot, state)) {
                 startSlot = findBestToolSlot(state, 9);
             }
             tickDamage = paused ? 0 : calcDelta();
