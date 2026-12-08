@@ -387,6 +387,10 @@ public class Speedmine extends Module {
     private boolean bypassConfirmed;
     private long rebreakDeadlineMs;
     private BlockState packetReplacement;
+    private long rebreakSentTick = -1;
+    private boolean rebreakPredicted;
+    private Packet<?> airPacket;
+    private boolean airPacketSent;
     private long rebreakMonitorStartNs;
     private int rebreakCount;
     private String rebreakRate = "0.0";
@@ -537,7 +541,11 @@ public class Speedmine extends Module {
                 || action.getAction() == ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK)
             && liftsAirMiningPenalty()) {
             if (airClaimTick != clientTick) {
-                sendAirGround(true);
+                // Without the claim the server mines at the airborne rate and drops the early STOP.
+                if (!sendAirGround(true)) {
+                    event.cancel();
+                    return;
+                }
                 airClaimTick = clientTick;
                 airClaimConnection = mc.getConnection().getConnection();
             }
@@ -548,15 +556,19 @@ public class Speedmine extends Module {
         }
     }
 
-    private void sendAirGround(boolean onGround) {
+    private boolean sendAirGround(boolean onGround) {
         airInjecting = true;
         try {
             ServerboundMovePlayerPacket packet = new ServerboundMovePlayerPacket.PosRot(mc.player.getX(), mc.player.getY(), mc.player.getZ(),
                 mc.player.getYRot(), mc.player.getXRot(), onGround, mc.player.horizontalCollision);
             if (onGround) ((IServerboundMovePlayerPacket) packet).meteor$setTag(1337);
+            airPacket = packet;
+            airPacketSent = false;
             mc.getConnection().send(packet);
+            return airPacketSent;
         } finally {
             airInjecting = false;
+            airPacket = null;
         }
     }
 
@@ -791,6 +803,8 @@ public class Speedmine extends Module {
 
     private void tryRebreak(BlockPos pos, BlockState state, boolean packet, boolean crystalOpening) {
         boolean strong = rebreakMode.get().isStrong(bypassConfirmed);
+        // Without prediction the cell stays solid locally, so only a server update proves another replacement this tick.
+        if (!packet && !rebreakPredicted && rebreakSentTick == clientTick) return;
         if (mc.gameMode == null || !autoRebreak.get() || !pos.equals(lastBrokenPos) || !pos.equals(lastStartedPos)
             || !rebreakMode.get().canRebreak(lastBreakConfirmed, rebreakPending, bypassConfirmed)
             || primary != null || secondary != null || hasPendingNormalBreak(pendingBreaks, strong ? pos : null)
@@ -913,6 +927,7 @@ public class Speedmine extends Module {
     private boolean stopWithTool(MineContext ctx, boolean silent) {
         if (!ctx.started || mc.level == null || mc.player == null) return false;
         if (rotate.get() && !lookAt(ctx.pos)) return false;
+        ctx.stopSent = false;
         withMiningTool(ctx, silent, () -> ctx.stopSent = sendSequencedAction(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, ctx, false));
         return ctx.stopSent;
     }
@@ -938,28 +953,26 @@ public class Speedmine extends Module {
             ? ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK
             : ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK;
         boolean behindDelayed = behindDelayed(ctx);
+        ctx.stopSent = false;
         withMiningTool(ctx, silent, () -> ctx.stopSent = sendSequencedAction(action, ctx, clientRemove));
         if (!ctx.stopSent) return false;
         if (behindDelayed) stopBehindDelayed = ctx.pos;
         if (aura != null) aura.awaitMiningOpening(ctx.pos);
-        lastCrystalOpening = ctx.crystalOpening ? ctx.pos : null;
-
-        if (ctx.requiresValidation() || (silent && swapMode.get() == SwapMode.ToolHold)) {
-            double ticksPerMs = serverTicks(1, TickRate.INSTANCE.getTickRate()) * ctx.tickDamage;
-            long deadline = System.currentTimeMillis() + (long) Math.clamp(
-                ticksPerMs > 0 ? 1 / ticksPerMs + 1000 : 30000, 2000, 30000);
-            // At most two normal validations and the latest instant/rebreak hold.
-            pendingBreaks.removeIf(pending -> !pending.normal() || pending.pos().equals(ctx.pos));
-            pendingBreaks.add(new PendingBreak(ctx.pos, ctx.startSlot, ctx.requiresValidation(), !ctx.isPrimary, deadline, ctx.state));
-        }
+        if (ctx.requiresValidation() || (silent && swapMode.get() == SwapMode.ToolHold)) trackValidation(ctx);
 
         if (clientRemove) {
             mc.level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, ctx.pos, Block.getId(ctx.state));
         }
 
-        if (!ctx.pos.equals(lastBrokenPos)) lastBreakConfirmed = false;
-        lastBrokenPos = ctx.pos;
+        // A secondary finishing after its primary must not replace the rebreak target.
+        if (ctx.pos.equals(lastStartedPos)) {
+            if (!ctx.pos.equals(lastBrokenPos)) lastBreakConfirmed = false;
+            lastBrokenPos = ctx.pos;
+            lastCrystalOpening = ctx.crystalOpening ? ctx.pos : null;
+        }
         if (ctx.rebreak) {
+            rebreakSentTick = clientTick;
+            rebreakPredicted = clientRemove;
             rebreakPending = true;
             rebreakDeadlineMs = System.currentTimeMillis() + 2000;
             packetReplacement = null;
@@ -970,6 +983,15 @@ public class Speedmine extends Module {
         else if (ctx == secondary) secondary = null;
         if (silent && hasPendingNormalBreak()) holdTool(validationToolSlot());
         return true;
+    }
+
+    private void trackValidation(MineContext ctx) {
+        double ticksPerMs = serverTicks(1, TickRate.INSTANCE.getTickRate()) * ctx.tickDamage;
+        long deadline = System.currentTimeMillis() + (long) Math.clamp(
+            ticksPerMs > 0 ? 1 / ticksPerMs + 1000 : 30000, 2000, 30000);
+        // At most two normal validations and the latest instant/rebreak hold.
+        pendingBreaks.removeIf(pending -> !pending.normal() || pending.pos().equals(ctx.pos));
+        pendingBreaks.add(new PendingBreak(ctx.pos, ctx.startSlot, ctx.requiresValidation(), !ctx.isPrimary, deadline, ctx.state));
     }
 
     // ── Silent swap ───────────────────────────────────────────────────────────
@@ -1307,6 +1329,7 @@ public class Speedmine extends Module {
 
     @EventHandler
     private void onMiningPacketSent(PacketEvent.Sent event) {
+        if (event.packet == airPacket) airPacketSent = true;
         if (miningAction != null && mc.getConnection() != null
             && event.connection == mc.getConnection().getConnection()) miningAction.sent(event.packet);
     }
@@ -1346,6 +1369,11 @@ public class Speedmine extends Module {
         int best = findBestToolSlot(state, inventoryTools.get() && primary == null && secondary == null ? 36 : 9);
         if (best < 9) return best;
         int staged = DeepSwapManager.get().stage(this, best, multitask.get());
+        if (staged < 0 && pendingBreaks.isEmpty()) {
+            // A tool kept for rebreaks blocks staging a different one.
+            DeepSwapManager.get().restore(this);
+            staged = DeepSwapManager.get().stage(this, best, multitask.get());
+        }
         return staged >= 0 ? staged : findBestToolSlot(state, 9);
     }
 
@@ -1468,7 +1496,11 @@ public class Speedmine extends Module {
     public void cancel(BlockPos pos) {
         queue.remove(pos);
         if (primary != null && primary.pos.equals(pos)) primary = null;
-        if (secondary != null && secondary.pos.equals(pos)) secondary = null;
+        if (secondary != null && secondary.pos.equals(pos)) {
+            // The server is already finishing a stopped secondary with the held tool.
+            if (secondary.stopSent) trackValidation(secondary);
+            secondary = null;
+        }
     }
 
     public boolean isMining(BlockPos pos) {
