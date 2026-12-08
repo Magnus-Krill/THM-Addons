@@ -613,6 +613,8 @@ public class Speedmine extends Module {
      * block as its target, so a STOP after the delayed break finishes breaks it.
      */
     private void resendDroppedStop() {
+        if (mc.player == null) return;
+        pendingBreaks.replaceAll(this::retool);
         BlockPos pos = stopBehindDelayed;
         PendingBreak pending = pos == null || !pos.equals(lastStartedPos) ? null
             : pendingBreaks.stream().filter(p -> p.normal() && p.pos().equals(pos)).findFirst().orElse(null);
@@ -621,7 +623,7 @@ public class Speedmine extends Module {
             resendStopDue = false;
             return;
         }
-        if (mc.level == null || mc.player == null || shouldPauseMining()) return;
+        if (mc.level == null || shouldPauseMining()) return;
         int slot = pending.toolSlot() >= 0 ? pending.toolSlot() : findBestToolSlot(pending.state(), 9);
         MineContext ctx = new MineContext(pos, pending.state(), true, slot);
         ctx.started = true;
@@ -673,9 +675,7 @@ public class Speedmine extends Module {
         lastStartCreditMs = now;
         pendingBreaks.removeIf(pending -> now >= pending.deadlineMs());
         // The server finishes a delayed break with the held tool: replace one that broke.
-        pendingBreaks.replaceAll(p -> p.state() == null
-            || (p.toolSlot() >= 0 && mc.player.getInventory().getItem(p.toolSlot()).getDestroySpeed(p.state()) > 1) ? p
-            : new PendingBreak(p.pos(), findBestToolSlot(p.state(), 9), p.normal(), p.secondary(), p.deadlineMs(), p.state()));
+        pendingBreaks.replaceAll(this::retool);
         if (rebreakPending && now >= rebreakDeadlineMs) rebreakPending = false;
         updateRebreakMonitor();
 
@@ -1255,6 +1255,11 @@ public class Speedmine extends Module {
 
     static boolean hasPendingNormalBreak(List<PendingBreak> pendingBreaks, BlockPos completedTarget) {
         return pendingBreaks.stream().anyMatch(pending -> pending.normal() && !pending.pos().equals(completedTarget));
+    }
+
+    private PendingBreak retool(PendingBreak p) {
+        if (p.state() == null || p.toolSlot() >= 0 && mc.player.getInventory().getItem(p.toolSlot()).getDestroySpeed(p.state()) > 1) return p;
+        return new PendingBreak(p.pos(), findBestToolSlot(p.state(), 9), p.normal(), p.secondary(), p.deadlineMs(), p.state());
     }
 
     record PendingBreak(BlockPos pos, int toolSlot, boolean normal, boolean secondary, long deadlineMs, BlockState state) {
