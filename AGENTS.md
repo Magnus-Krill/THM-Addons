@@ -67,7 +67,7 @@ Keep tokens, webhook URLs and private signing keys out of Git.
 `TrustedHttp` skips authenticated API traffic before DNS or connection setup unless the current token is a full UUID.
 Member refreshes need a world and a token. Deferred member fetching remains eligible until a request can start.
 Member HUD uses authenticated `GET /users` for linked accounts and Discord names. Queued requests use the current configured token; the server still validates ownership and membership.
-Cape index entries may list `ranks`; `CapeManager.canWear` hides those capes from the picker and from rendering for other ranks, and `POST /cape` rejects them server-side.
+Cape index entries may list `ranks`: only those ranks can select the cape (`CapeManager.canWear`, `POST /cape`), but it renders for everyone.
 `THMSystem` publishes credential changes through volatile snapshots for worker reads.
 
 Highway status and PoW send a compact `report` through `APIUtils`, with the token in the Bearer header.

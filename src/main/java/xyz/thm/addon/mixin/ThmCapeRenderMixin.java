@@ -50,8 +50,6 @@ public abstract class ThmCapeRenderMixin {
             if (!FabricLoader.getInstance().isDevelopmentEnvironment() && !ThmMembers.isThmMember(self)) return;
         }
 
-        if (!CapeManager.canWear(capeId, self.getGameProfile().name())) return;
-
         PlayerSkin original = cir.getReturnValue();
         if (original == null) return;
 
