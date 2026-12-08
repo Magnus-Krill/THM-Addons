@@ -53,6 +53,8 @@ import static meteordevelopment.meteorclient.MeteorClient.mc;
 public final class PacketPlaceTracker {
     /** Default wait before asking the server about an unanswered block. */
     public static final int DEFAULT_RESEND_TICKS = 20;
+    /** Use packets a probe may spend now; a module with its own use budget sets it, deferred probes stay due. */
+    public static java.util.function.IntSupplier probeRoom = () -> Integer.MAX_VALUE;
 
     private static final PacketPlaceTracker INSTANCE = new PacketPlaceTracker();
 
@@ -153,6 +155,21 @@ public final class PacketPlaceTracker {
         listening = true;
     }
 
+    /** Blocks this tracker will ask the server about within the given ticks; probes pair neighbours, so at most this many packets. */
+    public static int dueWithin(int ticks) {
+        if (mc.level == null) return 0;
+        return INSTANCE.dueWithin(mc.level.getGameTime(), ticks);
+    }
+
+    int dueWithin(long now, int ticks) {
+        int n = 0;
+        for (var entry : sentAt.long2LongEntrySet()) {
+            int interval = resendTicks.get(entry.getLongKey());
+            if (interval > 0 && now - entry.getLongValue() >= interval - ticks) n++;
+        }
+        return n;
+    }
+
     public static void forget(BlockPos pos) {
         if (pos == null) return;
         long key = pos.asLong();
@@ -197,6 +214,17 @@ public final class PacketPlaceTracker {
                 return mc.level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) != null;
             },
             key -> mc.level.getBlockState(BlockPos.of(key)).canBeReplaced(), inertHand() != null);
+        if (ask.isEmpty()) return;
+        int room = Math.max(0, probeRoom.getAsInt());
+        if (ask.size() > room) {
+            long now = mc.level.getGameTime();
+            // Still due next tick; an unsent probe must not count toward the silent-answer expiry.
+            for (BlockPos pos : ask.subList(room, ask.size())) {
+                sentAt.put(pos.asLong(), now - Math.abs(resendTicks.get(pos.asLong())));
+                sentTimeUpdate.put(pos.asLong(), updates);
+            }
+            ask = ask.subList(0, room);
+        }
         if (!ask.isEmpty()) sendProbes(ask);
     }
 

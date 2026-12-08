@@ -216,6 +216,7 @@ public class THMAddon extends MeteorAddon implements ClientModInitializer {
         Modules.get().add(new THMHwyMonitor());
         Modules.get().add(new HighwayTools());
         Modules.get().add(new BetterBaritoneBuild());
+        Modules.get().add(new HubCleaner());
 
         LOG.info("[THM/Init] Modules registered; registering commands and HUD");
 

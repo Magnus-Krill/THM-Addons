@@ -92,6 +92,17 @@ class PacketPlaceTrackerTest {
     }
 
     @Test
+    void dueWithinCountsOnlyProbesAboutToGoOut() {
+        var tracker = new PacketPlaceTracker();
+        tracker.markSent(new BlockPos(1, 64, 0).asLong(), 100, 20);
+        tracker.markSent(new BlockPos(2, 64, 0).asLong(), 110, 20);
+        tracker.markSentForTimedRetry(new BlockPos(3, 64, 0).asLong(), 100, 20);
+        assertEquals(0, tracker.dueWithin(117, 2));
+        assertEquals(1, tracker.dueWithin(118, 2));
+        assertEquals(2, tracker.dueWithin(128, 2));
+    }
+
+    @Test
     void timedRetryReleasesAnUnansweredTargetWithoutSendingAProbe() {
         var tracker = new PacketPlaceTracker();
         var target = new BlockPos(4, 64, 7);

@@ -1464,6 +1464,13 @@ public class Speedmine extends Module {
         return isActive() && !(autoMine.get() && autoMineOnly.get()) && !outOfRange(pos);
     }
 
+    /** Drops a block that is queued or started; a break already sent to the server still finishes. */
+    public void cancel(BlockPos pos) {
+        queue.remove(pos);
+        if (primary != null && primary.pos.equals(pos)) primary = null;
+        if (secondary != null && secondary.pos.equals(pos)) secondary = null;
+    }
+
     public boolean isMining(BlockPos pos) {
         return (primary   != null && primary.pos.equals(pos))
             || (secondary != null && secondary.pos.equals(pos))

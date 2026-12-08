@@ -141,7 +141,8 @@ startup, so `THMHwyMonitor` and `HighwayTools` are registered without a separate
   `APIUtils`), `utils/server/` (server status/reconnect), `utils/kitbot/` (KitBot chat
   integration), `utils/webp` (WebP image decoding for capes/icons), `PacketPlaceTracker` (shared
   one-packet-per-block tracking for packet placing: re-send only after the server reports air, or after three server time updates arrive without an answer (two when updates arrive further apart than a round trip); use it
-  from any module with a packet place mode instead of re-sending every tick).
+  from any module with a packet place mode instead of re-sending every tick). `dueWithin(ticks)` counts
+  its upcoming probes so callers can keep packet budget for them; `probeRoom` defers probes past a caller's budget.
   `AccountUtils` shares offline-UUID detection between `.uuid` and cracked-password visibility; hidden values remain saved.
 - `settings/` — custom Meteor setting widget types (e.g. `StringMultiSelect`) beyond the stock ones.
 
@@ -181,6 +182,10 @@ when the active row has no forward boundary. Double Mine promotes N to P after a
 Find its path in `latest.log` and send one JSON line per connection. Methods are `status`,
 `settings` and `toggle` (optional `module`, default HighwayBuilder), `set` (`module`, `setting`, `value`), `modules`, `inventory`, `start` (optional `yaw`), `stop`, `chat` (with a `message` string) and `join6b6t` from the title screen. Status includes `pacedSends`.
 Run actions on the client thread and keep chat messages local. Exclude secrets from responses.
+
+**Hub Cleaner:** `docs/hub-cleaner/SPEC.md` is the source of truth, including its design notes.
+Geometry and detection live in `utils/hub/` without Minecraft classes. Diagonals must keep matching
+HighwayBuilder's providers.
 
 **Highway KitBot stock guard:** Remaining supplies or an unchecked bank trigger bounded local
 restock recovery before order entry. Reopen enabled sources and preserve the configured bank order;
@@ -301,7 +306,8 @@ most one tick without changing work. The rebreak monitor counts matching server 
 confirmed initial break. Strong has no additional per-tick attempt cap.
 The server keeps one delayed break and drops a sub-0.7 STOP meanwhile; the primary's STOP waits one extra
 tick of damage then, and is sent again once that delayed break is confirmed. A break or delayed break
-whose slot loses its tool (broken, moved) continues with the best hotbar tool.
+whose slot loses its tool (broken, moved) continues with the best hotbar tool. `cancel(pos)` drops a
+queued or started block; a break already sent still finishes.
 
 **Surround:** `modules/Surround` replaces SurroundPlus, retaining the `surround-plus` registry name
 and showing as Surround. Both triggers repair client-world air; `onPacket` also preplaces on break effects
