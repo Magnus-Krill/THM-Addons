@@ -982,7 +982,7 @@ public class Speedmine extends Module {
             withSilentTool(ctx.state, action);
         } else {
             if (silent && !holdTool(ctx.startSlot)) return;
-            if (!silent) equipBestTool(ctx.state);
+            if (!silent) equipTool(ctx);
             action.run();
         }
         int validationSlot = validationToolSlot();
@@ -1326,9 +1326,9 @@ public class Speedmine extends Module {
 
     // ── Tool selection ────────────────────────────────────────────────────────
 
-    private void equipBestTool(BlockState state) {
+    private void equipTool(MineContext ctx) {
         if (silentSwap.get()) return;
-        int slot = findBestToolSlot(state, 9);
+        int slot = ctx.startSlot >= 0 ? ctx.startSlot : findBestToolSlot(ctx.state, 9);
         if (slot != -1 && mc.player != null) {
             ((PlayerInventoryAccessor) mc.player.getInventory()).setSelectedSlot(slot);
             InventoryManager inventory = InventoryManager.getInstance();
