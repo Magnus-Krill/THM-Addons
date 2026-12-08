@@ -53,6 +53,8 @@ import static meteordevelopment.meteorclient.MeteorClient.mc;
 public final class PacketPlaceTracker {
     /** Default wait before asking the server about an unanswered block. */
     public static final int DEFAULT_RESEND_TICKS = 20;
+    /** Use packets a probe may spend now; a module with its own use budget sets it, deferred probes stay due. */
+    public static java.util.function.IntSupplier probeRoom = () -> Integer.MAX_VALUE;
 
     private static final PacketPlaceTracker INSTANCE = new PacketPlaceTracker();
 
@@ -212,6 +214,13 @@ public final class PacketPlaceTracker {
                 return mc.level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) != null;
             },
             key -> mc.level.getBlockState(BlockPos.of(key)).canBeReplaced(), inertHand() != null);
+        if (ask.isEmpty()) return;
+        int room = Math.max(0, probeRoom.getAsInt());
+        if (ask.size() > room) {
+            long now = mc.level.getGameTime();
+            for (BlockPos pos : ask.subList(room, ask.size())) sentAt.put(pos.asLong(), now - Math.abs(resendTicks.get(pos.asLong())));
+            ask = ask.subList(0, room);
+        }
         if (!ask.isEmpty()) sendProbes(ask);
     }
 

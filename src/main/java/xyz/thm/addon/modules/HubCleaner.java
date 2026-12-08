@@ -357,8 +357,8 @@ public class HubCleaner extends Module {
         .name("render-range")
         .description("Horizontal render distance around you.")
         .defaultValue(48)
-        .range(8, 256)
-        .sliderRange(8, 128)
+        .range(8, 96)
+        .sliderRange(8, 96)
         .build()
     );
 
@@ -465,6 +465,10 @@ public class HubCleaner extends Module {
     private final LongOpenHashSet clean = new LongOpenHashSet();
     /** Columns a server update touched; work found there after the cursor passed rewinds the pass. */
     private final LongOpenHashSet revisit = new LongOpenHashSet();
+    /** Repair breaks whose hole still waits for its block; reserved against other repair breaks. */
+    private final LongOpenHashSet repairHoles = new LongOpenHashSet();
+    /** Breaks Speedmine already had before Clean asked; never cancelled by Clean. */
+    private final LongOpenHashSet foreignMines = new LongOpenHashSet();
     /** Columns that stayed unloaded next to the player; counted as skipped. */
     private final LongOpenHashSet unloadedSkipped = new LongOpenHashSet();
     /** Unloaded columns already in the summary; a replan retries them without counting them again. */
@@ -483,7 +487,7 @@ public class HubCleaner extends Module {
     private final Long2IntOpenHashMap probeEcho = new Long2IntOpenHashMap();
     /** Placements sent from a slot whose stack the server has not shrunk yet; the client count stays stale until then. */
     private final List<SlotUse> slotUses = new ArrayList<>();
-    private int ghosts;
+    private int ghosts, unanswered;
     private final Long2IntOpenHashMap attempts = new Long2IntOpenHashMap();
     private final LongOpenHashSet givenUp = new LongOpenHashSet();
     /** Confirmed liquid fills per position; liquid that keeps flowing back is skipped. */
@@ -651,7 +655,8 @@ public class HubCleaner extends Module {
             differs(p.hubRadius() != hubRadius.get() || p.shape() != hubShape.get(), hubShape.get() + " " + hubRadius.get()),
             r.radiusConfidence(), r.radiusLimitedByLoading() ? ", limited by loaded chunks" : ""));
         for (HubDetector.HighwayReport h : r.highways()) {
-            String railing = railingText(h.highway(), h.railingStart());
+            String railing = h.railingFound() ? railingText(h.highway(), h.railingStart())
+                : "not detected [settings " + railingText(h.highway(), railingStart(h.highway())) + "]";
             String state = h.found()
                 ? String.format("found, built %d, visible %d, railings %s", h.builtLength(), h.visibleLength(), railing)
                 : String.format("not found, visible %d", h.visibleLength());
@@ -719,7 +724,7 @@ public class HubCleaner extends Module {
             toggle();
             return;
         }
-        if (!hasPickaxe() && !movePickaxe()) {
+        if (!hasPickaxe() && !movePickaxe() && !pickaxeInInventory()) {
             error("No pickaxe in the inventory.");
             toggle();
             return;
@@ -739,6 +744,8 @@ public class HubCleaner extends Module {
         unloadedSkipped.clear();
         unloadedCounted.clear();
         revisit.clear();
+        repairHoles.clear();
+        foreignMines.clear();
         deferred.clear();
         placeStuck.clear();
         counted.clear();
@@ -751,7 +758,7 @@ public class HubCleaner extends Module {
         probeWait.clear();
         probeEcho.clear();
         slotUses.clear();
-        ghosts = 0;
+        ghosts = unanswered = 0;
         useSends.clear();
         noObsidian = false;
         climbing = false;
@@ -767,6 +774,7 @@ public class HubCleaner extends Module {
         // Auto rebreak instantly mines a repair placed where a block was just mined.
         savedRebreak = Speedmine.INSTANCE.autoRebreak.get();
         if (savedRebreak) Speedmine.INSTANCE.autoRebreak.set(false);
+        PacketPlaceTracker.probeRoom = this::useRoom;
         autoMineOverridden = true;
         cleaning = true;
         info("Cleaning %d columns.", segments.stream().mapToInt(s -> s.columns().length).sum());
@@ -838,7 +846,7 @@ public class HubCleaner extends Module {
         for (HubDetector.HighwayReport h : r.highways()) {
             if (!h.found() || h.confidence() < AUTO_CONFIDENCE) continue;
             if (selection.selected().add(h.highway().id)) out.add(h.highway().id + " on");
-            if (h.railingFound() && railingStart(h.highway()) != h.railingStart()) {
+            if (sameBase && h.railingFound() && railingStart(h.highway()) != h.railingStart()) {
                 out.add(h.highway().id + " railings " + railingText(h.highway(), h.railingStart()));
                 starts.put(h.highway(), h.railingStart());
             }
@@ -898,10 +906,11 @@ public class HubCleaner extends Module {
             endClimb();
             cancelGoal();
         } finally {
+            PacketPlaceTracker.probeRoom = () -> Integer.MAX_VALUE;
             restoreBaritone();
             // Queued breaks would go on without the repairs after them.
             pending.forEach((key, p) -> {
-                if (!p.place()) Speedmine.INSTANCE.cancel(BlockPos.of(key));
+                if (!p.place() && !foreignMines.contains(key)) Speedmine.INSTANCE.cancel(BlockPos.of(key));
             });
             // Auto-rebreak would mine the repair placed on the last broken block.
             if (autoMineOverridden) Speedmine.INSTANCE.lastBrokenPos = null;
@@ -936,6 +945,7 @@ public class HubCleaner extends Module {
         }
         lines.addAll(summary.lines(HubWorkOrder.parts()));
         if (ghosts > 0) lines.add(String.format("Found %d ghost blocks.", ghosts));
+        if (unanswered > 0) lines.add(String.format("%d ghost probes got no answer; those blocks are unverified.", unanswered));
         return lines;
     }
 
@@ -1110,12 +1120,12 @@ public class HubCleaner extends Module {
         for (Target t : work.targets()) {
             long key = BlockPos.asLong(t.x(), t.y(), t.z());
             if (givenUp.contains(key)) continue;
+            // The last plug of a liquid that kept flowing back stays.
+            if (t.action() == Action.MINE && fills.get(key) >= RETRIES) {
+                giveUp(t, key, Skip.LIQUID);
+                continue;
+            }
             if (!noObsidian) {
-                // The last plug of a liquid that kept flowing back stays.
-                if (t.action() == Action.MINE && fills.get(key) >= RETRIES) {
-                    giveUp(t, key, Skip.LIQUID);
-                    continue;
-                }
                 if (HubWorkOrder.places(t.action())) return t;
                 Target plug = edgeLiquid(t);
                 if (plug == null) return t;
@@ -1238,7 +1248,9 @@ public class HubCleaner extends Module {
             long c = it.nextLong();
             it.remove();
             int b = bandOf.get(c);
-            if ((band < 0 || b < band) && openTarget(work(c)) != null) band = b;
+            ColumnWork w = work(c);
+            if (!w.unloaded()) unloadedSkipped.remove(c);
+            if ((band < 0 || b < band) && openTarget(w) != null) band = b;
         }
         if (band < 0) return false;
         segment = band;
@@ -1274,7 +1286,8 @@ public class HubCleaner extends Module {
             if (t == null) continue;
             String name = part(c);
             long key = BlockPos.asLong(t.x(), t.y(), t.z());
-            if (pending.containsKey(key) || blockedByPlayer(t) || selfBlocks(t)) continue;
+            // Top down: a block above may only look broken until the server answers.
+            if (pending.containsKey(key) || pendingAbove(t) || blockedByPlayer(t) || selfBlocks(t)) continue;
             if (HubWorkOrder.places(t.action())) {
                 if (placed >= placesPerTick.get()) continue;
                 if (tryPlace(t, name)) placed++;
@@ -1284,6 +1297,10 @@ public class HubCleaner extends Module {
             if (mineBusy || sent >= breaksPerTick.get() || mines >= MAX_PENDING) continue;
             BlockPos pos = BlockPos.of(key);
             if (mineOutOfReach(pos)) continue;
+            // A repair's break needs a block left for the hole it makes.
+            if (t.action() == Action.MINE_THEN_PLACE && spareBlocks() <= 0) continue;
+            // Queued by you or another module: Clean waits for it but never cancels it.
+            boolean foreign = Speedmine.INSTANCE.isMining(pos);
             Speedmine.INSTANCE.requestBreak(pos);
             // Speedmine drops requests while busy without a queue.
             if (!Speedmine.INSTANCE.isMining(pos) && !mc.level.getBlockState(pos).isAir()) {
@@ -1300,11 +1317,29 @@ public class HubCleaner extends Module {
                 continue;
             }
             busyTicks = 0;
+            if (foreign) foreignMines.add(key);
+            else foreignMines.remove(key);
             pending.put(key, new Pending(name, t.action(), tick, false, false));
             attempts.addTo(key, 1);
             sent++;
             mines++;
         }
+    }
+
+    private boolean pendingAbove(Target t) {
+        for (long key : pending.keySet()) {
+            if (BlockPos.getX(key) == t.x() && BlockPos.getZ(key) == t.z() && BlockPos.getY(key) > t.y()) return true;
+        }
+        return false;
+    }
+
+    /** Valid blocks not yet promised to a sent placement, a repair break or a hole one left. */
+    private int spareBlocks() {
+        int reserved = slotUses.size();
+        for (Pending p : pending.values()) if (!p.place() && p.action() == Action.MINE_THEN_PLACE) reserved++;
+        repairHoles.removeIf(k -> givenUp.contains(k) || pending.containsKey(k)
+            || kindAt(BlockPos.getX(k), BlockPos.getY(k), BlockPos.getZ(k)) == BlockKind.VALID);
+        return obsidianCount() - reserved - repairHoles.size();
     }
 
     private int pendingMines() {
@@ -1384,18 +1419,18 @@ public class HubCleaner extends Module {
     /**
      * HighwayBuilder's ghost block check: valid floor, railing and repaired ground in reach is re-asked from the server
      * every {@link #REPROBE_TICKS}; an air answer turns the ghost into air client-side, so it gets repaired.
+     * True while blocks in reach are still to be asked.
      */
     private boolean probeGhosts() {
         for (var it = probeWait.long2IntEntrySet().fastIterator(); it.hasNext(); ) {
             var e = it.next();
             if (tick - e.getIntValue() < PROBE_TIMEOUT) continue;
-            probedAt.remove(e.getLongKey());
+            // Not asked again before REPROBE_TICKS, so a probe that never gets an answer can't hold the pass open.
+            unanswered++;
             it.remove();
         }
         probeEcho.values().removeIf(sent -> tick - sent >= PROBE_TIMEOUT);
-        // Found while walking, a ghost could be left behind unrepaired.
-        if (!ghostCheck.get() || goal != null || PacketPlaceTracker.inertHand() == null || pendingMines() < pending.size()
-            || useRoom() - PacketPlaceTracker.dueWithin(USE_WINDOW_TICKS) <= PROBE_ROOM) return false;
+        if (!ghostCheck.get() || PacketPlaceTracker.inertHand() == null) return false;
         Vec3 eye = mc.player.getEyePosition();
         double reach = mc.player.blockInteractionRange();
         int r = (int) Math.ceil(reach), floor = plan.config().floorY();
@@ -1418,6 +1453,9 @@ public class HubCleaner extends Module {
             }
         }
         if (ask.isEmpty()) return false;
+        // Found while walking, a ghost could be left behind unrepaired.
+        if (goal != null || pendingMines() < pending.size()
+            || useRoom() - PacketPlaceTracker.dueWithin(USE_WINDOW_TICKS) <= PROBE_ROOM) return true;
         List<BlockPos> send = new ArrayList<>();
         List<GhostBlockProbe.Probe> probes = GhostBlockProbe.plan(ask);
         for (int i = 0; i < Math.min(PROBES_PER_TICK, probes.size()); i++) {
@@ -1471,7 +1509,9 @@ public class HubCleaner extends Module {
         if (!climbing) return;
         climbing = false;
         var s = BaritoneAPI.getSettings();
-        s.allowPlace.value = climbSavedPlace;
+        // Turned off during the climb: your edit, which the pass restore must keep too.
+        if (s.allowPlace.value) s.allowPlace.value = climbSavedPlace;
+        else savedPlace = false;
         if (s.acceptableThrowawayItems.value == climbThrowaway) s.acceptableThrowawayItems.value = savedThrowaway;
         baritone().getCustomGoalProcess().setGoal(null);
         baritone().getPathingBehavior().cancelEverything();
@@ -1629,7 +1669,7 @@ public class HubCleaner extends Module {
             if (p.place() ? age < PLACE_TIMEOUT : age < 40 || (age < 600 && Speedmine.INSTANCE.isMining(pos))) continue;
             it.remove();
             // Left running, it could finish under you once walking starts.
-            if (!p.place()) Speedmine.INSTANCE.cancel(pos);
+            if (!p.place() && !foreignMines.contains(key)) Speedmine.INSTANCE.cancel(pos);
             failed(key, p.part(), p.support());
         }
     }
@@ -1668,6 +1708,7 @@ public class HubCleaner extends Module {
         pending.remove(key);
         if (state.isAir()) {
             summary.cleared(p.part(), p.action());
+            if (p.action() == Action.MINE_THEN_PLACE) repairHoles.add(key);
             attempts.remove(key);
             lastClearTick = tick;
         } else {
@@ -1984,8 +2025,8 @@ public class HubCleaner extends Module {
     private record AreaGoal(int x, int z, int range, int away, int minY, int maxY) implements Goal {
         @Override
         public boolean isInGoal(int px, int py, int pz) {
-            int dx = px - x, dz = pz - z;
-            return dx * dx + dz * dz <= range * range && Math.max(Math.abs(dx), Math.abs(dz)) >= away && py >= minY && py <= maxY;
+            long dx = px - x, dz = pz - z;
+            return dx * dx + dz * dz <= (long) range * range && Math.max(Math.abs(dx), Math.abs(dz)) >= away && py >= minY && py <= maxY;
         }
 
         @Override
@@ -2038,7 +2079,7 @@ public class HubCleaner extends Module {
         clearSets();
         HubGeometry g = geometry();
         // Every position in the box is classified; keep it bounded.
-        int px = mc.player.getBlockX(), pz = mc.player.getBlockZ(), r = Math.min(renderRange.get(), 96);
+        int px = mc.player.getBlockX(), pz = mc.player.getBlockZ(), r = renderRange.get();
         g.forEachInBox(px - r, pz - r, px + r, pz + r, (x, y, z, category) -> {
             if (renderedCount() >= MAX_RENDERED) return;
             Action action = g.action(x, y, z, category, kindAt(x, y, z));

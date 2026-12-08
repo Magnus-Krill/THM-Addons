@@ -127,6 +127,6 @@ Highways: where the railings start, counted from the hub center; `0` means at th
 `custom-railing-starts` to set each highway on its own (`railing-start-px` for `+X`, and so on).
 Detection that finds different starts within a group turns it on.
 
-Render: `render-range` (48), `shape-mode`, and a toggle and color for each category above.
+Render: `render-range` (48, at most 96), `shape-mode`, and a toggle and color for each category above.
 
 Rules, algorithm, design notes and known limits: [SPEC.md](SPEC.md).

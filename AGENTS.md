@@ -142,7 +142,7 @@ startup, so `THMHwyMonitor` and `HighwayTools` are registered without a separate
   integration), `utils/webp` (WebP image decoding for capes/icons), `PacketPlaceTracker` (shared
   one-packet-per-block tracking for packet placing: re-send only after the server reports air, or after three server time updates arrive without an answer (two when updates arrive further apart than a round trip); use it
   from any module with a packet place mode instead of re-sending every tick). `dueWithin(ticks)` counts
-  its upcoming probes so callers can keep packet budget for them.
+  its upcoming probes so callers can keep packet budget for them; `probeRoom` defers probes past a caller's budget.
   `AccountUtils` shares offline-UUID detection between `.uuid` and cracked-password visibility; hidden values remain saved.
 - `settings/` — custom Meteor setting widget types (e.g. `StringMultiSelect`) beyond the stock ones.
 

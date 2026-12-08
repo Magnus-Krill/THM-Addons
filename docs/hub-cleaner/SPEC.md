@@ -246,7 +246,10 @@ The last detection report is written to `thm/hub-cleaner/last-detection.txt`.
   the block is the server acknowledging the dig start (`ack`), not a refusal. A non-air answer
   otherwise, or 40 ticks without an answer
   while Speedmine is no longer mining it (600 ticks at most), is a failed attempt. After 3
-  attempts the block is skipped ("not confirmed by the server").
+  attempts the block is skipped ("not confirmed by the server"). A block already queued in Speedmine
+  before Clean asked is waited for but never cancelled by Clean. Nothing lower in a column is worked
+  while a block above it waits for its answer. A repair break starts only while a valid block is
+  left for its hole, counting blocks promised to sent placements, other repair breaks and their holes.
 - Standable check: before walking to a column (when no goal is active), there must be a support block within 2 columns,
   not the column itself, from `floor-y - 1` to the clearance top, with two passable blocks
   (air or replaceable) above it. Otherwise the column is skipped as unreachable without
@@ -297,7 +300,8 @@ The last detection report is written to `thm/hub-cleaner/last-detection.txt`.
   Starting requires standing in the mapped area with a pickaxe in the inventory.
   With no pickaxe in the hotbar, one from the main inventory is swapped in
   (`DeepSwapManager.swapIntoHotbar`: an empty hotbar slot first, else one without a `valid-blocks`
-  item or a totem; the hotbar item takes the pickaxe's place). With a container open it waits.
+  item or a totem; the hotbar item takes the pickaxe's place). With a container open it waits,
+  also when starting.
   Nothing is restocked from containers. A pass never
   resumes on its own after joining a server (Meteor re-activates modules on join).
 - Speedmine `auto-rebreak` is off during a pass and restored afterwards: it instantly mines a
@@ -349,9 +353,11 @@ The last detection report is written to `thm/hub-cleaner/last-detection.txt`.
   inert hand, two neighbours per packet) asks the server about valid blocks that must stay valid
   (`HubWorkOrder.mustBeValid`: repaired floor, railings, and between ground with `repair-between`)
   within `blockInteractionRange` of the eye, in mapped columns, at most every 600 ticks per block.
+  While Clean runs, the tracker's own probes also wait for room in the use budget.
   Blocks under your hitbox wait until you step off (an air answer would drop you into the hole).
   An air answer turns the block into air client-side, so the column is searched again and repaired;
-  it is counted in the summary. No answer in 40 ticks asks again. Needs an
+  it is counted in the summary. A probe with no answer in 40 ticks is not asked again for 600 ticks
+  and is listed as unverified in the summary. Needs an
   empty hand, pickaxe or totem in a hand, otherwise it waits. None while walking (a ghost found
   then could be left behind), while a placement waits for its answer, or when fewer than 5 of the
   8 use packets per 350 ms are left.
