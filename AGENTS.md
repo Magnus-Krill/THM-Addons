@@ -299,6 +299,9 @@ target without an air confirmation; other pending normal breaks still keep valid
 prediction sequence. Accumulate damage once per tick; rendering extrapolates the cached rate for at
 most one tick without changing work. The rebreak monitor counts matching server air updates after a
 confirmed initial break. Strong has no additional per-tick attempt cap.
+The server keeps one delayed break and drops a sub-0.7 STOP meanwhile; the primary's STOP waits one extra
+tick of damage then, and is sent again once that delayed break is confirmed. A break or delayed break
+whose slot loses its tool (broken, moved) continues with the best hotbar tool.
 
 **Surround:** `modules/Surround` replaces SurroundPlus, retaining the `surround-plus` registry name
 and showing as Surround. Both triggers repair client-world air; `onPacket` also preplaces on break effects
