@@ -395,6 +395,8 @@ public class Speedmine extends Module {
     private BlockPos lastStartedPos;
     /** Primary STOP sent while the server still held a delayed break; it may have been dropped. */
     private BlockPos stopBehindDelayed;
+    /** The delayed break finished; resend the STOP until it is sent. */
+    private boolean resendStopDue;
     public final Deque<BlockPos> queue = new ArrayDeque<>();
 
     /** Tool slot owned by this miner; InventoryManager tracks the actual server slot. */
@@ -501,6 +503,7 @@ public class Speedmine extends Module {
         resetRebreakMonitor();
         lastStartedPos = null;
         stopBehindDelayed = null;
+        resendStopDue = false;
         bedrockPos         = null;
         warnedSwingBlocked = false;
         pendingBreaks.clear();
@@ -596,8 +599,13 @@ public class Speedmine extends Module {
         pendingBreaks.removeIf(pending -> pending.pos().equals(pos));
         if (primary != null && pos.equals(primary.pos)) primary = null;
         if (secondary != null && pos.equals(secondary.pos)) secondary = null;
-        if (pos.equals(stopBehindDelayed)) stopBehindDelayed = null;
-        else if (delayedDone) resendDroppedStop();
+        if (pos.equals(stopBehindDelayed)) {
+            stopBehindDelayed = null;
+            resendStopDue = false;
+        } else if (delayedDone && stopBehindDelayed != null) {
+            resendStopDue = true;
+            resendDroppedStop();
+        }
     }
 
     /**
@@ -606,14 +614,21 @@ public class Speedmine extends Module {
      */
     private void resendDroppedStop() {
         BlockPos pos = stopBehindDelayed;
-        stopBehindDelayed = null;
-        if (pos == null || !pos.equals(lastStartedPos) || mc.level == null || mc.player == null) return;
-        PendingBreak pending = pendingBreaks.stream().filter(p -> p.normal() && p.pos().equals(pos)).findFirst().orElse(null);
-        if (pending == null || pending.state() == null) return;
+        PendingBreak pending = pos == null || !pos.equals(lastStartedPos) ? null
+            : pendingBreaks.stream().filter(p -> p.normal() && p.pos().equals(pos)).findFirst().orElse(null);
+        if (pending == null || pending.state() == null) {
+            stopBehindDelayed = null;
+            resendStopDue = false;
+            return;
+        }
+        if (mc.level == null || mc.player == null || shouldPauseMining()) return;
         int slot = pending.toolSlot() >= 0 ? pending.toolSlot() : findBestToolSlot(pending.state(), 9);
         MineContext ctx = new MineContext(pos, pending.state(), true, slot);
         ctx.started = true;
-        withMiningTool(ctx, silentSwap.get(), () -> sendSequencedAction(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, ctx, false));
+        withMiningTool(ctx, silentSwap.get(), () -> ctx.stopSent = sendSequencedAction(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, ctx, false));
+        if (!ctx.stopSent) return;
+        stopBehindDelayed = null;
+        resendStopDue = false;
     }
 
     // ── Events ────────────────────────────────────────────────────────────────
@@ -700,6 +715,7 @@ public class Speedmine extends Module {
             else if (heldSlot != -1 && !pendingBreaks.isEmpty()) holdTool(heldSlot);
         }
 
+        if (resendStopDue) resendDroppedStop();
         if (primary != null && !primary.started && !shouldRemove(primary.pos)) sendStart(primary);
         tickAutoMine();
 
