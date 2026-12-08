@@ -77,6 +77,7 @@ import xyz.thm.addon.utils.hub.HubWorkOrder;
 import xyz.thm.addon.utils.hub.HubWorkOrder.ColumnWork;
 import xyz.thm.addon.utils.hub.HubWorkOrder.Skip;
 import xyz.thm.addon.utils.hub.HubWorkOrder.Target;
+import xyz.thm.addon.utils.hub.SentPlacements;
 
 import java.io.IOException;
 import java.lang.ref.WeakReference;
@@ -443,16 +444,12 @@ public class HubCleaner extends Module {
     private static final long USE_WINDOW_NANOS = 350_000_000L;
     /** Tracker probes due this soon are kept room for; their sends count for the whole window. */
     private static final int USE_WINDOW_TICKS = 7;
-    /** Longest a placement counts against its slot's stack while the server has not shrunk it. */
-    private static final int SLOT_USE_TICKS = 10;
     /** Step-off goal: within this radius, at least 2 columns away so the hitbox is clear. */
     private static final int AWAY_RANGE = 3;
     private static final int OFFHAND = 45;
 
     /** A mine or placement waiting for the server; {@code support} is a helper block under a target. */
     private record Pending(String part, Action action, int sentTick, boolean place, boolean support) {}
-
-    private record SlotUse(int slot, int count, int tick) {}
 
     /** Column being worked on: the nearest open one in the current band. */
     private long focus = NO_COLUMN;
@@ -485,8 +482,8 @@ public class HubCleaner extends Module {
     private final Long2IntOpenHashMap probeWait = new Long2IntOpenHashMap();
     /** The server also answers the cell on a probe's clicked side; a placement there would read that answer as a refusal. */
     private final Long2IntOpenHashMap probeEcho = new Long2IntOpenHashMap();
-    /** Placements sent from a slot whose stack the server has not shrunk yet; the client count stays stale until then. */
-    private final List<SlotUse> slotUses = new ArrayList<>();
+    /** A send counts against its slot's stack for at most 10 ticks while the server has not shrunk it. */
+    private final SentPlacements slotUses = new SentPlacements(10);
     private int ghosts, unanswered, probesUnderYou;
     private int handWait;
     private final Long2IntOpenHashMap attempts = new Long2IntOpenHashMap();
@@ -1422,7 +1419,7 @@ public class HubCleaner extends Module {
             () -> sent[0] = PlacementUtils.sendPlacement(target, click, InteractionHand.MAIN_HAND, PacketPlacementSettings.Mode.Direct));
         if (!sent[0]) return false;
         PacketPlaceTracker.markSent(target, PacketPlaceTracker.DEFAULT_RESEND_TICKS);
-        slotUses.add(new SlotUse(slot, slotStack(slot).getCount(), tick));
+        slotUses.add(slot, slotStack(slot).getCount(), tick);
         return true;
     }
 
@@ -1602,29 +1599,14 @@ public class HubCleaner extends Module {
         return -1;
     }
 
-    /** Drops placements the server has counted (or that are too old) from the stale-count reservations. */
     private void reconcileSlotUses() {
-        slotUses.removeIf(u -> tick - u.tick() > SLOT_USE_TICKS);
-        // Sends before the first answer share one count; each item gone answers one send, oldest first.
-        for (int slot : slotUses.stream().mapToInt(SlotUse::slot).distinct().toArray()) {
-            int count = slotStack(slot).getCount();
-            int answered = slotUses.stream().filter(u -> u.slot() == slot).findFirst().orElseThrow().count() - count;
-            for (var it = slotUses.listIterator(); it.hasNext(); ) {
-                SlotUse u = it.next();
-                if (u.slot() != slot) continue;
-                if (answered-- > 0) it.remove();
-                // The remaining sends start from the count seen now, so this drop isn't counted twice.
-                else if (u.count() > count) it.set(new SlotUse(slot, count, u.tick()));
-            }
-        }
+        slotUses.reconcile(tick, slot -> slotStack(slot).getCount());
     }
 
     private boolean hasItemsLeft(int slot) {
         ItemStack stack = slotStack(slot);
         if (!isValidItem(stack)) return false;
-        int used = 0;
-        for (SlotUse u : slotUses) if (u.slot() == slot) used++;
-        return stack.getCount() > used;
+        return stack.getCount() > slotUses.inSlot(slot);
     }
 
     private ItemStack slotStack(int slot) {
