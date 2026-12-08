@@ -362,7 +362,8 @@ The last detection report is written to `thm/hub-cleaner/last-detection.txt`.
   An air answer turns the block into air client-side, so the column is searched again and repaired;
   it is counted in the summary. A probe with no answer in 40 ticks is not asked again for 600 ticks
   and is listed as unverified in the summary, as are blocks still under you when the pass ends. Needs an
-  empty hand, pickaxe or totem in a hand, otherwise it waits. None while walking (a ghost found
+  empty hand, pickaxe or totem in a hand, otherwise it waits up to 200 ticks, then lists those blocks
+  as unverified. None while walking (a ghost found
   then could be left behind), while a placement waits for its answer, or when fewer than 5 of the
   8 use packets per 350 ms are left.
 - A liquid position filled 3 times keeps its third plug: it is not mined, and counts as skipped

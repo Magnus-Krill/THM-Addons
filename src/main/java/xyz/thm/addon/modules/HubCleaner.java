@@ -414,7 +414,7 @@ public class HubCleaner extends Module {
     private static final int MAX_DROP = 3, CLIMB_LIMIT = 200;
     /** Blocks that teleport you; never walked into, clicked or mined around while you stand over them. */
     private static final List<Block> PORTALS = List.of(Blocks.END_PORTAL, Blocks.END_GATEWAY);
-    private static final int PROBES_PER_TICK = 1, PROBE_TIMEOUT = 40, REPROBE_TICKS = 600;
+    private static final int PROBES_PER_TICK = 1, PROBE_TIMEOUT = 40, REPROBE_TICKS = 600, HAND_WAIT = 200;
     /** Clean refuses plans larger than this; the between square grows with highway-length squared. */
     private static final long MAX_COLUMNS = 2_000_000;
     /** Ticks Speedmine may refuse the same block before it counts as a failed attempt. */
@@ -488,7 +488,7 @@ public class HubCleaner extends Module {
     /** Placements sent from a slot whose stack the server has not shrunk yet; the client count stays stale until then. */
     private final List<SlotUse> slotUses = new ArrayList<>();
     private int ghosts, unanswered, probesUnderYou;
-    private boolean warnedHand;
+    private int handWait;
     private final Long2IntOpenHashMap attempts = new Long2IntOpenHashMap();
     private final LongOpenHashSet givenUp = new LongOpenHashSet();
     /** Confirmed liquid fills per position; liquid that keeps flowing back is skipped. */
@@ -760,7 +760,7 @@ public class HubCleaner extends Module {
         probeWait.clear();
         probeEcho.clear();
         slotUses.clear();
-        ghosts = unanswered = 0;
+        ghosts = unanswered = handWait = 0;
         // Sends from before the pass went unseen; the first window is assumed full.
         useSends.clear();
         for (int i = 0; i < USE_BUDGET; i++) useSends.enqueue(System.nanoTime());
@@ -1341,9 +1341,9 @@ public class HubCleaner extends Module {
 
     /** Valid blocks not yet promised to a sent placement, a repair break or a hole one left. */
     private int spareBlocks() {
+        reconcileSlotUses();
         int reserved = slotUses.size();
         for (Pending p : pending.values()) if (!p.place() && p.action() == Action.MINE_THEN_PLACE) reserved++;
-        reconcileSlotUses();
         // Kept while its placement is in flight: a refused one still needs the block.
         repairHoles.removeIf(k -> givenUp.contains(k)
             || kindAt(BlockPos.getX(k), BlockPos.getY(k), BlockPos.getZ(k)) == BlockKind.VALID);
@@ -1466,11 +1466,14 @@ public class HubCleaner extends Module {
         }
         if (ask.isEmpty()) return false;
         if (PacketPlaceTracker.inertHand() == null) {
-            if (!warnedHand) warning("Ghost check waits for an empty hand, pickaxe or totem.");
-            warnedHand = true;
-            return true;
+            if (handWait++ == 0) warning("Ghost check waits for an empty hand, pickaxe or totem.");
+            if (handWait < HAND_WAIT) return true;
+            // Unattended passes must still end: these blocks count as unverified.
+            for (BlockPos pos : ask) probedAt.put(pos.asLong(), tick);
+            unanswered += ask.size();
+            return false;
         }
-        warnedHand = false;
+        handWait = 0;
         // Found while walking, a ghost could be left behind unrepaired.
         if (goal != null || pendingMines() < pending.size()
             || useRoom() - PacketPlaceTracker.dueWithin(USE_WINDOW_TICKS) <= PROBE_ROOM) return true;
