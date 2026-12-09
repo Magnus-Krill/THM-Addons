@@ -332,7 +332,7 @@ public class Speedmine extends Module {
     public final Setting<SwapMode> swapMode = sgMine.add(new EnumSetting.Builder<SwapMode>()
         .name("swap-mode")
         .description("Swap timing for instant breaks and rebreaks.")
-        .defaultValue(SwapMode.SameTick)
+        .defaultValue(SwapMode.Keep)
         .visible(silentSwap::get)
         .onChanged(mode -> releaseHeldSlot())
         .build());
@@ -411,6 +411,13 @@ public class Speedmine extends Module {
     private double startCredit = 1;
     private long clientTick;
     private long lastMiningActionTick;
+    // The server counts whole ticks, so a START sent late in a tick still counts from its start.
+    private long tickNs = System.nanoTime();
+    private ItemStack attributeItem = ItemStack.EMPTY;
+    // Bridge diagnostics.
+    private static final boolean DIAG = Boolean.getBoolean("thm.localClientBridge");
+    private int diagClicks, diagQueued, diagStarts, diagStops, diagAirUpdates;
+    private final ArrayDeque<String> diagEvents = new ArrayDeque<>();
 
     private BlockPos bedrockPos;
     private boolean  warnedSwingBlocked;
@@ -472,6 +479,8 @@ public class Speedmine extends Module {
                 swap.putString("value", legacyHold ? SwapMode.ToolHold.toString() : SwapMode.SameTick.toString());
                 values.add(swap);
             }
+            // Meteor stores enum labels.
+            if (swap != null && swap.getStringOr("value", "").equals("Keep for Next Tick")) swap.putString("value", SwapMode.Keep.toString());
         }
         return migrated;
     }
@@ -598,6 +607,8 @@ public class Speedmine extends Module {
 
     private void confirmBreak(BlockPos pos, BlockState state) {
         if (!state.isAir()) return;
+        diagAirUpdates++;
+        if (DIAG) diag("air " + pos.toShortString());
         boolean delayedDone = secondary != null && pos.equals(secondary.pos)
             || pendingBreaks.stream().anyMatch(pending -> pending.secondary() && pending.pos().equals(pos));
         if (rebreakConfirmations.confirm(pos, System.nanoTime())) rebreakCount++;
@@ -669,6 +680,7 @@ public class Speedmine extends Module {
             if (!BlockUtils.canBreak(target, state) || outOfRange(target)) return;
         }
         queueClickConsumed = true;
+        diagClicks++;
         handleBlockClick(target, state);
     }
 
@@ -677,6 +689,7 @@ public class Speedmine extends Module {
         if (mc.level == null || mc.player == null) return;
 
         clientTick++;
+        attributeItem = InventoryManager.getInstance().getServerItem();
         tickAutoMineBind();
         if (!mc.options.keyAttack.isDown()) queueClickConsumed = false;
         if (toolLatencyCheck.get()) toolLatency.record(System.nanoTime(),
@@ -692,7 +705,7 @@ public class Speedmine extends Module {
         updateRebreakMonitor();
 
         boolean paused = shouldPauseMining();
-        long progressNow = System.nanoTime();
+        long progressNow = tickNs = System.nanoTime();
         if (primary != null) primary.advance(progressNow, paused);
         if (secondary != null) secondary.advance(progressNow, paused);
 
@@ -720,11 +733,13 @@ public class Speedmine extends Module {
                 if (inventory.getServerSlot() != validationSlot) inventory.setSlotForced(validationSlot);
             }
         } else if (validationSlot != -1) holdTool(validationSlot);
-        else if (swapMode.get() == SwapMode.SameTick) releaseHeldSlot();
-        else if (swapMode.get() != SwapMode.EndOfTick) {
-            if (primary != null) holdTool(primary.startSlot);
+        else {
+            boolean keeps = swapMode.get() == SwapMode.Keep || swapMode.get() == SwapMode.ToolHold;
+            // The server applies Efficiency in its player tick, so every mode holds the tool through a break in progress.
+            if (primary != null && (primary.started || keeps)) holdTool(primary.startSlot);
             else if (secondary != null) holdTool(secondary.startSlot);
-            else if (heldSlot != -1 && !pendingBreaks.isEmpty()) holdTool(heldSlot);
+            else if (swapMode.get() == SwapMode.SameTick) releaseHeldSlot();
+            else if (keeps && heldSlot != -1 && !pendingBreaks.isEmpty()) holdTool(heldSlot);
         }
 
         if (resendStopDue) resendDroppedStop();
@@ -833,21 +848,37 @@ public class Speedmine extends Module {
             return;
         }
         if (shouldPauseMining()) return;
-        if (hasPendingNormalBreak()) {
-            if (allowQueue && queueEnabled.get()) enqueue(pos);
-            return;
-        }
-
         if (!canStart()) {
             if (allowQueue) enqueue(pos);
             return;
         }
 
+        MineContext ctx = new MineContext(pos, state, true);
+        ctx.crystalOpening = crystalOpening;
         boolean canAddSecondary = secondary == null && doubleBreak.get();
 
+        if (ctx.instaBreak) {
+            // Instant STARTs skip the slots and queue, but restart the server's timer for a started primary.
+            if (primary != null && primary.started) {
+                if (canAddSecondary && stopWithTool(primary, silentSwap.get())) {
+                    secondary = primary;
+                    secondary.isPrimary = false;
+                    primary = null;
+                } else primary.timing.start(tickNs, primary.tickDamage, effectiveTps());
+            }
+            ctx.isPrimary = false;
+            sendStart(ctx);
+            if (!ctx.started && allowQueue && queueEnabled.get()) enqueue(pos);
+            return;
+        }
+
+        if (hasPendingNormalBreak()) {
+            if (allowQueue && queueEnabled.get()) enqueue(pos);
+            return;
+        }
+
         if (primary == null) {
-            primary = new MineContext(pos, state, true);
-            primary.crystalOpening = crystalOpening;
+            primary = ctx;
             sendStart(primary);
         } else if (canAddSecondary) {
             if (!stopWithTool(primary, silentSwap.get())) {
@@ -856,8 +887,7 @@ public class Speedmine extends Module {
             }
             secondary = primary;
             secondary.isPrimary = false;
-            primary   = new MineContext(pos, state, true);
-            primary.crystalOpening = crystalOpening;
+            primary   = ctx;
             sendStart(primary);
         } else {
             if (allowQueue && queueEnabled.get()) enqueue(pos);
@@ -865,7 +895,13 @@ public class Speedmine extends Module {
     }
 
     private void enqueue(BlockPos pos) {
-        if (queue.size() < queueLimit.get() && !queue.contains(pos)) queue.addLast(pos.immutable());
+        if (queue.size() < queueLimit.get() && !queue.contains(pos)) {
+            queue.addLast(pos.immutable());
+            diagQueued++;
+            if (DIAG) diag("queue " + mc.level.getBlockState(pos).getBlock().getName().getString() + " " + pos.toShortString()
+                + " pending=" + hasPendingNormalBreak() + " primary=" + (primary == null ? "-" : primary.pos.toShortString())
+                + " secondary=" + (secondary == null ? "-" : secondary.pos.toShortString()));
+        }
     }
 
     private long toolLatencyWindow() {
@@ -896,6 +932,11 @@ public class Speedmine extends Module {
             BlockPos pos = queue.pollFirst();
             handleBlockClick(pos, mc.level.getBlockState(pos));
         }
+        // Blocks that finish in their START's tick leave the slot free for the next one.
+        for (int n = queue.size(); n > 0 && primary == null && !hasPendingNormalBreak() && canStart(); n--) {
+            BlockPos pos = queue.pollFirst();
+            handleBlockClick(pos, mc.level.getBlockState(pos));
+        }
     }
 
     // ── Packet building ───────────────────────────────────────────────────────
@@ -903,23 +944,29 @@ public class Speedmine extends Module {
     private void sendStart(MineContext ctx) {
         if (ctx.started || !ctx.active) return;
         if (rotate.get() && !lookAt(ctx.pos)) return;
+        ctx.instaBreak = ctx.tickDamage >= 1.0f;
+        ctx.serverFinal = !ctx.instaBreak && ctx.tickDamage >= Math.max(SERVER_STOP_PROGRESS, breakThreshold.get());
+        if (DIAG) diag(String.format("begin %s %s %.3f/tick %s", ctx.state.getBlock().getName().getString(), ctx.pos.toShortString(),
+            ctx.tickDamage, ctx.instaBreak ? "instant" : ctx.serverFinal ? "same-tick" : "multi-tick"));
         withMiningTool(ctx, silentSwap.get(), () -> {
             if (grimBypass.get() && !sendSequencedAction(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, ctx, false)) return;
-            if (!sendSequencedAction(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, ctx, false)) return;
+            // An instant START breaks the block by itself; finishBreak sends it.
+            if (!ctx.instaBreak && !sendSequencedAction(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, ctx, false)) return;
             if (ctx.crystalOpening) {
                 CrystalAura aura = CrystalAura.activeMiningSync();
                 if (aura != null) aura.awaitMiningOpening(ctx.pos);
             }
             ctx.started = true;
-            ctx.instaBreak = ctx.tickDamage >= 1.0f;
-            ctx.timing.start(System.nanoTime(), ctx.tickDamage, effectiveTps());
+            ctx.timing.start(tickNs, ctx.tickDamage, effectiveTps());
             rebreakPending = false;
             bypassConfirmed = false;
             packetReplacement = null;
             lastBreakConfirmed = false;
             lastStartedPos = ctx.pos;
             if (tpsSync.get()) startCredit = Math.max(0, startCredit - 1);
-            if (ctx.instaBreak) finishBreak(ctx, silentSwap.get());
+            // The server counts exactly one tick for a STOP in the START's tick, so a delayed break cannot drop it.
+            boolean finished = (ctx.serverFinal || ctx.progress() >= 1.0 && !waitsForDelayedSlot(ctx)) && finishBreak(ctx, silentSwap.get());
+            if (ctx.instaBreak && !finished) ctx.started = false;
         });
     }
 
@@ -948,11 +995,13 @@ public class Speedmine extends Module {
         CrystalAura aura = ctx.crystalOpening ? CrystalAura.activeMiningSync() : null;
         // Crystal scoring needs the server's block state for a coordinated opening.
         boolean clientRemove = clientPrediction.get() && aura == null;
-        // Instant STARTs do not prime the server's target for subsequent STOPs.
-        var action = ctx.rebreak && ctx.instaBreak
+        // Instant STARTs break on their own and do not prime the server's target for subsequent STOPs.
+        var action = ctx.instaBreak
             ? ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK
             : ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK;
         boolean behindDelayed = behindDelayed(ctx);
+        // Behind a delayed break, keep validation so a STOP the server counts one tick short is resent.
+        if (ctx.isPrimary && !behindDelayed && ctx.timing.reached(SERVER_STOP_PROGRESS)) ctx.serverFinal = true;
         ctx.stopSent = false;
         withMiningTool(ctx, silent, () -> ctx.stopSent = sendSequencedAction(action, ctx, clientRemove));
         if (!ctx.stopSent) return false;
@@ -997,11 +1046,12 @@ public class Speedmine extends Module {
     // ── Silent swap ───────────────────────────────────────────────────────────
 
     private void withMiningTool(MineContext ctx, boolean silent, Runnable action) {
-        SwapMode mode = swapMode.get().forBreak(ctx.instaBreak, ctx.rebreak);
+        SwapMode mode = swapMode.get().forBreak(ctx.instaBreak || ctx.serverFinal, ctx.rebreak);
         if (validationToolSlot() != -1) mode = SwapMode.ToolHold;
         if (silent && mode == SwapMode.SameTick) {
-            releaseHeldSlot();
+            // Release after the packet, so a tool held through the last player tick keeps its Efficiency.
             withSilentTool(ctx.state, action);
+            releaseHeldSlot();
         } else {
             if (silent && !holdTool(ctx.startSlot)) return;
             if (!silent) equipTool(ctx);
@@ -1252,6 +1302,7 @@ public class Speedmine extends Module {
 
     /** Ticks with nothing left to mine before the slot is handed back to the client's real one. */
     private static final int IDLE_RELEASE_TICKS = 3;
+    private static final float SERVER_STOP_PROGRESS = 0.7f;
 
     /** A delayed secondary completes in a server tick, using the tool held then. */
     private int validationToolSlot() {
@@ -1329,6 +1380,13 @@ public class Speedmine extends Module {
 
     @EventHandler
     private void onMiningPacketSent(PacketEvent.Sent event) {
+        if (event.packet instanceof ServerboundPlayerActionPacket action) {
+            if (action.getAction() == ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK) diagStarts++;
+            else if (action.getAction() == ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK) diagStops++;
+            InventoryManager inventory = InventoryManager.getInstance();
+            if (DIAG && mc.player != null) diag(action.getAction() + " " + action.getPos().toShortString() + " slot=" + inventory.getServerSlot() + ":"
+                + inventory.getServerItem().getItem() + " ground=" + mc.player.onGround() + " airClaim=" + airClaimLeft);
+        } else if (event.packet instanceof net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket slot && DIAG) diag("SLOT " + slot.getSlot());
         if (event.packet == airPacket) airPacketSent = true;
         if (miningAction != null && mc.getConnection() != null
             && event.connection == mc.getConnection().getConnection()) miningAction.sent(event.packet);
@@ -1447,6 +1505,29 @@ public class Speedmine extends Module {
         info("Rebreaks/s: %s confirmed", rebreakRate);
         rebreakMonitorStartNs = now;
         rebreakCount = 0;
+    }
+
+    private void diag(String event) {
+        if (!DIAG) return;
+        if (diagEvents.size() == 200) diagEvents.pollFirst();
+        diagEvents.addLast(clientTick + " " + event);
+    }
+
+    public Map<String, Object> diagnosticStatus() {
+        Map<String, Object> status = new LinkedHashMap<>();
+        status.put("active", isActive());
+        status.put("clicks", diagClicks);
+        status.put("queued", diagQueued);
+        status.put("starts", diagStarts);
+        status.put("stops", diagStops);
+        status.put("airUpdates", diagAirUpdates);
+        status.put("events", List.copyOf(diagEvents));
+        status.put("primary", primary == null ? null : primary.state.getBlock().getName().getString() + " " + primary.progress());
+        status.put("secondary", secondary == null ? null : secondary.state.getBlock().getName().getString());
+        status.put("queue", queue.size());
+        status.put("pendingNormal", hasPendingNormalBreak());
+        status.put("onGround", mc.player != null && mc.player.onGround());
+        return status;
     }
 
     @Override
@@ -1601,9 +1682,9 @@ public class Speedmine extends Module {
     }
 
     public enum SwapMode implements DescribedOption {
-        Keep("Keep for Next Tick", "Keep the tool through the next tick and consecutive rebreaks."),
-        SameTick("Same Tick", "Restore the previous slot immediately after mining packets."),
-        EndOfTick("End of Tick", "Restore the selected slot at the end of the tick."),
+        Keep("Keep", "Keep the tool for three idle ticks and consecutive rebreaks."),
+        SameTick("Same Tick", "Restore the previous slot right after the finishing mining packet."),
+        EndOfTick("End of Tick", "Restore the selected slot at the end of the finishing tick."),
         ToolHold("Tool Hold", "Hold the tool through server validation and three idle ticks.");
 
         private final String title;
@@ -1625,8 +1706,8 @@ public class Speedmine extends Module {
 
         boolean shouldRelease(long ticksSinceAction, boolean mining, boolean replacement, boolean pending, int idleTicks) {
             return switch (this) {
-                case SameTick, EndOfTick -> true;
-                case Keep -> !mining && !replacement && ticksSinceAction >= 1;
+                case SameTick, EndOfTick -> !mining;
+                case Keep -> !mining && !replacement && ticksSinceAction >= IDLE_RELEASE_TICKS;
                 case ToolHold -> !mining && !pending && idleTicks >= IDLE_RELEASE_TICKS;
             };
         }
@@ -1663,38 +1744,50 @@ public class Speedmine extends Module {
         }
     }
 
+    /** Mirrors the server: the current per-tick damage times the ticks since START, plus one. */
     static final class MiningProgress {
         private long lastNs;
-        private double damage;
-        private double rate;
+        private double ticks;
+        private double delta;
+        private double ticksPerNs;
         private boolean started;
 
         void start(long now, float delta, float tps) {
             lastNs = now;
-            damage = Float.isFinite(delta) ? Math.max(0, delta) : 0;
-            rate = damage * serverTicks(1000, tps) / 1_000_000_000.0;
+            ticks = 0;
+            this.delta = finite(delta);
+            ticksPerNs = serverTicks(1000, tps) / 1_000_000_000.0;
             started = true;
         }
 
         void advance(long now, float delta, float tps, boolean paused) {
             if (!started) return;
-            damage += Math.max(0, now - lastNs) * rate;
+            ticks += Math.max(0, now - lastNs) * ticksPerNs;
             lastNs = Math.max(lastNs, now);
-            rate = paused || !Float.isFinite(delta) ? 0
-                : Math.max(0, delta) * serverTicks(1000, tps) / 1_000_000_000.0;
+            ticksPerNs = serverTicks(1000, tps) / 1_000_000_000.0;
+            // The server keeps counting while packets are held back.
+            if (!paused) this.delta = finite(delta);
+        }
+
+        private static double finite(float delta) {
+            return Float.isFinite(delta) ? Math.max(0, delta) : 0;
+        }
+
+        private double damage(double extraTicks) {
+            return started ? delta * (ticks + extraTicks + 1) : 0;
         }
 
         double fraction(double threshold) {
-            return Math.clamp(damage / threshold, 0, 1);
+            return Math.clamp(damage(0) / threshold, 0, 1);
         }
 
         boolean reached(double threshold) {
-            return damage >= threshold;
+            return damage(0) >= threshold;
         }
 
         double renderFraction(long now, double threshold) {
             // Extrapolate at most one client tick without changing mining work.
-            return Math.clamp((damage + Math.clamp(now - lastNs, 0, 50_000_000L) * rate) / threshold, 0, 1);
+            return Math.clamp(damage(Math.clamp(now - lastNs, 0, 50_000_000L) * ticksPerNs) / threshold, 0, 1);
         }
     }
 
@@ -1713,6 +1806,8 @@ public class Speedmine extends Module {
         public final float      hardness;
         public boolean          isPrimary;
         public boolean          instaBreak;
+        /** Its STOP reaches the server's 0.7, so the server breaks it without a delayed slot. */
+        private boolean serverFinal;
         /** Hotbar slot holding the tool this block was started with; -1 if none. */
         public int              startSlot;
         public boolean          active = true;
@@ -1740,7 +1835,7 @@ public class Speedmine extends Module {
         }
 
         private boolean requiresValidation() {
-            return !instaBreak && !rebreak;
+            return !instaBreak && !serverFinal && !rebreak;
         }
 
         public double progress() {
@@ -1767,13 +1862,8 @@ public class Speedmine extends Module {
             float speed = tool.getDestroySpeed(state);
 
             if (!tool.isEmpty() && speed > 1.0f) {
-                int effLevel = 0;
-                for (var entry : tool.getEnchantments().entrySet()) {
-                    if (entry.getKey().is(Enchantments.EFFICIENCY)) {
-                        effLevel = entry.getIntValue();
-                        break;
-                    }
-                }
+                // The server applies Efficiency in its player tick, so a tool swapped in this tick still has the old item's.
+                int effLevel = efficiency(attributeItem);
                 if (toolLatencyCheck.get()) effLevel = toolLatency.minimum(System.nanoTime(), toolLatencyWindow(), effLevel);
                 if (effLevel > 0) speed += effLevel * effLevel + 1;
             }

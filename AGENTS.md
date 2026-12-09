@@ -181,7 +181,7 @@ when the active row has no forward boundary. Double Mine promotes N to P after a
 
 **Local client diagnostics:** `-Dthm.localClientBridge=true` enables a private Unix socket.
 Find its path in `latest.log` and send one JSON line per connection. Methods are `status`,
-`settings` and `toggle` (optional `module`, default HighwayBuilder), `set` (`module`, `setting`, `value`), `modules`, `inventory`, `start` (optional `yaw`), `stop`, `chat` (with a `message` string) and `join6b6t` from the title screen. Status includes `pacedSends`.
+`settings` and `toggle` (optional `module`, default HighwayBuilder), `set` (`module`, `setting`, `value`), `modules`, `inventory`, `start` (optional `yaw`), `stop`, `chat` (with a `message` string) and `join6b6t` from the title screen. Status includes `pacedSends` and Speedmine counters.
 Run actions on the client thread and keep chat messages local. Exclude secrets from responses.
 
 **Hub Cleaner:** `docs/hub-cleaner/SPEC.md` is the source of truth, including its design notes.
@@ -304,7 +304,8 @@ target without an air confirmation; other pending normal breaks still keep valid
 **Speedmine Air Miner:** Public 26.2 only. The optional Air Miner group defaults off and claims ground around START/STOP mining packets, once per client tick. `PlayerAirMiningMixin` removes the local airborne mining penalty; Speedmine's custom progress uses the same eligibility. Claims expire and restore only on their original connection. Keep gliding opt-in and retain the speed cap. Source and manual checks: `docs/quiettee-air-miner.md`.
 
 **Speedmine timing:** Credit START and predict air only after `PacketEvent.Sent`, inside the action's
-prediction sequence. Accumulate damage once per tick; rendering extrapolates the cached rate for at
+prediction sequence. Instant breaks send only START and bypass slots, queue and validation;
+any START restarts the server's timer for a started primary. A STOP at 0.7 needs no validation; a first tick at 0.7 sends it in the same tick. Efficiency comes from the server item at tick start, since the server applies held-item attributes in its player tick. Progress is the current per-tick damage times ticks since START plus one, like the server; rendering extrapolates the cached rate for at
 most one tick without changing work. The rebreak monitor counts matching server air updates after a
 confirmed initial break. Strong has no additional per-tick attempt cap.
 The server keeps one delayed break and drops a sub-0.7 STOP meanwhile; the primary's STOP waits one extra

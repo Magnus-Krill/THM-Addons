@@ -24,6 +24,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import xyz.thm.addon.THMAddon;
 import xyz.thm.addon.gui.MainMenuFx;
 import xyz.thm.addon.modules.HighwayBuilderTHM;
+import xyz.thm.addon.modules.Speedmine;
 import xyz.thm.addon.utils.server.ServerReconnectService;
 
 import java.io.IOException;
@@ -204,6 +205,7 @@ public final class LocalClientBridge {
         }
         status.put("pacedSends", PlacementUtils.pacedSends());
         status.put("highwayBuilder", builder.diagnosticStatus());
+        status.put("speedmine", Modules.get().get(Speedmine.class).diagnosticStatus());
         return status;
     }
 

@@ -142,28 +142,23 @@ class SpeedmineTest {
     }
 
     @Test
-    void hasteAndTpsChangesDoNotMultiplyPreviouslyEarnedDamage() {
+    void rateChangesApplyToEveryTickLikeTheServer() {
         var progress = new Speedmine.MiningProgress();
-        progress.start(0, 0.1f, 20);
-        progress.advance(50_000_000L, 0.2f, 10, false);
-        assertEquals(0.2, progress.fraction(1), 1e-6);
+        progress.start(0, 0.24f, 20);
+        progress.advance(50_000_000L, 0.933f, 10, false);
+        assertEquals(0.933, progress.fraction(2), 1e-4, "Efficiency applied after a swap counts for the START tick too.");
         progress.advance(150_000_000L, 0.2f, 10, false);
-        assertEquals(0.4, progress.fraction(1), 1e-6);
+        assertEquals(0.6, progress.fraction(1), 1e-6, "Ticks before a TPS change keep the old tick rate.");
     }
 
     @Test
-    void pausedMiningFreezesBothWorkAndVisualExtrapolation() {
+    void pausedMiningKeepsCountingServerTicks() {
         var progress = new Speedmine.MiningProgress();
         progress.start(0, 0.1f, 20);
-        double lastFrame = progress.renderFraction(40_000_000L, 1);
         progress.advance(50_000_000L, 0, 20, true);
-        double paused = progress.fraction(1);
-        assertTrue(paused >= lastFrame, "Entering a pause must not snap the animation backwards.");
-        assertEquals(paused, progress.renderFraction(75_000_000L, 1));
-        progress.advance(5_000_000_000L, 0.1f, 20, false);
-        assertEquals(paused, progress.fraction(1), "Resuming must not catch up through a pause.");
-        progress.advance(5_050_000_000L, 0.1f, 20, false);
-        assertEquals(paused + 0.1, progress.fraction(1), 1e-6);
+        assertEquals(0.2, progress.fraction(1), 1e-6, "A pause keeps the last damage rate.");
+        progress.advance(100_000_000L, 0.1f, 20, false);
+        assertEquals(0.3, progress.fraction(1), 1e-6);
     }
 
     @Test
@@ -414,6 +409,28 @@ class SpeedmineTest {
     }
 
     @Test
+    void migrationRenamesSavedKeepLabel() {
+        CompoundTag swap = new CompoundTag();
+        swap.putString("name", "swap-mode");
+        swap.putString("value", "Keep for Next Tick");
+        ListTag values = new ListTag();
+        values.add(swap);
+        CompoundTag general = new CompoundTag();
+        general.putString("name", "General");
+        general.put("settings", values);
+        ListTag groups = new ListTag();
+        groups.add(general);
+        CompoundTag settings = new CompoundTag();
+        settings.put("groups", groups);
+        CompoundTag tag = new CompoundTag();
+        tag.put("settings", settings);
+
+        var migrated = (CompoundTag) ((CompoundTag) Speedmine.migrateSettings(tag).getCompoundOrEmpty("settings")
+            .getListOrEmpty("groups").get(0)).getListOrEmpty("settings").get(0);
+        assertEquals(Speedmine.SwapMode.Keep.toString(), migrated.getStringOr("value", ""));
+    }
+
+    @Test
     void migrationHandlesUnchangedLegacyDefaultsWithoutSettings() {
         CompoundTag tag = new CompoundTag();
         assertEquals(tag, Speedmine.migrateSettings(tag));
@@ -442,29 +459,32 @@ class SpeedmineTest {
     }
 
     @Test
-    void sameTickRestoresImmediatelyWithoutWaitingForConfirmation() {
-        assertTrue(Speedmine.SwapMode.SameTick.shouldRelease(0, true, true, true, 0));
+    void sameTickHoldsThroughBreakButNotConfirmation() {
+        assertFalse(Speedmine.SwapMode.SameTick.shouldRelease(0, true, false, false, 0), "Efficiency needs the tool through a server player tick.");
+        assertTrue(Speedmine.SwapMode.SameTick.shouldRelease(0, false, true, true, 0));
     }
 
     @Test
-    void endOfTickRestoresAtPostWithoutWaitingForServer() {
-        assertTrue(Speedmine.SwapMode.EndOfTick.shouldRelease(0, true, true, true, 0));
+    void endOfTickHoldsThroughBreakButNotConfirmation() {
+        assertFalse(Speedmine.SwapMode.EndOfTick.shouldRelease(0, true, false, false, 0));
+        assertTrue(Speedmine.SwapMode.EndOfTick.shouldRelease(0, false, true, true, 0));
     }
 
     @Test
-    void keepSpansNextTickAndConsecutiveReplacements() {
+    void keepSpansThreeIdleTicksAndConsecutiveReplacements() {
         var mode = Speedmine.SwapMode.Keep;
         assertFalse(mode.shouldRelease(0, false, false, false, 0));
+        assertFalse(mode.shouldRelease(2, false, false, false, 2), "A short pause between blocks keeps the tool's Efficiency on the server.");
         assertFalse(mode.shouldRelease(1, false, true, false, 1));
         assertFalse(mode.shouldRelease(5, false, true, false, 3), "TPS throttling must not release a queued rebreak.");
         assertFalse(mode.shouldRelease(0, false, false, false, 0), "Another STOP renews the hold.");
-        assertTrue(mode.shouldRelease(1, false, false, false, 1));
+        assertTrue(mode.shouldRelease(3, false, false, false, 3));
     }
 
     @Test
     void keepDoesNotWaitForServerButRetainsActiveMining() {
         var mode = Speedmine.SwapMode.Keep;
-        assertTrue(mode.shouldRelease(1, false, false, true, 0));
+        assertTrue(mode.shouldRelease(3, false, false, true, 0));
         assertFalse(mode.shouldRelease(10, true, false, false, 0));
     }
 
