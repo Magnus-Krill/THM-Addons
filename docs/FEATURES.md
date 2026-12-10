@@ -71,7 +71,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - `anti-mine` — Phases, clips, or pearl-crawls when your surround gets mined out.
 - `hole-jitter` — Random sub-block clips to break enemy crystal aura prediction.
 - `pvp-sync` — Decides which PvP modules wait for each other: pearl holds, position holds, and a shared yaw-rate limit.
-- `pearl-out` — Searches thousands of open pearl paths off-thread and throws to the safe spot farthest from enemies, then turns off.
+- `pearl-out` — Searches open pearl paths off-thread and throws to the safe spot farthest from enemies, then turns off.
 - `Loadouts` — Save and load inventory configurations.
 
 ## HUD Widgets

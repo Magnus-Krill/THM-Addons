@@ -12,9 +12,9 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.modules;
 
+import meteordevelopment.meteorclient.events.packets.PacketEvent;
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.settings.DoubleSetting;
-import meteordevelopment.meteorclient.settings.IntSetting;
 import meteordevelopment.meteorclient.settings.Setting;
 import meteordevelopment.meteorclient.settings.SettingGroup;
 import meteordevelopment.meteorclient.systems.friends.Friends;
@@ -22,6 +22,8 @@ import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.orbit.EventHandler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
@@ -47,25 +49,29 @@ import xyz.thm.addon.utils.RotationUtils;
 import xyz.thm.addon.utils.SwapManager;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ForkJoinPool;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /** Throws a pearl to the reachable safe spot farthest from nearby enemies, then turns itself off. */
 public class PearlOut extends Module {
     private static final int MAX_TICKS = 120;
-    /** Vanilla's throw spread is about one degree. */
-    private static final float SPREAD = 1.2f, STEP = 0.5f;
-    private static final int YAWS = (int) (360 / STEP), PITCHES = (int) (179 / STEP) + 1;
+    /** Vanilla's throw spread is about one degree; gaps narrower than it are unsafe, so a 2° sweep misses nothing usable. */
+    private static final float SPREAD = 1.2f, COARSE = 2, FINE = 0.5f;
+    private static final int YAWS = (int) (360 / COARSE), PITCHES = (int) (178 / COARSE) + 1;
+    /** Best coarse landings refined on the fine grid, and candidates spread-checked per parallel batch. */
+    private static final int SEEDS = 24, BATCH = 48;
     /** Prefilter ray length; a path blocked this early never reaches min-distance. */
     private static final double FREE_RAY = 3;
     /** Half the cores, so the game keeps the rest; parallel streams inside a task stay in this pool. */
     private static final ForkJoinPool POOL = new ForkJoinPool(Math.max(1, Runtime.getRuntime().availableProcessors() / 2));
     private static final long RETRY_NANOS = 250_000_000L;
+    private static final Comparator<Landing> FARTHEST = Comparator.comparingDouble(Landing::score).reversed();
 
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
 
@@ -81,19 +87,19 @@ public class PearlOut extends Module {
         .name("max-fall").description("Maximum drop after landing.")
         .defaultValue(3).range(0, 20).sliderRange(0, 10).build());
 
-    private final Setting<Integer> paths = sgGeneral.add(new IntSetting.Builder()
-        .name("paths").description("Most open throw angles simulated per search.")
-        .defaultValue(30_000).range(1_000, 300_000).sliderRange(5_000, 100_000).build());
-
     /** Everything a search reads besides the world, captured on the client thread. */
     private record Throw(Level level, Vec3 spawn, Vec3 shooter, EntityDimensions size, List<AABB> obstacles,
-                         List<Vec3> enemies, double minDistance, double maxFall, int paths) {}
+                         List<Vec3> enemies, double minDistance, double maxFall) {}
 
     private record Landing(float yaw, float pitch, Vec3 pos, double score) {}
 
     private CompletableFuture<Landing> search;
+    private int generation;
     private boolean reported;
     private long retryAt;
+    /** What the server knows: the last sent position, its delta and on-ground flag. */
+    private Vec3 sentPos, sentMovement = Vec3.ZERO;
+    private boolean sentOnGround, movedThisTick;
 
     public PearlOut() {
         super(THMAddon.PVP, "pearl-out", "Throws a pearl to the safest spot away from enemies.");
@@ -104,48 +110,84 @@ public class PearlOut extends Module {
         search = null;
         reported = false;
         retryAt = 0;
+        sentPos = null;
+        sentMovement = Vec3.ZERO;
+        movedThisTick = false;
+        update();
     }
 
     @Override
     public void onDeactivate() {
         search = null;
+        generation++;
     }
 
     @EventHandler
     private void onTick(TickEvent.Pre event) {
-        if (mc.player == null || mc.level == null) return;
-        if (mc.player.getCooldowns().isOnCooldown(Items.ENDER_PEARL.getDefaultInstance())) {
-            stop("Pearl is on cooldown.");
+        update();
+    }
+
+    /** Mirrors the server's known movement, which a thrown pearl inherits. */
+    @EventHandler
+    private void onSent(PacketEvent.Sent event) {
+        if (event.packet instanceof ServerboundMovePlayerPacket move && mc.player != null) {
+            Vec3 last = sentPos != null ? sentPos : mc.player.position();
+            Vec3 pos = new Vec3(move.getX(last.x), move.getY(last.y), move.getZ(last.z));
+            sentMovement = pos.subtract(last);
+            sentPos = pos;
+            sentOnGround = move.isOnGround();
+            movedThisTick = true;
+        } else if (event.packet instanceof ServerboundClientTickEndPacket) {
+            if (!movedThisTick) sentMovement = Vec3.ZERO;
+            movedThisTick = false;
+        }
+    }
+
+    private void update() {
+        if (mc.player == null || mc.level == null || !ready() || search != null) return;
+        if (retryAt != 0 && System.nanoTime() - retryAt < 0) return;
+        Throw snapshot = snapshot();
+        if (snapshot.enemies.isEmpty()) {
+            stop("No enemy in range.");
             return;
         }
-        boolean offhand = mc.player.getOffhandItem().is(Items.ENDER_PEARL);
-        int slot = offhand ? -1 : pearlSlot();
-        if (!offhand && slot == -1) {
-            stop("No ender pearl.");
-            return;
-        }
-        if (search == null) {
-            if (retryAt != 0 && System.nanoTime() - retryAt < 0) return;
-            Throw snapshot = snapshot();
-            if (snapshot.enemies.isEmpty()) {
-                stop("No enemy in range.");
-                return;
-            }
-            search = CompletableFuture.supplyAsync(() -> best(snapshot), POOL).exceptionally(e -> null);
-            return;
-        }
-        if (!search.isDone()) return;
-        Landing best = search.join();
+        int id = ++generation;
+        search = CompletableFuture.supplyAsync(() -> best(snapshot), POOL).exceptionally(e -> null);
+        // Runs on the client thread as soon as the search ends, not at the next tick.
+        search.thenAccept(best -> mc.execute(() -> finish(id, best)));
+    }
+
+    private void finish(int id, Landing best) {
+        if (id != generation || !isActive() || mc.player == null || mc.level == null) return;
         search = null;
-        // The world or your movement may have changed while searching.
-        if (best == null || !holds(snapshot(), best)) {
+        if (!ready()) return;
+        if (best == null) {
             if (!reported) info("No safe path yet, still searching.");
             reported = true;
             retryAt = System.nanoTime() + RETRY_NANOS;
             return;
         }
-        throwPearl(best.yaw, best.pitch, offhand, slot);
+        // You or the world moved while searching: search again right away.
+        if (!holds(snapshot(), best)) {
+            update();
+            return;
+        }
+        boolean offhand = mc.player.getOffhandItem().is(Items.ENDER_PEARL);
+        throwPearl(best.yaw, best.pitch, offhand, offhand ? -1 : pearlSlot());
         toggle();
+    }
+
+    /** False after turning off because no pearl can be thrown. */
+    private boolean ready() {
+        if (mc.player.getCooldowns().isOnCooldown(Items.ENDER_PEARL.getDefaultInstance())) {
+            stop("Pearl is on cooldown.");
+            return false;
+        }
+        if (!mc.player.getOffhandItem().is(Items.ENDER_PEARL) && pearlSlot() == -1) {
+            stop("No ender pearl.");
+            return false;
+        }
+        return true;
     }
 
     private void stop(String reason) {
@@ -164,10 +206,14 @@ public class PearlOut extends Module {
             if (player != mc.player && player.isAlive() && !player.isSpectator() && Friends.get().shouldAttack(player)
                 && player.distanceTo(mc.player) <= enemyRange.get()) enemies.add(player.position());
         }
-        Vec3 own = mc.player.getKnownMovement();
-        return new Throw(mc.level, new Vec3(mc.player.getX(), mc.player.getEyeY() - 0.1, mc.player.getZ()),
-            new Vec3(own.x, mc.player.onGround() ? 0 : own.y, own.z), mc.player.getDimensions(Pose.STANDING),
-            obstacles, enemies, minDistance.get(), maxFall.get(), paths.get());
+        // The server spawns the pearl at its own copy of your position and adds the last packet's movement.
+        boolean tracked = sentPos != null;
+        Vec3 feet = tracked ? sentPos : mc.player.position();
+        Vec3 own = tracked ? sentMovement : mc.player.getKnownMovement();
+        boolean onGround = tracked ? sentOnGround : mc.player.onGround();
+        Vec3 spawn = feet.add(0, mc.player.getEyeHeight(mc.player.getPose()) - 0.1, 0);
+        return new Throw(mc.level, spawn, new Vec3(own.x, onGround ? 0 : own.y, own.z),
+            mc.player.getDimensions(Pose.STANDING), obstacles, enemies, minDistance.get(), maxFall.get());
     }
 
     private void throwPearl(float yaw, float pitch, boolean offhand, int slot) {
@@ -193,31 +239,36 @@ public class PearlOut extends Module {
     }
 
     /**
-     * Runs off-thread on read-only world access. Only angles whose first blocks are open get simulated;
-     * the farthest landing from the nearest enemy wins if its spread neighbours land close by too.
+     * Runs off-thread on read-only world access: a coarse sweep over open angles, a fine sweep around the
+     * best landings, then the farthest landing from the nearest enemy whose spread neighbours land close by.
      */
     private static Landing best(Throw t) {
-        List<Integer> open = new ArrayList<>(IntStream.range(0, YAWS * PITCHES).parallel()
-            .filter(i -> free(t, yaw(i), pitch(i))).boxed().toList());
-        if (open.size() > t.paths) {
-            Collections.shuffle(open);
-            open = open.subList(0, t.paths);
-        }
-        List<Landing> landings = new ArrayList<>(open.parallelStream().map(i -> {
-            float yaw = yaw(i), pitch = pitch(i);
-            Vec3 pos = land(t, yaw, pitch);
-            return pos == null ? null : new Landing(yaw, pitch, pos, nearest(pos, t.enemies));
-        }).filter(Objects::nonNull).toList());
-        landings.sort(Comparator.comparingDouble(Landing::score).reversed());
-        for (Landing landing : landings) {
-            if (steady(t, landing)) return landing;
+        List<Landing> landings = simulate(t, IntStream.range(0, YAWS * PITCHES).parallel()
+            .mapToObj(i -> new float[]{(i % YAWS) * COARSE, -89 + (i / YAWS) * COARSE})
+            .filter(angle -> free(t, angle[0], angle[1])));
+        List<Landing> seeds = landings.subList(0, Math.min(SEEDS, landings.size()));
+        landings.addAll(simulate(t, seeds.parallelStream().flatMap(seed -> IntStream.range(0, 49)
+            .mapToObj(k -> new float[]{seed.yaw + (k % 7 - 3) * FINE, seed.pitch + (k / 7 - 3) * FINE}))
+            .filter(angle -> Math.abs(angle[1]) <= 90)));
+        landings.sort(FARTHEST);
+        for (int from = 0; from < landings.size(); from += BATCH) {
+            // findFirst keeps the order, so the farthest steady landing in the batch wins.
+            Optional<Landing> steady = landings.subList(from, Math.min(from + BATCH, landings.size()))
+                .parallelStream().filter(landing -> steady(t, landing)).findFirst();
+            if (steady.isPresent()) return steady.get();
         }
         return null;
     }
 
-    private static float yaw(int index) { return (index % YAWS) * STEP; }
-
-    private static float pitch(int index) { return -89.5f + (index / YAWS) * STEP; }
+    /** Landings sorted farthest first. */
+    private static List<Landing> simulate(Throw t, Stream<float[]> angles) {
+        List<Landing> landings = new ArrayList<>(angles.map(angle -> {
+            Vec3 pos = land(t, angle[0], angle[1]);
+            return pos == null ? null : new Landing(angle[0], angle[1], pos, nearest(pos, t.enemies));
+        }).filter(Objects::nonNull).toList());
+        landings.sort(FARTHEST);
+        return landings;
+    }
 
     private static Vec3 direction(float yaw, float pitch) {
         float yawRad = yaw * Mth.DEG_TO_RAD, pitchRad = pitch * Mth.DEG_TO_RAD;
@@ -229,19 +280,21 @@ public class PearlOut extends Module {
     }
 
     private static HitResult clip(Throw t, Vec3 from, Vec3 to) {
-        return t.level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
+        return t.level.clipIncludingBorder(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
     }
 
-    /** The throw must still land safely and close to the planned spot from where you are now. */
-    private static boolean holds(Throw now, Landing landing) {
-        Vec3 pos = land(now, landing.yaw, landing.pitch);
+    /** The throw must still land safely and close to the planned spot. */
+    private static boolean holds(Throw t, Landing landing) {
+        Vec3 pos = land(t, landing.yaw, landing.pitch);
         return pos != null && pos.distanceTo(landing.pos) <= 4;
     }
 
+    /** Eight throws around the aim, as far off as vanilla's random spread reaches. */
     private static boolean steady(Throw t, Landing landing) {
-        float[][] offsets = {{SPREAD, 0}, {-SPREAD, 0}, {0, SPREAD}, {0, -SPREAD}};
-        for (float[] offset : offsets) {
-            if (!holds(t, new Landing(landing.yaw + offset[0], landing.pitch + offset[1], landing.pos, 0))) return false;
+        for (int i = 0; i < 8; i++) {
+            double angle = i * Math.PI / 4;
+            float yaw = landing.yaw + (float) (Math.cos(angle) * SPREAD), pitch = landing.pitch + (float) (Math.sin(angle) * SPREAD);
+            if (!holds(t, new Landing(yaw, pitch, landing.pos, 0))) return false;
         }
         return true;
     }
