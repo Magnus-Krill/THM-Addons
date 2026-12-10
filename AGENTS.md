@@ -72,6 +72,7 @@ Cape index entries may list `ranks`: only those ranks can select the cape (`Cape
 
 Highway status and PoW send a compact `report` through `APIUtils`, with the token in the Bearer header.
 Status sends the current road ID. PoW sends the road ID for the built segment. Both include the loaded addon version.
+Main-highway work toward spawn reports `back`; automatic paving updates then target `backE`. Every axis is dug, so there is no dug variant.
 Manual pause uses the saved build endpoint. Keep exact coordinates out of API reports.
 `HighwayLengthHud` matches the current road locally and reads mapped lengths from public `GET /highway-lengths`.
 
@@ -187,6 +188,10 @@ Run actions on the client thread and keep chat messages local. Exclude secrets f
 **Hub Cleaner:** `docs/hub-cleaner/SPEC.md` is the source of truth, including its design notes.
 Geometry and detection live in `utils/hub/` without Minecraft classes. Diagonals must keep matching
 HighwayBuilder's providers.
+
+**Highway KitBot novices:** `settingsView()` drops KitBot Integration for confirmed `ThmMembers.isNovice`
+players; `disableKitbotForNovice` turns its toggles off on tick, activation, preset and profile loads.
+An unknown rank keeps the settings. Kitbot Frontend and the chat router stay ungated.
 
 **Highway KitBot stock guard:** Remaining supplies or an unchecked bank trigger bounded local
 restock recovery before order entry. Reopen enabled sources and preserve the configured bank order;

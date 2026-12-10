@@ -26,10 +26,8 @@ public final class KitbotChatCommandParser {
     private static final List<String> LOOP_UPDATES = List.of(
         "ringroad", "diamond", "dug/ringroad", "dug/diamond", "pave/ringroad", "pave/diamond");
     private static final java.util.regex.Pattern SHORT_RING = java.util.regex.Pattern.compile("(?:dug)?[1-9]\\d*(?:\\.\\d+)?[km]");
-    private static final List<String> ALL_DIRECTIONS = List.of(
-        "N", "NE", "E", "SE", "S", "SW", "W", "NW",
-        "dugN", "dugNE", "dugE", "dugSE", "dugS", "dugSW", "dugW", "dugNW"
-    );
+    private static final List<String> ALL_DIRECTIONS = Arrays.stream(KitbotFrontend.Direction.values())
+        .map(direction -> direction.command).toList();
     private static final List<String> AMOUNTS = List.of(
         "1", "2", "3", "4", "5", "6", "7", "8",
         "9", "10", "11", "12", "13", "14", "15", "16"

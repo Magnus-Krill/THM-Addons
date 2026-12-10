@@ -152,6 +152,17 @@ class SpeedmineTest {
     }
 
     @Test
+    void toolIsDueOneTickBeforeTheBreakFinishes() {
+        var progress = new Speedmine.MiningProgress();
+        assertFalse(progress.reachedNextTick(1, 0.7), "No break before START.");
+        progress.start(0, 0.006f, 20);
+        progress.advance(1_000_000_000L, 0.006f, 20, false);
+        assertFalse(progress.reachedNextTick(0.0233, 0.7), "Obsidian with Efficiency V needs 30 ticks.");
+        progress.advance(1_450_000_000L, 0.006f, 20, false);
+        assertTrue(progress.reachedNextTick(0.0233, 0.7));
+    }
+
+    @Test
     void pausedMiningKeepsCountingServerTicks() {
         var progress = new Speedmine.MiningProgress();
         progress.start(0, 0.1f, 20);
@@ -459,42 +470,45 @@ class SpeedmineTest {
     }
 
     @Test
-    void sameTickHoldsThroughBreakButNotConfirmation() {
-        assertFalse(Speedmine.SwapMode.SameTick.shouldRelease(0, true, false, false, 0), "Efficiency needs the tool through a server player tick.");
-        assertTrue(Speedmine.SwapMode.SameTick.shouldRelease(0, false, true, true, 0));
+    void sameTickHoldsOnlyForTheFinishingTick() {
+        var mode = Speedmine.SwapMode.SameTick;
+        assertTrue(mode.shouldRelease(0, true, false, false, false, 0), "A slow break gives the slot back until its last tick.");
+        assertFalse(mode.shouldRelease(0, true, true, false, false, 0), "Efficiency needs the tool through a server player tick.");
+        assertTrue(mode.shouldRelease(0, false, false, true, true, 0), "No wait for confirmation.");
     }
 
     @Test
-    void endOfTickHoldsThroughBreakButNotConfirmation() {
-        assertFalse(Speedmine.SwapMode.EndOfTick.shouldRelease(0, true, false, false, 0));
-        assertTrue(Speedmine.SwapMode.EndOfTick.shouldRelease(0, false, true, true, 0));
+    void endOfTickHoldsOnlyForTheFinishingTick() {
+        var mode = Speedmine.SwapMode.EndOfTick;
+        assertTrue(mode.shouldRelease(0, true, false, false, false, 0));
+        assertFalse(mode.shouldRelease(0, true, true, false, false, 0));
     }
 
     @Test
     void keepSpansThreeIdleTicksAndConsecutiveReplacements() {
         var mode = Speedmine.SwapMode.Keep;
-        assertFalse(mode.shouldRelease(0, false, false, false, 0));
-        assertFalse(mode.shouldRelease(2, false, false, false, 2), "A short pause between blocks keeps the tool's Efficiency on the server.");
-        assertFalse(mode.shouldRelease(1, false, true, false, 1));
-        assertFalse(mode.shouldRelease(5, false, true, false, 3), "TPS throttling must not release a queued rebreak.");
-        assertFalse(mode.shouldRelease(0, false, false, false, 0), "Another STOP renews the hold.");
-        assertTrue(mode.shouldRelease(3, false, false, false, 3));
+        assertFalse(mode.shouldRelease(0, false, false, false, false, 0));
+        assertFalse(mode.shouldRelease(2, false, false, false, false, 2), "A short pause between blocks keeps the tool's Efficiency on the server.");
+        assertFalse(mode.shouldRelease(1, false, false, true, false, 1));
+        assertFalse(mode.shouldRelease(5, false, false, true, false, 3), "TPS throttling must not release a queued rebreak.");
+        assertFalse(mode.shouldRelease(0, false, false, false, false, 0), "Another STOP renews the hold.");
+        assertTrue(mode.shouldRelease(3, false, false, false, false, 3));
     }
 
     @Test
     void keepDoesNotWaitForServerButRetainsActiveMining() {
         var mode = Speedmine.SwapMode.Keep;
-        assertTrue(mode.shouldRelease(3, false, false, true, 0));
-        assertFalse(mode.shouldRelease(10, true, false, false, 0));
+        assertTrue(mode.shouldRelease(3, false, false, false, true, 0));
+        assertFalse(mode.shouldRelease(10, true, false, false, false, 0));
     }
 
     @Test
     void confirmationModePreservesServerWaitAndIdleGrace() {
         var mode = Speedmine.SwapMode.ToolHold;
-        assertFalse(mode.shouldRelease(100, false, false, true, 3));
-        assertFalse(mode.shouldRelease(100, true, false, false, 3));
-        assertFalse(mode.shouldRelease(100, false, false, false, 2));
-        assertTrue(mode.shouldRelease(100, false, false, false, 3));
+        assertFalse(mode.shouldRelease(100, false, false, false, true, 3));
+        assertFalse(mode.shouldRelease(100, true, false, false, false, 3));
+        assertFalse(mode.shouldRelease(100, false, false, false, false, 2));
+        assertTrue(mode.shouldRelease(100, false, false, false, false, 3));
     }
 
     @ParameterizedTest
@@ -502,9 +516,9 @@ class SpeedmineTest {
     void normalBreaksHoldThroughSecondaryValidationInEveryMode(Speedmine.SwapMode selected) {
         var normal = selected.forBreak(false, false);
         assertEquals(Speedmine.SwapMode.ToolHold, normal);
-        assertFalse(normal.shouldRelease(20, true, false, false, 3), "The secondary still needs a server tick with its tool.");
-        assertFalse(normal.shouldRelease(20, false, false, true, 3), "Client prediction is not confirmation.");
-        assertTrue(normal.shouldRelease(20, false, false, false, 3));
+        assertFalse(normal.shouldRelease(20, true, false, false, false, 3), "The secondary still needs a server tick with its tool.");
+        assertFalse(normal.shouldRelease(20, false, false, false, true, 3), "Client prediction is not confirmation.");
+        assertTrue(normal.shouldRelease(20, false, false, false, false, 3));
     }
 
     @ParameterizedTest

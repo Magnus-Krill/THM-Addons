@@ -801,7 +801,7 @@ public class HighwayBuilderTHM extends Module {
         .name("kitbot-restock")
         .description("Allows restock tasks to order kits from KitBot1.")
         .defaultValue(false)
-        .visible(() -> mc.player != null && !isNovice(mc.player.getName().getString()))
+        .visible(this::kitbotAllowed)
         .build()
     );
 
@@ -897,7 +897,7 @@ public class HighwayBuilderTHM extends Module {
         .name("restock-secondary-source-order")
         .description("Which external restock source to try first.")
         .defaultValue(RestockSecondarySourceOrder.EnderChestThenKitBot)
-        .visible(() -> mc.player != null && !isNovice(mc.player.getName().getString()))
+        .visible(this::kitbotAllowed)
         .build()
     );
 
@@ -2993,7 +2993,7 @@ public class HighwayBuilderTHM extends Module {
         long timestamp = Math.max(lastStatusTimestamp + 1, generateTimestamp());
         lastStatusTimestamp = timestamp;
         String statusMessage = String.format(Locale.ROOT, "%s:%s:%d:%d:%d%s:route=%s",
-            playerName, dir, blocksBroken, blocksPlaced, timestamp, apiModeSuffix(mode), route);
+            playerName, dir, blocksBroken, blocksPlaced, timestamp, apiModeSuffix(mode), AxisViewer.reportRoute(route, x, z, dir));
         if (!loop.isEmpty()) statusMessage += ":loop=" + loop + (saveLoop ? ",save" : "");
         sendStatus(statusMessage);
         return true;
@@ -3132,6 +3132,22 @@ public class HighwayBuilderTHM extends Module {
         if (!MANAGED_SPEEDMINE_SETTING_ENABLED && speedmine.get()) speedmine.set(false);
         if (!manageThmHwyMonitor.get() && fallSaveAirPlace.get()) fallSaveAirPlace.set(false);
         enforceCreativeStatisticsGuard();
+        disableKitbotForNovice();
+    }
+
+    /** Novices get no KitBot Integration. An unknown rank keeps the settings, so a slow member fetch never wipes them. */
+    private boolean kitbotAllowed() {
+        return !isNovice(getSaveName());
+    }
+
+    private void disableKitbotForNovice() {
+        if (kitbotAllowed()) return;
+        for (Setting<?> setting : sgKitBotIntegration) {
+            if (setting instanceof BoolSetting toggle && toggle.get()) toggle.set(false);
+        }
+        if (restockSecondarySourceOrder.get() != RestockSecondarySourceOrder.EnderChestThenKitBot) {
+            restockSecondarySourceOrder.set(RestockSecondarySourceOrder.EnderChestThenKitBot);
+        }
     }
 
     /**
@@ -3196,15 +3212,6 @@ public class HighwayBuilderTHM extends Module {
                 packetBudget.set(true);
                 useBreakSpeedMultiplier.set(false);
                 breakSpeedMultiplier.set(1.465);
-                if (isNovice(mc.player.getName().toString())) {
-                    kitbotRestock.set(true);
-                    kitbotEChestRestockAmount.set(6);
-                    kitbotPickaxeRestock.set(false);
-                    kitbotPickaxeRestockAmount.set(1);
-                    kitbotEChestRestockKit.set(KitbotEChestRestockKit.Echest);
-                    kitbotPickaxeRestockKit.set(KitbotPickaxeRestockKit.Pickaxe);
-
-                }
             }
             case HighwayDigging -> {
                 width.set(5);
@@ -3227,6 +3234,7 @@ public class HighwayBuilderTHM extends Module {
                 speedmine.set(true);
             }
         }
+        disableKitbotForNovice();
     }
 
     @Override
@@ -3572,7 +3580,7 @@ public class HighwayBuilderTHM extends Module {
             } else if (restockingAtStop || KitbotFrontend.hasActiveWindow()) {
                 info("Skipping finish $update while restock or another KitBot request is active.");
             } else if (!isOnKitbotUpdateHighway()) {
-                info("Skipping finish $update outside an outbound main highway.");
+                info("Skipping finish $update outside a main highway.");
             } else if (isAtHighwayEnd()) {
                 String kitbotDir = directionToKitbotCommand(dir);
                 if (kitbotDir != null && mc.player != null && mc.level != null) {
@@ -4127,9 +4135,10 @@ public class HighwayBuilderTHM extends Module {
         if (dir == null) return null;
 
         boolean digging = inferDugModeForUpdate(false, false);
-
         String base = THMUtils.highwayCode(dir);
-
+        String axis = mc.player == null ? null : THMUtils.getCurrentHighway(mc.player.getX(), mc.player.getZ(), true, dir);
+        // Paving toward spawn updates the axis's border-started home; every axis is already dug.
+        if (axis != null && !axis.equals(base)) return digging ? null : "back" + axis;
         return digging ? "dug" + base : base;
     }
 
@@ -4181,13 +4190,12 @@ public class HighwayBuilderTHM extends Module {
 
     private boolean isOnKitbotUpdateHighway() {
         return mc.player != null && mc.level != null && !isNot6B6T()
-            && isOutboundMainHighway(mc.player.getX(), mc.player.getZ(), mc.level.dimension() == Level.NETHER, dir);
+            && isKitbotUpdateHighway(mc.player.getX(), mc.player.getZ(), mc.level.dimension() == Level.NETHER, dir);
     }
 
-    static boolean isOutboundMainHighway(double x, double z, boolean nether, HorizontalDirection direction) {
-        if (!nether) return false;
-        String highway = THMUtils.getCurrentHighway(x, z, true, direction);
-        return highway != null && highway.equals(THMUtils.highwayCode(direction));
+    // Either way along a main highway: toward spawn updates the axis's border-started home.
+    static boolean isKitbotUpdateHighway(double x, double z, boolean nether, HorizontalDirection direction) {
+        return nether && THMUtils.getCurrentHighway(x, z, true, direction) != null;
     }
 
     private void sendKitbotPeriodicUpdate() {
@@ -5656,6 +5664,8 @@ public class HighwayBuilderTHM extends Module {
         tickPacketChoke();
         if (catchUpPacing.get() && mc.level != null) catchUpTickPacer.record(System.nanoTime());
         if (mc.player == null || mc.level == null) return;
+        // The member list can finish loading after activation.
+        disableKitbotForNovice();
         long rateNow = System.nanoTime();
         if (packetDigLevel != mc.level) {
             pendingPacketDigs.clear();
@@ -7025,6 +7035,7 @@ public class HighwayBuilderTHM extends Module {
 
     public void loadSettingsSnapshot(CompoundTag tag) {
         settings.fromTag(migratePacingSettings(migrateRenamedSettings(tag)));
+        disableKitbotForNovice();
     }
 
     public static CompoundTag migratePacingSettings(CompoundTag source) {
@@ -8511,12 +8522,14 @@ public class HighwayBuilderTHM extends Module {
 
     public Settings settingsView() {
         THMSystem system = THMSystem.get();
-        if (system == null) return settings;
+        boolean kitbot = kitbotAllowed();
+        if (system == null && kitbot) return settings;
 
         // Keep the shared token out of module presets and exports.
         Settings view = new Settings();
         for (SettingGroup group : settings) {
-            if (group != sgStatistics) {
+            if (group == sgKitBotIntegration && !kitbot) continue;
+            if (group != sgStatistics || system == null) {
                 view.groups.add(group);
                 continue;
             }
@@ -12479,7 +12492,8 @@ public class HighwayBuilderTHM extends Module {
                             String server = mc.getCurrentServer() != null ? ServerAddress.parseString(mc.getCurrentServer().ip).getHost() : "singleplayer"; // ":port" would shift the report fields
                             String dimension = manualPause != null ? manualPause.dimension()
                                 : continuity != null ? continuity.dimension() : mc.level.dimension().identifier().toString();
-                            String route = AxisViewer.highwayRoute(start, end, dimension.equals("minecraft:the_nether"), dir);
+                            String route = AxisViewer.reportRoute(AxisViewer.highwayRoute(start, end, dimension.equals("minecraft:the_nether"), dir),
+                                start.x, start.z, dir);
                             String statsMessageapi = String.format(Locale.ROOT, "%s:%s:%.0f:%s:%s:%s:%s%s:route=%s",
                                 playerName,
                                 server,

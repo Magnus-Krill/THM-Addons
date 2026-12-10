@@ -261,6 +261,11 @@ public class AxisViewer extends Module {
         return isOnGridLine(x, z, direction) ? "grid" : "other";
     }
 
+    // Main-highway work heading toward spawn reports as back; KitBot files it under its axis.
+    static String reportRoute(String route, double x, double z, HorizontalDirection direction) {
+        return route.equals("main") && (x - 0.5) * direction.offsetX + (z - 0.5) * direction.offsetZ < 0 ? "back" : route;
+    }
+
     static boolean isOfficialLoop(String route) {
         boolean ring = route.startsWith("ring-");
         if (!ring && !route.startsWith("diamond-")) return false;

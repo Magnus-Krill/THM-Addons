@@ -34,6 +34,7 @@ Write the release body for the next THM Addons release and **print it in chat as
 ## ⚠️ Breaking            <- only if something needs user action (renamed setting, lost config)
 ## <Area>                 <- New / PvP / Mining / Highway Builder / GUI — only areas that changed
 ## Misc                   <- dependency bumps, chores; one line each
+## Contributors           <- always when PRs were merged; @-mention each PR author
 
 **Full changelog:** https://github.com/Leonn170709/THM-Addons/compare/<since>...<new-tag>
 ```
@@ -46,3 +47,6 @@ Write the release body for the next THM Addons release and **print it in chat as
   it doesn't go in. Skip pure-internal commits entirely.
 - Group by area, not by commit. Several commits fixing one thing are one bullet.
 - Anything that resets a setting or needs a re-entered value goes in **⚠️ Breaking** at the top.
+- **Credits come first in priority.** @-mention the author of every pull request merged in the range
+  (`gh pr list --state merged --search "merged:>=<since-date>"`) with their PRs linked, both on the
+  bullet for their change and under Contributors.

@@ -44,7 +44,7 @@ The first time `HighwayBuilding` or `HighwayDigging` is applied, it starts from 
 | Profile | Initial public seed values |
 | --- | --- |
 | `None` | No forced changes; preserves the current HighwayBuilder configuration. |
-| `HighwayBuilding` | Width `5`, height `3`, `Replace` floor, railings and mine-above-railings enabled, Obsidian placement, Highway Monitor management when Baritone is installed, plus the proven paving setup: THM speed `4.98`, `blocks-per-tick` `6.96`, `save-pickaxes` `0`, `place-range` `5.4`, `placements-per-tick` `1.0`, `break-speed-multiplier` `1.465`, egap food restock at `14`, ender-chest search on with `11` saved, stats webhook+API on, KitBot restock with `6` ender chests (KitBotThenEnderChest). |
+| `HighwayBuilding` | Width `5`, height `3`, `Replace` floor, railings and mine-above-railings enabled, Obsidian placement, Highway Monitor management when Baritone is installed, plus the proven paving setup: THM speed `4.98`, `blocks-per-tick` `6.96`, `save-pickaxes` `0`, `place-range` `5.4`, `placements-per-tick` `1.0`, `break-speed-multiplier` `1.465`, egap food restock at `14`, ender-chest search on with `11` saved, stats webhook+API on, `KitBotThenEnderChest` source order and KitBot updates on. |
 | `HighwayDigging` | Width `5`, height `4`, `Replace` floor, railings and mine-above-railings enabled, Netherrack/Basalt/Blackstone/Soul Soil placement, and Highway Monitor management enabled when Baritone is installed. |
 
 After that first seed, each profile loads its own saved values rather than reapplying defaults. The `toggle-modules` setting defaults to `true`; when enabled, **Apply Profile** also activates HighwayBuilder if it is currently off.
@@ -60,6 +60,8 @@ With `Manage-hotbar` enabled, HighwayBuilder defaults to food in slot 5, trash b
 `keep-trash-block-stacks` counts hotbar and main-inventory stacks together. A limit of `1` keeps one trash block stack across both. Protected items remain excluded from trash cleanup.
 
 Carried shulkers are checked before external restock sources. Exhausting loose ender chests does not hide ender chests still inside shulkers; `search-shulkers` and `mine-ender-chests` must be enabled to use them for obsidian.
+
+THM Novices do not see the KitBot Integration group. HighwayBuilder turns its toggles off and resets the source order to `EnderChestThenKitBot`, including after loading a preset or profile. An unknown rank, for example before the member list loads, leaves the settings unchanged.
 
 KitBot orders for ender chests or obsidian always check your inventory first. `EnderChestThenKitBot` also checks the ender chest bank before ordering. `KitBotThenEnderChest` skips the bank for these orders, including after a failed order. If stock remains or the bank still needs checking, the builder reopens local source selection through bounded restock recovery instead of immediately disconnecting. Existing recovery limits still stop persistent failures.
 
@@ -236,11 +238,11 @@ migrate in module configs, Highway Profiles and custom presets.
 
 | Setting | Default / Options | What to change it for |
 | --- | --- | --- |
-| `kitbot-update-on-finish` | `true` | Updates the outbound main highway or saves official loop progress when building stops. |
-| `kitbot-periodic-update` | `true` | Updates the outbound main highway or checkpoints official loop progress while building. |
+| `kitbot-update-on-finish` | `true` | Updates the main highway (or its border-started home toward spawn) or saves official loop progress when building stops. |
+| `kitbot-periodic-update` | `true` | Updates the main highway (or its border-started home toward spawn) or checkpoints official loop progress while building. |
 | `kitbot-update-interval-minutes` | `30`, range `30-60` | Minutes between automatic updates (minimum 30 so KitBot1 is not flooded). Changing it restarts the countdown unless an update is pending. The countdown uses real time and survives relogs; it only starts fresh after the builder was inactive for more than 10 minutes. |
 
-Main-road updates share KitBot Frontend's request window with kit orders and require an outbound main axis or diagonal.
+Main-road updates share KitBot Frontend's request window with kit orders and require a main axis or diagonal. Building toward spawn updates the border-started home, such as `backE`.
 The add-on detects approved Nether rings and diamonds from your building position and direction.
 Send-Status reports the measured part of the leg.
 Use `$update` to let KitBot read your latest authenticated mode and route. For a main highway, KitBot checks your position after teleporting to choose the axis.
@@ -393,8 +395,8 @@ Vanilla 26.2 clamps the client request to a server-side minimum of 2 and retains
 
 | Setting | Default / Range / Options | Visible when | Behavior |
 | --- | --- | --- | --- |
-| `kitbot-update-on-finish` | `true` | Always | Updates the outbound main highway or saves official loop progress when building stops. |
-| `kitbot-periodic-update` | `true` | Always | Updates the outbound main highway or checkpoints official loop progress. |
+| `kitbot-update-on-finish` | `true` | Always | Updates the main highway (or its border-started home toward spawn) or saves official loop progress when building stops. |
+| `kitbot-periodic-update` | `true` | Always | Updates the main highway (or its border-started home toward spawn) or checkpoints official loop progress. |
 | `kitbot-update-interval-minutes` | `30`, range `30-60` | `kitbot-periodic-update` is on | Minutes between automatic updates; real-time countdown that survives relogs. |
 
 ### THM-HighwayBuilder: Experimental

@@ -735,9 +735,9 @@ public class Speedmine extends Module {
         } else if (validationSlot != -1) holdTool(validationSlot);
         else {
             boolean keeps = swapMode.get() == SwapMode.Keep || swapMode.get() == SwapMode.ToolHold;
-            // The server applies Efficiency in its player tick, so every mode holds the tool through a break in progress.
-            if (primary != null && (primary.started || keeps)) holdTool(primary.startSlot);
-            else if (secondary != null) holdTool(secondary.startSlot);
+            // The server applies Efficiency in its player tick, so the tool must be held one tick before a break finishes.
+            if (primary != null && (keeps || primary.dueNextTick())) holdTool(primary.startSlot);
+            else if (secondary != null && (keeps || secondary.dueNextTick())) holdTool(secondary.startSlot);
             else if (swapMode.get() == SwapMode.SameTick) releaseHeldSlot();
             else if (keeps && heldSlot != -1 && !pendingBreaks.isEmpty()) holdTool(heldSlot);
         }
@@ -786,7 +786,8 @@ public class Speedmine extends Module {
         idleTicks = mining || pending ? 0 : Math.min(IDLE_RELEASE_TICKS, idleTicks + 1);
         // Check after this tick's placements before releasing the keep-mode hold.
         SwapMode mode = validationToolSlot() != -1 ? SwapMode.ToolHold : swapMode.get();
-        if (mode.shouldRelease(clientTick - lastMiningActionTick, mining, replacement, pending, idleTicks)) releaseHeldSlot();
+        boolean finishing = primary != null && primary.dueNextTick() || secondary != null && secondary.dueNextTick();
+        if (mode.shouldRelease(clientTick - lastMiningActionTick, mining, finishing, replacement, pending, idleTicks)) releaseHeldSlot();
     }
 
     @EventHandler
@@ -1704,9 +1705,9 @@ public class Speedmine extends Module {
             return instant || primedRebreak ? this : ToolHold;
         }
 
-        boolean shouldRelease(long ticksSinceAction, boolean mining, boolean replacement, boolean pending, int idleTicks) {
+        boolean shouldRelease(long ticksSinceAction, boolean mining, boolean finishing, boolean replacement, boolean pending, int idleTicks) {
             return switch (this) {
-                case SameTick, EndOfTick -> !mining;
+                case SameTick, EndOfTick -> !finishing;
                 case Keep -> !mining && !replacement && ticksSinceAction >= IDLE_RELEASE_TICKS;
                 case ToolHold -> !mining && !pending && idleTicks >= IDLE_RELEASE_TICKS;
             };
@@ -1785,6 +1786,10 @@ public class Speedmine extends Module {
             return damage(0) >= threshold;
         }
 
+        boolean reachedNextTick(double delta, double threshold) {
+            return started && delta * (ticks + 2) >= threshold;
+        }
+
         double renderFraction(long now, double threshold) {
             // Extrapolate at most one client tick without changing mining work.
             return Math.clamp(damage(Math.clamp(now - lastNs, 0, 50_000_000L) * ticksPerNs) / threshold, 0, 1);
@@ -1852,6 +1857,16 @@ public class Speedmine extends Module {
         }
 
         private float calcDelta() {
+            return calcDelta(false);
+        }
+
+        /** Whether holding the tool from now lets the server finish this break next tick. */
+        private boolean dueNextTick() {
+            return started && timing.reachedNextTick(calcDelta(true), isPrimary ? breakThreshold.get() : 1);
+        }
+
+        /** {@code held}: as if the tool had been held through a server tick. */
+        private float calcDelta(boolean held) {
             if (mc.player == null || mc.level == null) return 0;
             if (hardness <= 0) return hardness == 0f ? Float.MAX_VALUE : 0f;
 
@@ -1863,7 +1878,7 @@ public class Speedmine extends Module {
 
             if (!tool.isEmpty() && speed > 1.0f) {
                 // The server applies Efficiency in its player tick, so a tool swapped in this tick still has the old item's.
-                int effLevel = efficiency(attributeItem);
+                int effLevel = efficiency(held ? tool : attributeItem);
                 if (toolLatencyCheck.get()) effLevel = toolLatency.minimum(System.nanoTime(), toolLatencyWindow(), effLevel);
                 if (effLevel > 0) speed += effLevel * effLevel + 1;
             }

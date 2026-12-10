@@ -1014,7 +1014,15 @@ public class KitbotFrontend extends Module {
         DugNorthEast("dugNE"),
         DugSouthEast("dugSE"),
         DugSouthWest("dugSW"),
-        DugNorthWest("dugNW");
+        DugNorthWest("dugNW"),
+        BackWest("backW"),
+        BackEast("backE"),
+        BackNorth("backN"),
+        BackSouth("backS"),
+        BackNorthEast("backNE"),
+        BackSouthEast("backSE"),
+        BackSouthWest("backSW"),
+        BackNorthWest("backNW");
 
         public final String command;
 
@@ -1034,24 +1042,9 @@ public class KitbotFrontend extends Module {
 
         @Override
         public String description() {
-            return switch (this) {
-                case West -> "Use the west highway.";
-                case DugWest -> "Use the dug west highway.";
-                case East -> "Use the east highway.";
-                case DugEast -> "Use the dug east highway.";
-                case North -> "Use the north highway.";
-                case DugNorth -> "Use the dug north highway.";
-                case South -> "Use the south highway.";
-                case DugSouth -> "Use the dug south highway.";
-                case NorthEast -> "Use the northeast highway.";
-                case DugNorthEast -> "Use the dug northeast highway.";
-                case SouthEast -> "Use the southeast highway.";
-                case DugSouthEast -> "Use the dug southeast highway.";
-                case SouthWest -> "Use the southwest highway.";
-                case DugSouthWest -> "Use the dug southwest highway.";
-                case NorthWest -> "Use the northwest highway.";
-                case DugNorthWest -> "Use the dug northwest highway.";
-            };
+            String axis = name().replaceFirst("^(Dug|Back)", "").toLowerCase(Locale.ROOT);
+            return "Use the " + (name().startsWith("Dug") ? "dug " : "") + axis + " highway"
+                + (name().startsWith("Back") ? " paved from the border." : ".");
         }
     }
 

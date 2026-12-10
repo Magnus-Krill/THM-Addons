@@ -111,6 +111,14 @@ class AxisViewerTest {
     }
 
     @Test
+    void reportsMainHighwayWorkTowardSpawnAsBack() {
+        assertEquals("back", AxisViewer.reportRoute("main", 29_000_000.5, 0.5, HorizontalDirection.West));
+        assertEquals("main", AxisViewer.reportRoute("main", 29_000_000.5, 0.5, HorizontalDirection.East));
+        assertEquals("back", AxisViewer.reportRoute("main", -20_000.5, 20_000.5, HorizontalDirection.NorthEast));
+        assertEquals("ring-62500", AxisViewer.reportRoute("ring-62500", 62500.5, 1000.5, HorizontalDirection.North));
+    }
+
+    @Test
     void detectsAnApprovedDiamondAcrossTheFullRoadWidth() {
         var direction = HorizontalDirection.SouthEast;
         var start = new Vec3(373.5, 120, -632.5);
