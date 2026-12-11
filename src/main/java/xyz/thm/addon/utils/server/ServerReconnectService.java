@@ -445,6 +445,8 @@ public final class ServerReconnectService {
         synchronized (lock) {
             if (!armed) return;
             joinedSinceArm = true;
+            // Modules arm inside GameLeftEvent after a kick, too late for onGameLeft to count the disconnect.
+            disconnectObservedSinceArm = true;
             if (stage == ReconnectStage.DISARMED) stage = ReconnectStage.AWAITING_RECONNECT;
             stageEnteredAtMs = System.currentTimeMillis();
             lastAwaitingDiagnosticAtMs = 0L;

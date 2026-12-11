@@ -16487,6 +16487,7 @@ public class HighwayBuilderTHM extends Module {
 
                 if (!b.mc.player.containerMenu.getCarried().isEmpty()) {
                     completionDelayStarted = false;
+                    if (InventoryManager.clickBudget(2) < 2) return;
                     if (handleCursorStack(b)) {
                         timer = b.inventoryDelay.get();
                         // True also covers a preserved stack, so only an emptied cursor is progress.
@@ -16667,9 +16668,11 @@ public class HighwayBuilderTHM extends Module {
             }
 
             private boolean dropDirectTrashBatch(HighwayBuilderTHM b) {
-                int maxActions = Math.min(b.fastRestock.get() ? Integer.MAX_VALUE : MAX_DIRECT_TRASH_DROPS_PER_PASS, b.mc.player.getInventory().getNonEquipmentItems().size());
+                int maxActions = InventoryManager.clickBudget(Math.min(b.fastRestock.get() ? Integer.MAX_VALUE : MAX_DIRECT_TRASH_DROPS_PER_PASS, b.mc.player.getInventory().getNonEquipmentItems().size()));
                 boolean onlySkippedTrashRemains = false;
                 droppedInBatch = false;
+                // A drop the limiter cancels still empties the client slot, leaving the trash on the server.
+                if (maxActions <= 0) return true;
 
                 for (int actions = 0; actions < maxActions; ) {
                     refreshProtectedTrashSlots(b);
