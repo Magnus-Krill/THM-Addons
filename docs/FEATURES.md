@@ -41,6 +41,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - `shulker-overview` — Shows the dominant contents on shulker item icons, with a bounded component cache.
 - `offhand` — Meteor Offhand with main-hand item whitelist and blocklist modes for swaps.
 - `block-esp` — Meteor BlockESP with cached per-chunk meshes and a faster chunk search.
+- `better-tab` — Meteor BetterTab with scale, auto-scale that fits every player on screen, smooth opening, friends-only or THM-members-only view, sorting, text-ping colors, hidden ping, offline-mode heads and a cached tab list. Extras based on [Open Zio](https://git.spectrum.best/SpectrumDevs/open-zio)'s ExtraTab.
 - `offhand-manager` — Automatically manages your offhand (optimized for highway work).
 - `chest-tracker` — Track items in containers.
 - `paket-limiter` — Limits outgoing packets per tick with a bypass list.

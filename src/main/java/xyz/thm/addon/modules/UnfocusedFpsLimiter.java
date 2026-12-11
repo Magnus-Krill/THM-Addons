@@ -21,12 +21,10 @@ import meteordevelopment.meteorclient.settings.Setting;
 import meteordevelopment.meteorclient.settings.SettingGroup;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.orbit.EventHandler;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.OptionInstance;
 import net.minecraft.sounds.SoundSource;
 import xyz.thm.addon.THMAddon;
 
-import java.util.Objects;
 
 public class UnfocusedFpsLimiter extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
@@ -59,63 +57,38 @@ public class UnfocusedFpsLimiter extends Module {
         .build()
     );
 
-    private int originalFps;
-    private Double originalMasterVolume;
+    // Master volume from before the window lost focus; null while focused.
+    private Double restoreVolume;
 
     public UnfocusedFpsLimiter() {
         super(THMAddon.MAIN, "unfocused-fps", "Limits the FPS and optionally sound when the game is unfocused or not the main task.");
     }
 
-    @Override
-    public void onActivate() {
-        Minecraft mc = Minecraft.getInstance();
-        originalFps = mc.options.framerateLimit().get();
-        if (limitSound.get()) {
-            originalMasterVolume = mc.options.getSoundSourceOptionInstance(SoundSource.MASTER).get();
-        }
+    // Caps the effective limit only, so the framerate option itself stays editable.
+    public int limit(int fps) {
+        return isActive() && !mc.isWindowActive() ? Math.min(fps, unfocusedFps.get()) : fps;
     }
 
     @Override
     public void onDeactivate() {
-        Minecraft mc = Minecraft.getInstance();
-        mc.options.framerateLimit().set(originalFps);
-        if (limitSound.get() && originalMasterVolume != null) {
-            mc.options.getSoundSourceOptionInstance(SoundSource.MASTER).set(originalMasterVolume);
-        }
+        restoreVolume();
     }
 
     @EventHandler
     private void onTick(TickEvent.Post event) {
-        Minecraft mc = Minecraft.getInstance();
-
-        if (isWindowFocused()) {
-            // Window Focused
-            if (mc.options.framerateLimit().get() != originalFps) {
-                mc.options.framerateLimit().set(originalFps);
-            }
-            if (limitSound.get() && originalMasterVolume != null) {
-                OptionInstance<Double> soundOption = mc.options.getSoundSourceOptionInstance(SoundSource.MASTER);
-                if (!soundOption.get().equals(originalMasterVolume)) {
-                    soundOption.set(originalMasterVolume);
-                }
-            }
-        } else {
-            // Window not focused
-            if (!Objects.equals(mc.options.framerateLimit().get(), unfocusedFps.get())) {
-                mc.options.framerateLimit().set(unfocusedFps.get());
-            }
-            if (limitSound.get()) {
-                OptionInstance<Double> soundOption = mc.options.getSoundSourceOptionInstance(SoundSource.MASTER);
-                double targetVolume = soundVolume.get() / 100.0;
-                double currentVolume = soundOption.get();
-                if (Math.abs(currentVolume - targetVolume) > 0.01) {
-                    soundOption.set(targetVolume);
-                }
-            }
+        if (mc.isWindowActive() || !limitSound.get()) {
+            restoreVolume();
+            return;
         }
+        OptionInstance<Double> master = mc.options.getSoundSourceOptionInstance(SoundSource.MASTER);
+        if (restoreVolume == null) restoreVolume = master.get();
+        double target = soundVolume.get() / 100.0;
+        if (Math.abs(master.get() - target) > 0.01) master.set(target);
     }
 
-    private boolean isWindowFocused() {
-        return Minecraft.getInstance().isWindowActive();
+    private void restoreVolume() {
+        if (restoreVolume == null) return;
+        mc.options.getSoundSourceOptionInstance(SoundSource.MASTER).set(restoreVolume);
+        restoreVolume = null;
     }
 }
