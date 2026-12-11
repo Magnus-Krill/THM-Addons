@@ -53,7 +53,7 @@ public class BetterTabMixin extends Module {
     private void thmAddon$addFastTabSetting(CallbackInfo ci) {
         FastTab.enabled = settings.getDefaultGroup().add(new BoolSetting.Builder()
             .name("fast-tab")
-            .description("Caches the tab list to stop FPS drops with many players.")
+            .description("Speeds up the tab list and GUI layering to stop FPS drops with many players.")
             .defaultValue(true)
             .build()
         );

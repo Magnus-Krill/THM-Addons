@@ -223,6 +223,7 @@ Meteor Scaffold is unmodified. The budget reserves complete placement transactio
 **Optional utilities:** `ShulkerOverview` uses `RenderUtilsTHM.renderItemBadge` and bounds its component cache. AutoArmor mending rotation, AutoTotem pop refill and Speedmine tool-latency checks are opt-in. AutoTool's default-off `inventory-switch` stages tools through `DeepSwapManager` and restores them once mining stops.
 
 **Meteor BetterTab:** `BetterTabMixin` adds the Extra group; `utils/ExtraTab` holds its settings. `PlayerListHudMixin` scales the overlay through the GUI pose and lays out for the scaled width. Auto scale lifts the size limit, overrides vanilla's and Meteor's columns at the first header read, and sizes each column to its longest name. Filtering and sorting replace vanilla's comparator before Meteor's size limit.
+With `fast-tab`, `GuiRenderStateMixin` finds an element's GUI layer through `utils/StratumIndex` instead of walking every layer; tab rows that overlap by a pixel stack hundreds of layers. `thm-addon.classtweaker` opens `GuiRenderState$Node`.
 
 **Meteor Offhand:** `OffhandMixin` adds `held-item-filter`: Off, Only when holding, or Only when not holding. `held-items` supplies the whitelist/blocklist. Filtering includes Offhand's totem swaps and releases its lock when blocked. `ModuleMixin` migrates the old toggle.
 

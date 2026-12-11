@@ -1,0 +1,4 @@
+classTweaker	v1	official
+
+# GuiRenderStateMixin, GuiRenderStateNodeMixin
+accessible class net/minecraft/client/renderer/state/gui/GuiRenderState$Node

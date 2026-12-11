@@ -26,6 +26,7 @@
   "mixins": [
     "thm-addon.mixins.json"
   ],
+  "accessWidener": "thm-addon.classtweaker",
   "custom": {
     "meteor-client:color": "0,255,255",
     "github:sha": "${gh_hash}",

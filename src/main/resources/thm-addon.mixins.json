@@ -20,6 +20,8 @@
     "DisconnectedScreenMixin",
     "GuiBackgroundMixin",
     "GuiItemRenderStateMixin",
+    "GuiRenderStateMixin",
+    "GuiRenderStateNodeMixin",
     "GuiScreenMixin",
     "HighwayBuilderCameraMixin",
     "HighwayBuilderEntityMixin",

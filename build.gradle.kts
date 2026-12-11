@@ -70,6 +70,7 @@ val startupClient = sourceSets.create("startupClient") {
 }
 
 loom {
+    accessWidenerPath = file("src/main/resources/thm-addon.classtweaker")
     mods {
         register("thm-addon") { sourceSet(sourceSets.main.get()) }
         register("thm-startup-test") { sourceSet(startupClient) }
