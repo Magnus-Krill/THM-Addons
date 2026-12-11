@@ -9916,7 +9916,7 @@ public class HighwayBuilderTHM extends Module {
     }
 
     private boolean safeCanBreak(BlockPos pos, BlockState state) {
-        if (!inBorder(pos)) return false;
+        if (!inBorder(pos) || holdsBackBorderFluid(pos)) return false;
         try {
             return BlockUtils.canBreak(pos, state);
         } catch (StackOverflowError ignored) {
@@ -9924,6 +9924,16 @@ public class HighwayBuilderTHM extends Module {
             if (state.isAir()) return false;
             return state.getDestroySpeed(mc.level, pos) >= 0.0f;
         }
+    }
+
+    // Fluid beyond the border can't be blocked by placing, so keep the block that holds it back.
+    private boolean holdsBackBorderFluid(BlockPos pos) {
+        for (Direction dir : Direction.values()) {
+            if (dir == Direction.DOWN) continue;
+            BlockPos neighbor = pos.relative(dir);
+            if (!inBorder(neighbor) && !mc.level.getFluidState(neighbor).isEmpty()) return true;
+        }
+        return false;
     }
 
     private boolean safeCanInstaBreak(BlockPos pos) {
