@@ -26,8 +26,6 @@ public final class KitbotChatCommandParser {
     private static final List<String> LOOP_UPDATES = List.of(
         "ringroad", "diamond", "dug/ringroad", "dug/diamond", "pave/ringroad", "pave/diamond");
     private static final java.util.regex.Pattern SHORT_RING = java.util.regex.Pattern.compile("(?:dug)?[1-9]\\d*(?:\\.\\d+)?[km]");
-    private static final List<String> ALL_DIRECTIONS = Arrays.stream(KitbotFrontend.Direction.values())
-        .map(direction -> direction.command).toList();
     private static final List<String> AMOUNTS = List.of(
         "1", "2", "3", "4", "5", "6", "7", "8",
         "9", "10", "11", "12", "13", "14", "15", "16"
@@ -36,8 +34,6 @@ public final class KitbotChatCommandParser {
     private static final String UPDATE_USAGE = "Usage: $update [direction or ring name] (e.g. dugN, dug1.25m).";
     private static final String KIT_USAGE = "Usage: $kit <kit> [amount].";
     private static final String SEND_USAGE = "Usage: $send <player> <kit> [amount].";
-
-    private static final Map<String, KitbotFrontend.Direction> ALL_DIRECTION_MAP = buildAllDirectionMap();
 
     private KitbotChatCommandParser() {}
 
@@ -65,7 +61,7 @@ public final class KitbotChatCommandParser {
     public record CommandRequest(
         CommandType type,
         KitbotFrontend.Mode mode,
-        KitbotFrontend.Direction direction,
+        String direction,
         KitbotKitCatalog.Kit kit,
         String playerName,
         int amount
@@ -95,10 +91,10 @@ public final class KitbotChatCommandParser {
     }
 
     public static ParseResult parse(String rawText, Collection<String> onlinePlayers) {
-        return parse(rawText, onlinePlayers, KitbotKitCatalog.getKits());
+        return parse(rawText, onlinePlayers, KitbotKitCatalog.getKits(), KitbotKitCatalog.getHighways());
     }
 
-    static ParseResult parse(String rawText, Collection<String> onlinePlayers, List<KitbotKitCatalog.Kit> kits) {
+    static ParseResult parse(String rawText, Collection<String> onlinePlayers, List<KitbotKitCatalog.Kit> kits, List<String> highways) {
         if (rawText == null) return new ParseResult(ParseStatus.UNRECOGNIZED, null, null);
 
         String trimmed = rawText.trim();
@@ -111,10 +107,10 @@ public final class KitbotChatCommandParser {
         String command = tokens[0].toLowerCase(Locale.ROOT);
 
         return switch (command) {
-            case "goto" -> parseDirectional(CommandType.Goto, KitbotFrontend.Mode.Goto, tokens, GOTO_USAGE);
+            case "goto" -> parseDirectional(CommandType.Goto, KitbotFrontend.Mode.Goto, tokens, GOTO_USAGE, highways);
             case "update" -> tokens.length == 1
                 ? new ParseResult(ParseStatus.VALID, new CommandRequest(CommandType.Update, KitbotFrontend.Mode.Update, null, null, null, 1), null)
-                : parseDirectional(CommandType.Update, KitbotFrontend.Mode.Update, tokens, UPDATE_USAGE);
+                : parseDirectional(CommandType.Update, KitbotFrontend.Mode.Update, tokens, UPDATE_USAGE, highways);
             case "kit" -> parseKit(tokens, kits);
             case "send" -> parseSend(tokens, onlinePlayers == null ? List.of() : onlinePlayers, kits);
             case "token" -> parseNoArg(CommandType.Token, KitbotFrontend.Mode.Token, tokens, "Usage: $token.");
@@ -124,10 +120,11 @@ public final class KitbotChatCommandParser {
     }
 
     public static Suggestions buildSuggestions(String fullText, int cursor, Collection<String> onlinePlayers) {
-        return buildSuggestions(fullText, cursor, onlinePlayers, KitbotKitCatalog.getKits());
+        return buildSuggestions(fullText, cursor, onlinePlayers, KitbotKitCatalog.getKits(), KitbotKitCatalog.getHighways());
     }
 
-    static Suggestions buildSuggestions(String fullText, int cursor, Collection<String> onlinePlayers, List<KitbotKitCatalog.Kit> kits) {
+    static Suggestions buildSuggestions(String fullText, int cursor, Collection<String> onlinePlayers,
+                                        List<KitbotKitCatalog.Kit> kits, List<String> highways) {
         if (fullText == null || fullText.isEmpty() || fullText.charAt(0) != '$') {
             return Suggestions.empty().join();
         }
@@ -136,7 +133,7 @@ public final class KitbotChatCommandParser {
         SuggestionState state = SuggestionState.from(fullText, safeCursor);
         if (!state.validPrefix()) return Suggestions.empty().join();
 
-        List<String> suggestions = suggest(state, onlinePlayers == null ? List.of() : onlinePlayers, kits);
+        List<String> suggestions = suggest(state, onlinePlayers == null ? List.of() : onlinePlayers, kits, highways);
         if (suggestions.isEmpty()) return Suggestions.empty().join();
 
         SuggestionsBuilder builder = new SuggestionsBuilder(fullText, state.currentTokenStart());
@@ -148,10 +145,10 @@ public final class KitbotChatCommandParser {
         return OnlinePlayers.getNames();
     }
 
-    private static ParseResult parseDirectional(CommandType type, KitbotFrontend.Mode mode, String[] tokens, String usage) {
+    private static ParseResult parseDirectional(CommandType type, KitbotFrontend.Mode mode, String[] tokens, String usage, List<String> highways) {
         if (tokens.length != 2) return new ParseResult(ParseStatus.INVALID, null, usage);
 
-        KitbotFrontend.Direction direction = ALL_DIRECTION_MAP.get(tokens[1].toLowerCase(Locale.ROOT));
+        String direction = KitbotKitCatalog.findHighway(highways, tokens[1]);
         if (direction == null) return new ParseResult(ParseStatus.INVALID, null, usage);
 
         return new ParseResult(ParseStatus.VALID, new CommandRequest(type, mode, direction, null, null, 1), null);
@@ -217,19 +214,11 @@ public final class KitbotChatCommandParser {
         return false;
     }
 
-    private static Map<String, KitbotFrontend.Direction> buildAllDirectionMap() {
-        Map<String, KitbotFrontend.Direction> map = new LinkedHashMap<>();
-        for (KitbotFrontend.Direction direction : KitbotFrontend.Direction.values()) {
-            map.put(direction.command.toLowerCase(Locale.ROOT), direction);
-        }
-        return map;
-    }
-
     private static List<String> kitLabels(List<KitbotKitCatalog.Kit> kits) {
         return kits.stream().map(KitbotKitCatalog.Kit::name).toList();
     }
 
-    private static List<String> suggest(SuggestionState state, Collection<String> onlinePlayers, List<KitbotKitCatalog.Kit> kits) {
+    private static List<String> suggest(SuggestionState state, Collection<String> onlinePlayers, List<KitbotKitCatalog.Kit> kits, List<String> highways) {
         List<String> complete = state.completeTokens();
         String current = state.currentToken();
 
@@ -237,7 +226,7 @@ public final class KitbotChatCommandParser {
 
         String command = complete.getFirst().toLowerCase(Locale.ROOT);
         return switch (command) {
-            case "goto", "update" -> suggestDirectional(state, command);
+            case "goto", "update" -> suggestDirectional(state, command, highways);
             case "kit" -> suggestKit(state, kits);
             case "send" -> suggestSend(state, onlinePlayers, kits);
             case "token", "claim" -> Collections.emptyList();
@@ -245,12 +234,12 @@ public final class KitbotChatCommandParser {
         };
     }
 
-    private static List<String> suggestDirectional(SuggestionState state, String command) {
+    private static List<String> suggestDirectional(SuggestionState state, String command, List<String> highways) {
         List<String> complete = state.completeTokens();
         String current = state.currentToken();
 
         if (complete.size() == 1) {
-            List<String> directions = matchIgnoreCasePrefix(ALL_DIRECTIONS, current);
+            List<String> directions = matchIgnoreCasePrefix(highways, current);
             if (command.equals("update")) directions.addAll(matchIgnoreCasePrefix(LOOP_UPDATES, current));
             return directions;
         }

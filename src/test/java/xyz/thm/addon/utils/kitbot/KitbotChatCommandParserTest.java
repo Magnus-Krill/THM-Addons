@@ -20,7 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import xyz.thm.addon.modules.KitbotFrontend;
 import xyz.thm.addon.utils.kitbot.KitbotChatCommandParser.CommandType;
 import xyz.thm.addon.utils.kitbot.KitbotChatCommandParser.FollowUpKind;
 import xyz.thm.addon.utils.kitbot.KitbotChatCommandParser.ParseResult;
@@ -36,9 +35,10 @@ class KitbotChatCommandParserTest {
         {"name":"echest","price":0.2},{"name":"future-kit","price":0}]}
         """);
     private static final List<String> ONLINE = List.of("Leonn170709", "DaReapsta");
+    private static final List<String> HIGHWAYS = KitbotKitCatalog.DEFAULT_HIGHWAYS;
 
     private static ParseResult parse(String text) {
-        return KitbotChatCommandParser.parse(text, ONLINE, KITS);
+        return KitbotChatCommandParser.parse(text, ONLINE, KITS, HIGHWAYS);
     }
 
     @ParameterizedTest
@@ -54,13 +54,14 @@ class KitbotChatCommandParserTest {
 
     @ParameterizedTest
     @CsvSource({
-        "$goto N, North",
-        "$goto n, North",
-        "$GOTO dugNE, DugNorthEast",
-        "  $goto   dugsw  , DugSouthWest",
-        "$ goto W, West",
+        "$goto N, N",
+        "$goto n, N",
+        "$GOTO dugNE, dugNE",
+        "  $goto   dugsw  , dugSW",
+        "$ goto W, W",
+        "$goto BACKDUGne, backdugNE",
     })
-    void parsesGotoDirections(String text, KitbotFrontend.Direction expected) {
+    void parsesGotoDirections(String text, String expected) {
         ParseResult r = parse(text);
         assertTrue(r.isValid(), r.errorMessage());
         assertEquals(CommandType.Goto, r.request().type());
@@ -89,12 +90,20 @@ class KitbotChatCommandParserTest {
 
     @Test
     void everyDirectionRoundTrips() {
-        for (KitbotFrontend.Direction d : KitbotFrontend.Direction.values()) {
-            ParseResult r = parse("$update " + d.command);
-            assertTrue(r.isValid(), d.command);
+        for (String d : HIGHWAYS) {
+            ParseResult r = parse("$update " + d);
+            assertTrue(r.isValid(), d);
             assertEquals(d, r.request().direction());
             assertEquals(FollowUpKind.TPY, r.request().defaultFollowUpKind());
         }
+    }
+
+    @Test
+    void directionsComeFromTheCatalog() {
+        List<String> offered = List.of("N", "backdugNE", "futureHome");
+        assertEquals("futureHome", KitbotChatCommandParser.parse("$update FUTUREHOME", ONLINE, KITS, offered).request().direction());
+        assertFalse(KitbotChatCommandParser.parse("$update dugN", ONLINE, KITS, offered).isValid(), "homes the API withholds are rejected");
+        assertEquals(List.of("backdugNE"), texts(KitbotChatCommandParser.buildSuggestions("$update backd", 13, ONLINE, KITS, offered)));
     }
 
     @ParameterizedTest
@@ -145,7 +154,7 @@ class KitbotChatCommandParserTest {
 
         assertFalse(parse("$send dareapsta pvp").isValid());
         assertFalse(parse("$send Nobody pvp").isValid());
-        assertFalse(KitbotChatCommandParser.parse("$send DaReapsta pvp", null, KITS).isValid());
+        assertFalse(KitbotChatCommandParser.parse("$send DaReapsta pvp", null, KITS, HIGHWAYS).isValid());
     }
 
     @Test
@@ -154,17 +163,17 @@ class KitbotChatCommandParserTest {
         assertTrue(order.isValid(), order.errorMessage());
         assertEquals("future-kit", order.request().kit().name());
         assertTrue(parse("$send DaReapsta future-kit").isValid());
-        assertEquals(List.of("future-kit"), texts(KitbotChatCommandParser.buildSuggestions("$kit fu", 7, ONLINE, KITS)));
-        assertEquals(List.of("future-kit"), texts(KitbotChatCommandParser.buildSuggestions("$send DaReapsta fu", 17, ONLINE, KITS)));
+        assertEquals(List.of("future-kit"), texts(KitbotChatCommandParser.buildSuggestions("$kit fu", 7, ONLINE, KITS, HIGHWAYS)));
+        assertEquals(List.of("future-kit"), texts(KitbotChatCommandParser.buildSuggestions("$send DaReapsta fu", 17, ONLINE, KITS, HIGHWAYS)));
         assertFalse(parse("$kit refill").isValid());
     }
 
     @Test
     void missingCatalogDoesNotFallBackToOldKitNames() {
-        ParseResult result = KitbotChatCommandParser.parse("$kit pvp", ONLINE, List.of());
+        ParseResult result = KitbotChatCommandParser.parse("$kit pvp", ONLINE, List.of(), HIGHWAYS);
         assertFalse(result.isValid());
         assertTrue(result.errorMessage().contains("catalog unavailable"));
-        assertTrue(KitbotChatCommandParser.buildSuggestions("$kit ", 5, ONLINE, List.of()).isEmpty());
+        assertTrue(KitbotChatCommandParser.buildSuggestions("$kit ", 5, ONLINE, List.of(), HIGHWAYS).isEmpty());
     }
 
     @ParameterizedTest
@@ -177,13 +186,13 @@ class KitbotChatCommandParserTest {
 
     @Test
     void suggestsCommandsByPrefix() {
-        assertEquals(List.of("goto"), texts(KitbotChatCommandParser.buildSuggestions("$go", 3, ONLINE, KITS)));
-        assertTrue(texts(KitbotChatCommandParser.buildSuggestions("$", 1, ONLINE, KITS)).containsAll(List.of("goto", "update", "kit", "send", "token", "claim")));
+        assertEquals(List.of("goto"), texts(KitbotChatCommandParser.buildSuggestions("$go", 3, ONLINE, KITS, HIGHWAYS)));
+        assertTrue(texts(KitbotChatCommandParser.buildSuggestions("$", 1, ONLINE, KITS, HIGHWAYS)).containsAll(List.of("goto", "update", "kit", "send", "token", "claim")));
     }
 
     @Test
     void suggestionsReplaceCurrentTokenOnly() {
-        Suggestions s = KitbotChatCommandParser.buildSuggestions("$goto du", 8, ONLINE, KITS);
+        Suggestions s = KitbotChatCommandParser.buildSuggestions("$goto du", 8, ONLINE, KITS, HIGHWAYS);
         assertFalse(s.isEmpty());
         for (Suggestion suggestion : s.getList()) {
             assertEquals(6, suggestion.getRange().getStart());
@@ -193,16 +202,16 @@ class KitbotChatCommandParserTest {
 
     @Test
     void noSuggestionsOutsideCommands() {
-        assertTrue(KitbotChatCommandParser.buildSuggestions("hello", 5, ONLINE, KITS).isEmpty());
-        assertTrue(KitbotChatCommandParser.buildSuggestions("", 0, ONLINE, KITS).isEmpty());
-        assertTrue(KitbotChatCommandParser.buildSuggestions(null, 0, ONLINE, KITS).isEmpty());
-        assertTrue(KitbotChatCommandParser.buildSuggestions("$token ", 7, ONLINE, KITS).isEmpty());
+        assertTrue(KitbotChatCommandParser.buildSuggestions("hello", 5, ONLINE, KITS, HIGHWAYS).isEmpty());
+        assertTrue(KitbotChatCommandParser.buildSuggestions("", 0, ONLINE, KITS, HIGHWAYS).isEmpty());
+        assertTrue(KitbotChatCommandParser.buildSuggestions(null, 0, ONLINE, KITS, HIGHWAYS).isEmpty());
+        assertTrue(KitbotChatCommandParser.buildSuggestions("$token ", 7, ONLINE, KITS, HIGHWAYS).isEmpty());
     }
 
     @Test
     void cursorBeyondTextIsClamped() {
-        assertDoesNotThrow(() -> KitbotChatCommandParser.buildSuggestions("$kit", 999, ONLINE, KITS));
-        assertDoesNotThrow(() -> KitbotChatCommandParser.buildSuggestions("$kit", -5, ONLINE, KITS));
+        assertDoesNotThrow(() -> KitbotChatCommandParser.buildSuggestions("$kit", 999, ONLINE, KITS, HIGHWAYS));
+        assertDoesNotThrow(() -> KitbotChatCommandParser.buildSuggestions("$kit", -5, ONLINE, KITS, HIGHWAYS));
     }
 
     private static List<String> texts(Suggestions s) {

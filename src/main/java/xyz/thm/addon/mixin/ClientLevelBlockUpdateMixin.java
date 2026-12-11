@@ -23,6 +23,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import xyz.thm.addon.modules.AntiMine;
+import xyz.thm.addon.modules.BetterEchestFarmer;
 import xyz.thm.addon.modules.HighwayBuilderTHM;
 import xyz.thm.addon.modules.HubCleaner;
 import xyz.thm.addon.modules.Speedmine;
@@ -49,5 +50,7 @@ public class ClientLevelBlockUpdateMixin {
         if (builder != null) builder.onServerBlockUpdate((ClientLevel) (Object) this, pos, state);
         AntiMine antiMine = modules.get(AntiMine.class);
         if (antiMine != null) antiMine.onServerBlockUpdate(pos);
+        BetterEchestFarmer farmer = modules.get(BetterEchestFarmer.class);
+        if (farmer != null) farmer.onServerBlockUpdate(pos, state);
     }
 }

@@ -1387,10 +1387,24 @@ public class Speedmine extends Module {
             InventoryManager inventory = InventoryManager.getInstance();
             if (DIAG && mc.player != null) diag(action.getAction() + " " + action.getPos().toShortString() + " slot=" + inventory.getServerSlot() + ":"
                 + inventory.getServerItem().getItem() + " ground=" + mc.player.onGround() + " airClaim=" + airClaimLeft);
+            if (action.getAction() == ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK
+                && (miningAction == null || miningAction.packet != event.packet)) foreignStart(action.getPos());
         } else if (event.packet instanceof net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket slot && DIAG) diag("SLOT " + slot.getSlot());
         if (event.packet == airPacket) airPacketSent = true;
         if (miningAction != null && mc.getConnection() != null
             && event.connection == mc.getConnection().getConnection()) miningAction.sent(event.packet);
+    }
+
+    /** A START from vanilla or another module moves the server's target and restarts its timer, so STOPs for ours stop counting. */
+    private void foreignStart(BlockPos pos) {
+        if (mc.level == null || mc.player == null) return;
+        if (DIAG) diag("foreign START " + pos.toShortString() + " from " + StackWalker.getInstance().walk(frames -> frames
+            .map(f -> f.getClassName().substring(f.getClassName().lastIndexOf('.') + 1) + "." + f.getMethodName())
+            .filter(n -> !n.startsWith("Speedmine") && !n.startsWith("Connection") && !n.startsWith("EventBus") && !n.startsWith("Listener"))
+            .limit(8).collect(java.util.stream.Collectors.joining(" < "))));
+        if (primary != null) primary.started = false;
+        // An instant START keeps the server's target.
+        if (mc.level.getBlockState(pos).getDestroyProgress(mc.player, mc.level, pos) < 1) lastStartedPos = pos.immutable();
     }
 
     static final class MiningAction {

@@ -5,7 +5,7 @@
 #
 
 [versions]
-mod-version = "0.3.1"
+mod-version = "0.3.2"
 
 # Fabric (https://fabricmc.net/develop)
 minecraft = "26.2"

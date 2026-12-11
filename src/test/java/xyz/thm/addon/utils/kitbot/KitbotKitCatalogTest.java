@@ -235,6 +235,17 @@ class KitbotKitCatalogTest {
         assertSame(kits.getLast(), KitbotKitCatalog.find(kits, " OBBY "));
     }
 
+    @Test
+    void highwaysFallBackToEveryMainHomeAndFollowTheApi() {
+        assertEquals(32, KitbotKitCatalog.parseHighways(CATALOG).size());
+        assertEquals("backdugNE", KitbotKitCatalog.findHighway(KitbotKitCatalog.parseHighways(CATALOG), "BACKDUGne"));
+        assertEquals(List.of("N", "backNE"), KitbotKitCatalog.parseHighways("{\"success\":true,\"kits\":[],\"highways\":[\"N\",\"backNE\"]}"));
+        assertThrows(RuntimeException.class, () -> KitbotKitCatalog.parseHighways("{\"highways\":[\"N\",\"n\"]}"));
+        assertThrows(RuntimeException.class, () -> KitbotKitCatalog.parseHighways("{\"highways\":[\"N $kit\"]}"));
+        assertEquals("Use the northeast highway dug from the border.", KitbotKitCatalog.describeHighway("backdugNE"));
+        assertEquals("Use the dug west highway.", KitbotKitCatalog.describeHighway("dugW"));
+    }
+
     private static TrustedHttp.Response response(int status, String body, String etag) {
         return new TrustedHttp.Response(status, body.getBytes(StandardCharsets.UTF_8), etag);
     }

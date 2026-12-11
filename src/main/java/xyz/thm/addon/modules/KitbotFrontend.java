@@ -53,18 +53,21 @@ public class KitbotFrontend extends Module {
         .build()
     );
 
-    private final Setting<Direction> updateDirection = sgGeneral.add(new EnumSetting.Builder<Direction>()
-        .name("update-direction")
-        .description("Direction used for $update.")
-        .defaultValue(Direction.West)
+    // Renamed from update-direction/goto-direction: the old saved values were enum names KitBot does not accept.
+    private final Setting<String> updateDirection = sgGeneral.add(new ProvidedStringSetting.Builder()
+        .name("update-highway")
+        .description("Highway home used for $update.")
+        .defaultValue("W")
+        .supplier(KitbotKitCatalog.HIGHWAYS)
         .visible(() -> mode.get() == Mode.Update)
         .build()
     );
 
-    private final Setting<Direction> gotoDirection = sgGeneral.add(new EnumSetting.Builder<Direction>()
-        .name("goto-direction")
-        .description("Direction used for $goto.")
-        .defaultValue(Direction.West)
+    private final Setting<String> gotoDirection = sgGeneral.add(new ProvidedStringSetting.Builder()
+        .name("goto-highway")
+        .description("Highway home used for $goto.")
+        .defaultValue("W")
+        .supplier(KitbotKitCatalog.HIGHWAYS)
         .visible(() -> mode.get() == Mode.Goto)
         .build()
     );
@@ -162,14 +165,16 @@ public class KitbotFrontend extends Module {
         return RUNTIME.submit(managed, RequestOrigin.ROUTER, false);
     }
 
-    public static boolean sendUpdate(Direction direction) {
-        if (direction == null) return false;
-        return RUNTIME.submit(ManagedRequest.directional(KitbotChatCommandParser.CommandType.Update, Mode.Update, direction, true), RequestOrigin.API, false);
+    public static boolean sendUpdate(String highway) {
+        String home = KitbotKitCatalog.findHighway(highway);
+        if (home == null) return false;
+        return RUNTIME.submit(ManagedRequest.directional(KitbotChatCommandParser.CommandType.Update, Mode.Update, home, true), RequestOrigin.API, false);
     }
 
-    public static boolean sendGoto(Direction direction) {
-        if (direction == null) return false;
-        return RUNTIME.submit(ManagedRequest.directional(KitbotChatCommandParser.CommandType.Goto, Mode.Goto, direction, true), RequestOrigin.API, false);
+    public static boolean sendGoto(String highway) {
+        String home = KitbotKitCatalog.findHighway(highway);
+        if (home == null) return false;
+        return RUNTIME.submit(ManagedRequest.directional(KitbotChatCommandParser.CommandType.Goto, Mode.Goto, home, true), RequestOrigin.API, false);
     }
 
     public static boolean kitOrder(KitName kit, int amount) {
@@ -201,14 +206,6 @@ public class KitbotFrontend extends Module {
 
     public static boolean sendClaim() {
         return RUNTIME.submit(ManagedRequest.simple(KitbotChatCommandParser.CommandType.Claim, Mode.Claim), RequestOrigin.API, false);
-    }
-
-    public static boolean sendUpdate(String direction) {
-        return sendUpdate(Direction.fromString(direction));
-    }
-
-    public static boolean sendGoto(String direction) {
-        return sendGoto(Direction.fromString(direction));
     }
 
     public static boolean hasActiveWindow() {
@@ -261,8 +258,12 @@ public class KitbotFrontend extends Module {
 
     private ManagedRequest createManualRequest() {
         return switch (mode.get()) {
-            case Goto -> ManagedRequest.directional(KitbotChatCommandParser.CommandType.Goto, Mode.Goto, gotoDirection.get(), autoTp.get());
-            case Update -> ManagedRequest.directional(KitbotChatCommandParser.CommandType.Update, Mode.Update, updateDirection.get(), autoTp.get());
+            case Goto -> ManagedRequest.directional(KitbotChatCommandParser.CommandType.Goto, Mode.Goto,
+                KitbotKitCatalog.findHighway(gotoDirection.get()), autoTp.get());
+            case Update -> {
+                String home = KitbotKitCatalog.findHighway(updateDirection.get());
+                yield home == null ? null : ManagedRequest.directional(KitbotChatCommandParser.CommandType.Update, Mode.Update, home, autoTp.get());
+            }
             case Kit -> {
                 KitbotKitCatalog.Kit kit = KitbotKitCatalog.find(kitName.get());
                 yield kit == null ? null : ManagedRequest.kitRequest(Mode.Kit, kit.name(), kitAmount.get(), autoTp.get());
@@ -360,13 +361,13 @@ public class KitbotFrontend extends Module {
     private record ManagedRequest(
         KitbotChatCommandParser.CommandType type,
         Mode mode,
-        Direction direction,
+        String direction,
         String kitLabel,
         String playerName,
         int amount,
         boolean autoTransport
     ) {
-        private static ManagedRequest directional(KitbotChatCommandParser.CommandType type, Mode mode, Direction direction, boolean autoTransport) {
+        private static ManagedRequest directional(KitbotChatCommandParser.CommandType type, Mode mode, String direction, boolean autoTransport) {
             if (direction == null && mode != Mode.Update) return null;
             return new ManagedRequest(type, mode, direction, null, null, 1, autoTransport);
         }
@@ -402,8 +403,8 @@ public class KitbotFrontend extends Module {
 
         private String commandString() {
             return switch (mode) {
-                case Goto -> "/msg " + KITBOT_NAME + " $goto " + direction.command;
-                case Update -> "/msg " + KITBOT_NAME + " $update" + (direction == null ? "" : " " + direction.command);
+                case Goto -> "/msg " + KITBOT_NAME + " $goto " + direction;
+                case Update -> "/msg " + KITBOT_NAME + " $update" + (direction == null ? "" : " " + direction);
                 case Kit -> String.format(Locale.ROOT, "/msg %s $kit %s %d", KITBOT_NAME, kitLabel, amount);
                 case Send -> String.format(Locale.ROOT, "/msg %s $send %s %s %d", KITBOT_NAME, playerName, kitLabel, amount);
                 case Token -> "/msg " + KITBOT_NAME + " $token";
@@ -995,56 +996,6 @@ public class KitbotFrontend extends Module {
                 case Token -> "Check your KitBot token balance.";
                 case Claim -> "Claim available KitBot rewards.";
             };
-        }
-    }
-
-    public enum Direction implements DescribedOption {
-        West("W"),
-        East("E"),
-        North("N"),
-        South("S"),
-        NorthEast("NE"),
-        SouthEast("SE"),
-        SouthWest("SW"),
-        NorthWest("NW"),
-        DugWest("dugW"),
-        DugEast("dugE"),
-        DugNorth("dugN"),
-        DugSouth("dugS"),
-        DugNorthEast("dugNE"),
-        DugSouthEast("dugSE"),
-        DugSouthWest("dugSW"),
-        DugNorthWest("dugNW"),
-        BackWest("backW"),
-        BackEast("backE"),
-        BackNorth("backN"),
-        BackSouth("backS"),
-        BackNorthEast("backNE"),
-        BackSouthEast("backSE"),
-        BackSouthWest("backSW"),
-        BackNorthWest("backNW");
-
-        public final String command;
-
-        Direction(String command) {
-            this.command = command;
-        }
-
-        public static Direction fromString(String value) {
-            if (value == null) return null;
-            String normalized = value.trim().toLowerCase(Locale.ROOT);
-            for (Direction direction : values()) {
-                if (direction.command.toLowerCase(Locale.ROOT).equals(normalized)) return direction;
-                if (direction.name().toLowerCase(Locale.ROOT).equals(normalized)) return direction;
-            }
-            return null;
-        }
-
-        @Override
-        public String description() {
-            String axis = name().replaceFirst("^(Dug|Back)", "").toLowerCase(Locale.ROOT);
-            return "Use the " + (name().startsWith("Dug") ? "dug " : "") + axis + " highway"
-                + (name().startsWith("Back") ? " paved from the border." : ".");
         }
     }
 

@@ -37,7 +37,7 @@ public abstract class DefaultSettingsWidgetFactoryMixin {
         for (int i = table.cells.size() - 1; i >= 0; i--) {
             if (table.cells.get(i).widget() instanceof WDropdown<?> dropdown) {
                 DropdownDescriptions.configure(dropdown, value -> DropdownDescriptions.providedString(setting.name, value));
-                if (setting.supplier == KitbotKitCatalog.NAMES) {
+                if (setting.supplier == KitbotKitCatalog.NAMES || setting.supplier == KitbotKitCatalog.HIGHWAYS) {
                     ((DescribedDropdown) dropdown).thm$setValuesSupplier(setting.supplier);
                 }
                 return;

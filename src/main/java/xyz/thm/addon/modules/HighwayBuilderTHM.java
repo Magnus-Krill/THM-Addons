@@ -4137,8 +4137,8 @@ public class HighwayBuilderTHM extends Module {
         boolean digging = inferDugModeForUpdate(false, false);
         String base = THMUtils.highwayCode(dir);
         String axis = mc.player == null ? null : THMUtils.getCurrentHighway(mc.player.getX(), mc.player.getZ(), true, dir);
-        // Paving toward spawn updates the axis's border-started home; every axis is already dug.
-        if (axis != null && !axis.equals(base)) return digging ? null : "back" + axis;
+        // Work toward spawn updates the axis's border-started home.
+        if (axis != null && !axis.equals(base)) return (digging ? "backdug" : "back") + axis;
         return digging ? "dug" + base : base;
     }
 
@@ -5664,6 +5664,8 @@ public class HighwayBuilderTHM extends Module {
         tickPacketChoke();
         if (catchUpPacing.get() && mc.level != null) catchUpTickPacer.record(System.nanoTime());
         if (mc.player == null || mc.level == null) return;
+        // Before every early return: offhand-build turns AutoTotem off, and KillAura pauses the rest of the tick.
+        tickOffhandTotem();
         // The member list can finish loading after activation.
         disableKitbotForNovice();
         long rateNow = System.nanoTime();
@@ -6748,7 +6750,7 @@ public class HighwayBuilderTHM extends Module {
     private static void configureAutosetupKillAura(Settings settings) {
         // Paver's KillAura export; it omits defaults, so reset the other stock settings and keep addon options.
         for (String name : List.of(
-            "attack-when-holding", "selected-weapon-types", "shield-mode",
+            "attack-when-holding", "shield-mode",
             "only-on-click", "only-on-look", "pause-baritone", "priority",
             "hostile-mob-age-filter", "ignore-named", "ignore-tamed",
             "pause-on-lag", "pause-on-use", "pause-on-CA", "TPS-sync", "custom-delay", "hit-delay", "switch-delay"
@@ -6758,6 +6760,7 @@ public class HighwayBuilderTHM extends Module {
         }
         for (String[] value : new String[][] {
             {"rotate", "Always"}, {"auto-switch", "true"}, {"swap-back", "true"},
+            {"selected-weapon-types", "diamond_sword,diamond_axe,trident,diamond_pickaxe"},
             {"passive-mob-age-filter", "Both"}, {"ignore-passive", "false"}
         }) {
             Setting<?> setting = settings.get(value[0]);
@@ -9156,17 +9159,23 @@ public class HighwayBuilderTHM extends Module {
         }
     }
 
+    // About to die: a totem takes the offhand over obsidian.
+    private boolean tickOffhandTotem() {
+        if (!noSwapLoadout.get() || !noSwapShouldHoldTotem()) return false;
+        if (mc.player.getOffhandItem().getItem() != Items.TOTEM_OF_UNDYING) {
+            restoreRestockEnclosureOffhand();
+            FindItemResult totem = InvUtils.find(Items.TOTEM_OF_UNDYING);
+            if (totem.found()) moveLoadoutToOffhand(totem.slot());
+        }
+        return true;
+    }
+
     private void tickNoSwapLoadout() {
         if (!noSwapLoadout.get() || mc.player == null) return;
         syncNoSwapAutoTotem();
 
-        // About to die: a totem takes the offhand over obsidian.
-        if (noSwapShouldHoldTotem()) {
-            if (mc.player.getOffhandItem().getItem() != Items.TOTEM_OF_UNDYING) {
-                restoreRestockEnclosureOffhand();
-                FindItemResult totem = InvUtils.find(Items.TOTEM_OF_UNDYING);
-                if (totem.found()) moveLoadoutToOffhand(totem.slot());
-            }
+        if (tickOffhandTotem()) {
+            // The totem keeps the offhand.
         } else if (wantsEnderChestOffhand()) {
             prepareEChestOffhand();
         } else if (!restockTask.isSequenceActive() && !isRestockState(state)) {
@@ -9276,13 +9285,13 @@ public class HighwayBuilderTHM extends Module {
         return offhandHoldsEnderChest() && protectOffhandEChestReserve(enderChestMiningReserve());
     }
 
-    private boolean compactEnderChestReserve() {
+    private boolean compactEnderChests() {
         if (mc.player.containerMenu != mc.player.inventoryMenu || !mc.player.containerMenu.getCarried().isEmpty()) return false;
         int reserve = enderChestMiningReserve();
         int total = countLooseInventoryEnderChests();
         ItemStack offhand = mc.player.getOffhandItem();
         int outside = total - (offhand.is(Items.ENDER_CHEST) ? offhand.getCount() : 0);
-        if (total < 2 || outside == 0 || outside > reserve) return false;
+        if (outside == 0) return false;
 
         int preferred = getPreferredHotbarSlot(Items.ENDER_CHEST);
         int destination = -1;
@@ -9303,9 +9312,11 @@ public class HighwayBuilderTHM extends Module {
             InvUtils.move().fromOffhand().to(destination);
             return true;
         }
-        if (largest == outside) return false;
         for (int i = 0; i < 36; i++) {
-            if (i != destination && ItemStack.isSameItemSameComponents(stack, mc.player.getInventory().getItem(i))) {
+            ItemStack source = mc.player.getInventory().getItem(i);
+            // A full source would trade places with the destination every tick.
+            if (i != destination && source.getCount() < source.getMaxStackSize()
+                && ItemStack.isSameItemSameComponents(stack, source)) {
                 InvUtils.move().from(i).to(destination);
                 return true;
             }
@@ -13747,7 +13758,7 @@ public class HighwayBuilderTHM extends Module {
             hotbarSortTicks--;
             return;
         }
-        if (compactEnderChestReserve()) {
+        if (compactEnderChests()) {
             hotbarSortTicks = Math.max(inventoryDelay.get(), 1);
             return;
         }

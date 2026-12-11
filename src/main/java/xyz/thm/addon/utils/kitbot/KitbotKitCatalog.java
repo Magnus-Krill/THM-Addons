@@ -39,14 +39,25 @@ import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 public final class KitbotKitCatalog {
     public static final Supplier<String[]> NAMES = KitbotKitCatalog::names;
+    public static final Supplier<String[]> HIGHWAYS = KitbotKitCatalog::highwayNames;
+    private static final List<String> AXES = List.of("W", "E", "N", "S", "NE", "SE", "SW", "NW");
+    // Used until the API sends its list, and by older APIs that send none.
+    static final List<String> DEFAULT_HIGHWAYS = Stream.of("", "dug", "back", "backdug")
+        .flatMap(prefix -> AXES.stream().map(axis -> prefix + axis)).toList();
+    private static final Pattern HIGHWAY_HOME = Pattern.compile("(backdug|dug|back)?(N|NE|E|SE|S|SW|W|NW)", Pattern.CASE_INSENSITIVE);
+    private static final Map<String, String> AXIS_NAMES = Map.of("N", "north", "NE", "northeast", "E", "east", "SE", "southeast",
+        "S", "south", "SW", "southwest", "W", "west", "NW", "northwest");
     private static final Logger LOG = LoggerFactory.getLogger(KitbotKitCatalog.class);
     static final long REFRESH_MS = 6 * 60 * 60 * 1000L;
     static final long RETRY_MS = 5 * 60 * 1000L;
     private static final Pattern KIT_NAME = Pattern.compile("[a-zA-Z0-9_-]{1,64}");
+    private static final Pattern HIGHWAY_NAME = Pattern.compile("[a-zA-Z0-9_]{1,32}");
     private final Path directory;
     private final Supplier<String> tokenSupplier;
     private final BiFunction<String, String, TrustedHttp.Response> fetcher;
@@ -56,6 +67,9 @@ public final class KitbotKitCatalog {
     private List<Kit> kits = List.of();
     private List<Kit> namedKits;
     private String[] names = new String[0];
+    private List<String> highways = DEFAULT_HIGHWAYS;
+    private List<String> namedHighways;
+    private String[] highwayNames = new String[0];
     private String etag;
     private long nextRefresh;
     private boolean hasCatalog;
@@ -94,6 +108,47 @@ public final class KitbotKitCatalog {
         return Holder.INSTANCE.currentNames();
     }
 
+    public static List<String> getHighways() {
+        return Holder.INSTANCE.currentHighways();
+    }
+
+    public static String[] highwayNames() {
+        return Holder.INSTANCE.currentHighwayNames();
+    }
+
+    /** The catalog's spelling of a highway home, or null when it is not offered. */
+    public static String findHighway(String name) {
+        return findHighway(getHighways(), name);
+    }
+
+    static String findHighway(List<String> highways, String name) {
+        if (name == null) return null;
+        return highways.stream().filter(highway -> highway.equalsIgnoreCase(name.trim())).findFirst().orElse(null);
+    }
+
+    public static String describeHighway(String name) {
+        Matcher home = HIGHWAY_HOME.matcher(name == null ? "" : name);
+        if (!home.matches()) return "Use this KitBot home.";
+        String prefix = home.group(1) == null ? "" : home.group(1).toLowerCase(Locale.ROOT);
+        String axis = AXIS_NAMES.get(home.group(2).toUpperCase(Locale.ROOT));
+        if (prefix.startsWith("back")) return "Use the " + axis + " highway " + (prefix.endsWith("dug") ? "dug" : "paved") + " from the border.";
+        return "Use the " + (prefix.isEmpty() ? "" : "dug ") + axis + " highway.";
+    }
+
+    synchronized List<String> currentHighways() {
+        current();
+        return highways;
+    }
+
+    synchronized String[] currentHighwayNames() {
+        List<String> current = currentHighways();
+        if (current != namedHighways) {
+            highwayNames = current.toArray(String[]::new);
+            namedHighways = current;
+        }
+        return highwayNames;
+    }
+
     synchronized String[] currentNames() {
         List<Kit> current = current();
         if (current != namedKits) {
@@ -118,6 +173,7 @@ public final class KitbotKitCatalog {
         if (!configured.equals(token)) {
             token = configured;
             kits = List.of();
+            highways = DEFAULT_HIGHWAYS;
             etag = null;
             hasCatalog = false;
             nextRefresh = 0;
@@ -148,14 +204,18 @@ public final class KitbotKitCatalog {
                 if (response == null) return;
                 if (response.status() == 401 || response.status() == 403) {
                     kits = List.of();
+                    highways = DEFAULT_HIGHWAYS;
                     etag = null;
                     hasCatalog = false;
                     Files.deleteIfExists(cacheFile());
                     return;
                 }
                 if (response.status() == 200) {
-                    List<Kit> parsed = parse(new String(response.body(), StandardCharsets.UTF_8));
+                    String json = new String(response.body(), StandardCharsets.UTF_8);
+                    List<Kit> parsed = parse(json);
+                    List<String> parsedHighways = parseHighways(json);
                     kits = parsed;
+                    highways = parsedHighways;
                     etag = TrustedHttp.isSafeEtag(response.etag()) ? response.etag() : null;
                     hasCatalog = true;
                 } else if (response.status() != 304 || !hasCatalog || requestedEtag == null) {
@@ -204,6 +264,24 @@ public final class KitbotKitCatalog {
         return List.copyOf(result);
     }
 
+    static List<String> parseHighways(String json) {
+        JsonObject root = JsonParser.parseString(json).getAsJsonObject();
+        if (!root.has("highways")) return DEFAULT_HIGHWAYS;
+        JsonArray entries = root.getAsJsonArray("highways");
+        if (entries.size() > 256) throw new IllegalArgumentException("Invalid highway list size");
+        List<String> result = new ArrayList<>(entries.size());
+        HashSet<String> seen = new HashSet<>();
+        for (JsonElement entry : entries) {
+            if (!entry.isJsonPrimitive() || !entry.getAsJsonPrimitive().isString()) throw new IllegalArgumentException("Invalid highway entry");
+            String name = entry.getAsString();
+            if (!HIGHWAY_NAME.matcher(name).matches() || !seen.add(name.toLowerCase(Locale.ROOT))) {
+                throw new IllegalArgumentException("Invalid highway entry");
+            }
+            result.add(name);
+        }
+        return List.copyOf(result);
+    }
+
     private Path cacheFile() throws Exception {
         if (token.isEmpty()) return directory.resolve("public.json");
         byte[] digest = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
@@ -216,12 +294,14 @@ public final class KitbotKitCatalog {
             if (!Files.isRegularFile(file) || Files.size(file) > TrustedHttp.MAX_JSON_BYTES) return;
             String json = Files.readString(file);
             List<Kit> parsed = parse(json);
+            List<String> parsedHighways = parseHighways(json);
             JsonObject root = JsonParser.parseString(json).getAsJsonObject();
             long checkedAt = root.get("checkedAt").getAsLong();
             if (checkedAt < 0 || checkedAt > now) return;
             String cachedEtag = root.has("etag") ? root.get("etag").getAsString() : null;
             if (!TrustedHttp.isSafeEtag(cachedEtag)) return;
             kits = parsed;
+            highways = parsedHighways;
             etag = cachedEtag;
             hasCatalog = true;
             nextRefresh = checkedAt + REFRESH_MS;
@@ -243,6 +323,9 @@ public final class KitbotKitCatalog {
             entries.add(entry);
         }
         root.add("kits", entries);
+        JsonArray highwayEntries = new JsonArray();
+        highways.forEach(highwayEntries::add);
+        root.add("highways", highwayEntries);
         Files.createDirectories(directory);
         Path file = cacheFile();
         Path temporary = file.resolveSibling(file.getFileName() + ".tmp");

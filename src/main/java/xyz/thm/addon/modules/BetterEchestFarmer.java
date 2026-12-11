@@ -28,6 +28,7 @@ import meteordevelopment.meteorclient.utils.player.Rotations;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.meteorclient.utils.world.BlockUtils;
 import meteordevelopment.orbit.EventHandler;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
@@ -37,11 +38,13 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import xyz.thm.addon.THMAddon;
+import xyz.thm.addon.mixin.accessor.ClientPlayerInteractionManagerTHMAccessor;
 import xyz.thm.addon.settings.PacketPlacementSettings;
 import xyz.thm.addon.utils.PlacementUtils;
 import xyz.thm.addon.utils.RenderUtilsTHM;
@@ -95,6 +98,22 @@ public class BetterEchestFarmer extends Module {
         .name("insta-mine")
         .description("Use the packet exploit for instant breaking. Turn off for vanilla-style mining.")
         .defaultValue(true)
+        .build()
+    );
+
+    private final Setting<Boolean> onPlace = sgGeneral.add(new BoolSetting.Builder()
+        .name("rebreak-on-place")
+        .description("Sends the rebreak right after placing, one chest per tick.")
+        .defaultValue(true)
+        .visible(instaMine::get)
+        .build()
+    );
+
+    private final Setting<Boolean> predictRebreak = sgGeneral.add(new BoolSetting.Builder()
+        .name("predict-rebreak")
+        .description("Removes the chest locally after sending a rebreak.")
+        .defaultValue(true)
+        .visible(() -> instaMine.get() && onPlace.get())
         .build()
     );
 
@@ -163,6 +182,7 @@ public class BetterEchestFarmer extends Module {
     private boolean rebreakPrimed;
     private double miningProgress;
     private int delayTimer;
+    private long lastServerAirNanos;
 
     public BetterEchestFarmer() {
         super(THMAddon.MAIN, "Better-echest-farmer", "Better echest farmer that uses instant rebreak exploit");
@@ -175,6 +195,7 @@ public class BetterEchestFarmer extends Module {
         rebreakPrimed = false;
         miningProgress = 0;
         delayTimer = 0;
+        lastServerAirNanos = 0;
         currentState = State.Breaking; // Start by trying to break whatever is there
     }
 
@@ -270,7 +291,13 @@ public class BetterEchestFarmer extends Module {
                 toggle();
                 return;
             }
-            boolean placed = PlacementUtils.place(target, echest, rotate.get(), 0, swing.get(), true, silentSwap.get(), mode);
+            boolean rebreak = instaMine.get() && onPlace.get() && rebreakPrimed;
+            boolean placed = PlacementUtils.place(target, echest.slot(), rotate.get(), 0, swing.get(), true, silentSwap.get(), mode,
+                rebreak ? this::sendRebreak : null);
+            if (rebreak && placed) {
+                delayTimer = packetDelay.get();
+                return;
+            }
             if (mode.isPacket() || !placed && !mc.level.getBlockState(target).is(Blocks.ENDER_CHEST)) return;
         }
 
@@ -285,6 +312,29 @@ public class BetterEchestFarmer extends Module {
     }
 
     // --- Helpers ---
+
+    // The server still holds the first chest's mining progress, so a STOP right after the place breaks the new one.
+    private void sendRebreak() {
+        int tool = findBestTool();
+        if (tool == -1 || mc.gameMode == null || mc.level == null) return;
+        int prevSlot = mc.player.getInventory().getSelectedSlot();
+        if (prevSlot != tool) InvUtils.swap(tool, false);
+        BlockPos pos = target;
+        ClientLevel level = mc.level;
+        long sinceAir = System.nanoTime() - lastServerAirNanos;
+        // Only while the server keeps confirming breaks, so a stalled server can't run the prediction away.
+        boolean predict = predictRebreak.get() && lastServerAirNanos != 0 && sinceAir < 1_000_000_000L;
+        ((ClientPlayerInteractionManagerTHMAccessor) mc.gameMode).thm$sendSequencedPacket(level, sequence -> {
+            if (predict) level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+            return new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, Direction.UP, sequence);
+        });
+        if (swing.get()) mc.player.swing(InteractionHand.MAIN_HAND);
+        if (silentSwap.get() && prevSlot != tool) InvUtils.swap(prevSlot, false);
+    }
+
+    public void onServerBlockUpdate(BlockPos pos, BlockState state) {
+        if (isActive() && state.isAir() && pos.equals(target)) lastServerAirNanos = System.nanoTime();
+    }
 
     private void sendPacket(net.minecraft.network.protocol.Packet<?> packet) {
         if (mc.getConnection() != null) mc.getConnection().send(packet);

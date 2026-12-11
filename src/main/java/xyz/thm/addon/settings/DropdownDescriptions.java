@@ -87,6 +87,7 @@ public final class DropdownDescriptions {
                 KitbotKitCatalog.Kit kit = KitbotKitCatalog.find(value.toString());
                 yield kit == null ? "Kit catalog unavailable." : kit.description();
             }
+            case "update-highway", "goto-highway" -> KitbotKitCatalog.describeHighway(value.toString());
             default -> null;
         };
     }
