@@ -28,28 +28,31 @@ public class TunnelMinerHud extends HudElement {
         super(INFO);
     }
 
+    private String text;
+    private long textBuiltAt;
+
     @Override
     public void render(HudRenderer renderer) {
-        if (TunnelMinerModule.INSTANCE == null || !TunnelMinerModule.INSTANCE.isActive()) {
+        TunnelMinerModule miner = TunnelMinerModule.INSTANCE;
+        if (miner == null || !miner.isActive()) {
+            text = null;
             setSize(renderer.textWidth("Tunnel Miner: Inactive", true), renderer.textHeight(true));
             renderer.text("Tunnel Miner: Inactive", x, y, Color.GRAY, true);
             return;
         }
 
-        double eta = TunnelMinerModule.INSTANCE.getEtaSeconds();
-        String time;
-        if (eta >= 3600) {
-            time = String.format("%.2fh", eta / 3600.0);
-        } else if (eta >= 60) {
-            time = String.format("%.1fm", eta / 60.0);
-        } else {
-            time = String.format("%.0fs", eta);
-        }
-
-        String text = String.format("Tunnel: %d blocks left (ETA: %s)", TunnelMinerModule.INSTANCE.getBlocksLeft(), time);
-
-        if (eta < 0) {
-            text = String.format("Tunnel: %d blocks left", TunnelMinerModule.INSTANCE.getBlocksLeft());
+        long now = System.nanoTime();
+        if (text == null || now - textBuiltAt >= 1_000_000_000L) {
+            double eta = miner.getEtaSeconds();
+            int blocksLeft = miner.getBlocksLeft();
+            if (eta < 0) text = "Tunnel: " + blocksLeft + " blocks left";
+            else {
+                String time = eta >= 3600 ? String.format("%.2fh", eta / 3600.0)
+                    : eta >= 60 ? String.format("%.1fm", eta / 60.0)
+                    : String.format("%.0fs", eta);
+                text = "Tunnel: " + blocksLeft + " blocks left (ETA: " + time + ")";
+            }
+            textBuiltAt = now;
         }
 
         setSize(renderer.textWidth(text, true), renderer.textHeight(true));

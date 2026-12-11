@@ -143,13 +143,68 @@ public class MemberHud extends HudElement {
         // Keep startup-loaded members cached. Only manual refresh should reload member API.
     }
 
-    private record Row(String rank, String label, String suffix) {}
+    private record Row(String rank, String tail, String text) {
+        static Row of(String rank, String label, String suffix) {
+            return new Row(rank, "] " + label + suffix, "[" + rank + "] " + label + suffix);
+        }
+    }
+
+    private List<Row> rows;
+    private long rowsBuiltAt;
 
     @Override
     public void render(HudRenderer renderer) {
         if (mc.player == null) return;
         double textScale = scale.get();
+        long now = System.nanoTime();
+        // Names, ranks and statuses change over seconds; rebuilding every frame only costs lock contention.
+        if (rows == null || now - rowsBuiltAt >= 1_000_000_000L) {
+            rows = buildRows();
+            rowsBuiltAt = now;
+        }
 
+        AtomicDouble screenY = new AtomicDouble(y + 4 * textScale);
+
+        // Render header with configurable color
+        renderer.text("Online THM Members: ", x, screenY.get(), colorHeader.get(), true, textScale);
+        screenY.addAndGet((renderer.textHeight(true) + 1) * textScale);
+        screenY.addAndGet(5 * textScale);
+
+        AtomicDouble largestWidth = new AtomicDouble(renderer.textWidth("Online THM Members: ", true) * textScale);
+
+        rows.forEach(row -> {
+            // Get the color for this rank
+            Color rankColor = ThmMembers.getRankColor(row.rank());
+
+            // Render opening bracket
+            renderer.text("[", x, screenY.get(), colorMemberInfo.get(), true, textScale);
+            double xOffset = x + renderer.textWidth("[", true) * textScale;
+
+            // Render rank with rank-specific color
+            renderer.text(row.rank(), xOffset, screenY.get(), rankColor, true, textScale);
+            xOffset += renderer.textWidth(row.rank(), true) * textScale;
+
+            // Render closing bracket and label
+            renderer.text(row.tail(), xOffset, screenY.get(), colorMemberInfo.get(), true, textScale);
+
+            // Calculate total width for background
+            double totalWidth = renderer.textWidth(row.text(), true) * textScale;
+            if (totalWidth > largestWidth.get()) {
+                largestWidth.set(totalWidth);
+            }
+
+            screenY.addAndGet((renderer.textHeight(true) + 2) * textScale);
+        });
+
+        // Render background if enabled
+        if (showBackground.get()) {
+            renderer.quad(x - 2, y, largestWidth.get() + 4, screenY.get() - y + 2, colorBackground.get());
+        }
+
+        setSize(largestWidth.get() + 4, screenY.get() - y + 4);
+    }
+
+    private List<Row> buildRows() {
         List<String> onlinePlayers = OnlinePlayers.getNames();
 
         // Group online usernames by their underlying member (multiple alts share the same Member instance)
@@ -163,7 +218,7 @@ public class MemberHud extends HudElement {
         String branchFilter = THMSystem.get().showBranch.get();
         boolean grouping = groupByDiscordName.get();
 
-        List<Row> rows = new ArrayList<>();
+        List<Row> built = new ArrayList<>();
         usernamesByMember.forEach((member, usernames) -> {
             if (!THMSystem.BRANCH_ALL.equalsIgnoreCase(branchFilter)) {
                 if (THMSystem.BRANCH_PVP.equalsIgnoreCase(branchFilter) && !"PvP".equalsIgnoreCase(member.branch)) return;
@@ -185,7 +240,7 @@ public class MemberHud extends HudElement {
                 for (String username : visibleUsernames) {
                     String status = showHighwayStatus.get() ? ThmMembers.getHighwayStatusByMcName(username) : null;
                     String suffix = status != null && !status.isBlank() ? String.format(" (%s)", status) : "";
-                    rows.add(new Row(member.rank, username, suffix));
+                    built.add(Row.of(member.rank, username, suffix));
                 }
             } else {
                 String label = member.discordName != null && !member.discordName.isBlank() ? member.discordName : member.name;
@@ -195,58 +250,17 @@ public class MemberHud extends HudElement {
                     .filter(status -> status != null && !status.isBlank())
                     .collect(java.util.stream.Collectors.joining(","));
                 String suffix = statuses.isEmpty() ? "" : String.format("(%s)", statuses);
-                rows.add(new Row(member.rank, label, suffix));
+                built.add(Row.of(member.rank, label, suffix));
             }
         });
 
         // Sort rows by rank hierarchy
-        rows.sort(Comparator.comparingInt(row -> {
+        built.sort(Comparator.comparingInt(row -> {
             int index = RANK_HIERARCHY.indexOf(row.rank());
             return index == -1 ? RANK_HIERARCHY.size() : index;
         }));
 
-        AtomicDouble screenY = new AtomicDouble(y + 4 * textScale);
-
-        // Render header with configurable color
-        renderer.text("Online THM Members: ", x, screenY.get(), colorHeader.get(), true, textScale);
-        screenY.addAndGet((renderer.textHeight(true) + 1) * textScale);
-        screenY.addAndGet(5 * textScale);
-
-        AtomicDouble largestWidth = new AtomicDouble(renderer.textWidth("Online THM Members: ", true) * textScale);
-
-        rows.forEach(row -> {
-            // Get the color for this rank
-            Color rankColor = ThmMembers.getRankColor(row.rank());
-
-            // Build complete display text for width calculation
-            String displayText = String.format("[%s] %s%s", row.rank(), row.label(), row.suffix());
-
-            // Render opening bracket
-            renderer.text("[", x, screenY.get(), colorMemberInfo.get(), true, textScale);
-            double xOffset = x + renderer.textWidth("[", true) * textScale;
-
-            // Render rank with rank-specific color
-            renderer.text(row.rank(), xOffset, screenY.get(), rankColor, true, textScale);
-            xOffset += renderer.textWidth(row.rank(), true) * textScale;
-
-            // Render closing bracket and label
-            renderer.text(String.format("] %s%s", row.label(), row.suffix()), xOffset, screenY.get(), colorMemberInfo.get(), true, textScale);
-
-            // Calculate total width for background
-            double totalWidth = renderer.textWidth(displayText, true) * textScale;
-            if (totalWidth > largestWidth.get()) {
-                largestWidth.set(totalWidth);
-            }
-
-            screenY.addAndGet((renderer.textHeight(true) + 2) * textScale);
-        });
-
-        // Render background if enabled
-        if (showBackground.get()) {
-            renderer.quad(x - 2, y, largestWidth.get() + 4, screenY.get() - y + 2, colorBackground.get());
-        }
-
-        setSize(largestWidth.get() + 4, screenY.get() - y + 4);
+        return built;
     }
 
     private boolean isRoleVisible(String rank) {

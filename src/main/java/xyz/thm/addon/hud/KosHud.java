@@ -94,19 +94,24 @@ public class KosHud extends HudElement {
         // Keep startup-loaded members cached. Only manual refresh should reload member API.
     }
 
+    private List<String> kosPlayers;
+    private long kosBuiltAt;
+
     @Override
     public void render(HudRenderer renderer) {
         if (mc.player == null) return;
 
-        List<String> onlinePlayers = OnlinePlayers.getNames();
-
-        List<String> kosPlayers = onlinePlayers.stream()
-            .filter(player -> {
-                ThmMembers.Member member = ThmMembers.getMemberByMcName(player);
-                return ThmMembers.isKillOnSight(member);
-            })
-            .sorted(String::compareToIgnoreCase)
-            .toList();
+        long now = System.nanoTime();
+        // Online names and ranks change over seconds; rebuilding every frame only costs lock contention.
+        if (kosPlayers == null || now - kosBuiltAt >= 1_000_000_000L) {
+            String self = mc.player.getName().getString();
+            kosPlayers = OnlinePlayers.getNames().stream()
+                .filter(player -> ThmMembers.isKillOnSight(ThmMembers.getMemberByMcName(player)))
+                .filter(player -> (showSelf.get() || !player.equals(self)) && !ThmMembers.isIgnore(player))
+                .sorted(String::compareToIgnoreCase)
+                .toList();
+            kosBuiltAt = now;
+        }
 
         AtomicDouble screenY = new AtomicDouble(y + 4);
 
@@ -117,15 +122,8 @@ public class KosHud extends HudElement {
         AtomicDouble largestWidth = new AtomicDouble(renderer.textWidth("Online KOS Players: ", true));
 
         kosPlayers.forEach(player -> {
-            if (!showSelf.get() && player.equals(mc.player.getName().getString())) {
-                return;
-            }
-            if (ThmMembers.isIgnore(player)) {
-                return;
-            }
-
             String rankLabel = "Kill on Sight";
-            String displayText = String.format("[%s] %s", rankLabel, player);
+            String displayText = "[" + rankLabel + "] " + player;
 
             renderer.text("[", x, screenY.get(), colorMemberInfo.get(), true);
             double xOffset = x + renderer.textWidth("[", true);
@@ -133,7 +131,7 @@ public class KosHud extends HudElement {
             renderer.text(rankLabel, xOffset, screenY.get(), colorRank.get(), true);
             xOffset += renderer.textWidth(rankLabel, true);
 
-            renderer.text(String.format("] %s", player), xOffset, screenY.get(), colorMemberInfo.get(), true);
+            renderer.text("] " + player, xOffset, screenY.get(), colorMemberInfo.get(), true);
 
             double totalWidth = renderer.textWidth(displayText, true);
             if (totalWidth > largestWidth.get()) {

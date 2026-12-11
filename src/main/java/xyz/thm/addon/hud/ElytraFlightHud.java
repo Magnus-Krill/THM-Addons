@@ -57,20 +57,29 @@ public class ElytraFlightHud extends HudElement {
         super(INFO);
     }
 
+    private List<String[]> lines;
+    private long linesBuiltAt;
+
     @Override
     public void render(HudRenderer renderer) {
         ElytraRoute route = ElytraRoute.INSTANCE;
         if (route == null || !route.isActive()) {
+            lines = null;
             String text = "Elytra Route: Inactive";
             setSize(renderer.textWidth(text, true), renderer.textHeight(true));
             renderer.text(text, x, y, Color.GRAY, true);
             return;
         }
 
-        List<String[]> lines = new ArrayList<>();
-        if (showElytraCount.get()) lines.add(new String[] { "Usable elytras", String.valueOf(route.getHudUsableElytraCount()) });
-        if (showTotalFlightTime.get()) lines.add(new String[] { "Flight time", formatFlightTime(route.getHudFlightTimeSeconds()) });
-        if (showDestinationEta.get()) lines.add(new String[] { "Destination ETA", formatEta(route.getHudEtaSeconds()) });
+        long now = System.nanoTime();
+        // The elytra count scans the inventory; once a second is enough for these stats.
+        if (lines == null || now - linesBuiltAt >= 1_000_000_000L) {
+            lines = new ArrayList<>();
+            linesBuiltAt = now;
+            if (showElytraCount.get()) lines.add(new String[] { "Usable elytras", String.valueOf(route.getHudUsableElytraCount()) });
+            if (showTotalFlightTime.get()) lines.add(new String[] { "Flight time", formatFlightTime(route.getHudFlightTimeSeconds()) });
+            if (showDestinationEta.get()) lines.add(new String[] { "Destination ETA", formatEta(route.getHudEtaSeconds()) });
+        }
 
         if (lines.isEmpty()) {
             String text = "Elytra Route: Active";
