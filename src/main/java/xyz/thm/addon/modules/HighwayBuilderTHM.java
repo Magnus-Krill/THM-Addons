@@ -15466,11 +15466,11 @@ public class HighwayBuilderTHM extends Module {
             if (placedChangedWorld) logForwardSchedulerStatus("place", activeRow, "place changed world", true);
             if (state != State.Forward) return placedChangedWorld;
             if (!airPlaceOnly && packetBuild.enabled() && !normalRatePacketBuild() && packetBuildLookahead.get()) {
-                boolean skippedActive = false;
-                for (ForwardRowSchedule lookaheadRow : forwardSchedulerRuntime.rows) {
-                    if (!skippedActive) { skippedActive = true; continue; }
-                    if (state != State.Forward) break;
-                    runForwardPlaceQueue(lookaheadRow, lookaheadRow.placeQueue, false, false);
+                // A placement can reset the window, so iterate a copy.
+                List<ForwardRowSchedule> rows = new ArrayList<>(forwardSchedulerRuntime.rows);
+                for (int i = 1; i < rows.size(); i++) {
+                    if (state != State.Forward || forwardSchedulerRuntime.rows.peekFirst() != rows.get(0)) break;
+                    runForwardPlaceQueue(rows.get(i), rows.get(i).placeQueue, false, false);
                 }
             }
             if (state != State.Forward) return placedChangedWorld;
@@ -15523,11 +15523,12 @@ public class HighwayBuilderTHM extends Module {
             && (activeRow == null || activeRow.mineQueue.isEmpty() || usesPacketDig()
                 && activeRow.mineQueue.keySet().stream().allMatch(pendingPacketDigs::contains))
             && forwardMineCount < currentMineActionsThisTick()) {
-            boolean skippedActive = false;
-            for (ForwardRowSchedule lookaheadRow : forwardSchedulerRuntime.rows) {
-                if (!skippedActive) { skippedActive = true; continue; }
-                if (state != State.Forward || forwardMineCount >= currentMineActionsThisTick()) break;
-                if (runForwardMineWork(lookaheadRow)) minedChangedWorld = true;
+            // A mine action can reset the window, so iterate a copy.
+            List<ForwardRowSchedule> rows = new ArrayList<>(forwardSchedulerRuntime.rows);
+            for (int i = 1; i < rows.size(); i++) {
+                if (state != State.Forward || forwardMineCount >= currentMineActionsThisTick()
+                    || forwardSchedulerRuntime.rows.peekFirst() != rows.get(0)) break;
+                if (runForwardMineWork(rows.get(i))) minedChangedWorld = true;
             }
             if (state != State.Forward) return;
         }
