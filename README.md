@@ -6,9 +6,7 @@
 
 # THM Addons for Meteor Client
 
-A Meteor Client addon for highway automation, travel, PvP, and quality-of-life HUDs.
-
-This branch (`26.2`) is the Minecraft 26.2 port. It builds and passes automated tests, but still needs in-game checks on OpenGL and Vulkan before release ([port status](docs/PORT_26_2.md)). The released 1.21.11 code lives on the [`1.21.11` branch](https://github.com/Magnus-Krill/THM-Addons/tree/1.21.11).
+A Meteor Client addon for highway automation, travel, PvP, and quality-of-life HUDs
 
 ## Features
 
@@ -59,4 +57,4 @@ Issues and pull requests are welcome. Join the [Discord](https://discord.gg/thm)
 
 ## Credits
 
-Thanks to Stainless and BepHax.
+Thanks to Stainless, BepHax and more addons.
