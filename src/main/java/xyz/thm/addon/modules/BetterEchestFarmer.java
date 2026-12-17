@@ -24,6 +24,7 @@ import meteordevelopment.meteorclient.systems.modules.world.Timer;
 import meteordevelopment.meteorclient.utils.Utils;
 import meteordevelopment.meteorclient.utils.player.FindItemResult;
 import meteordevelopment.meteorclient.utils.player.InvUtils;
+import meteordevelopment.meteorclient.utils.player.SlotUtils;
 import meteordevelopment.meteorclient.utils.player.Rotations;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.meteorclient.utils.world.BlockUtils;
@@ -48,6 +49,7 @@ import xyz.thm.addon.mixin.accessor.ClientPlayerInteractionManagerTHMAccessor;
 import xyz.thm.addon.settings.PacketPlacementSettings;
 import xyz.thm.addon.utils.PlacementUtils;
 import xyz.thm.addon.utils.RenderUtilsTHM;
+import xyz.thm.addon.utils.InventoryManager;
 
 public class BetterEchestFarmer extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
@@ -363,7 +365,7 @@ public class BetterEchestFarmer extends Module {
             int tool = findBestTool();
             for (int i = 0; i < 9; i++) {
                 if (i != tool) {
-                    InvUtils.move().from(inv.slot()).toHotbar(i);
+                    InventoryManager.swapSlots(SlotUtils.indexToId(inv.slot()), i);
                     return InvUtils.findInHotbar(Items.ENDER_CHEST);
                 }
             }

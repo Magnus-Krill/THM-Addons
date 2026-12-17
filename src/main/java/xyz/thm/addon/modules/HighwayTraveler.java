@@ -36,7 +36,6 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EndPortalBlock;
@@ -49,6 +48,7 @@ import xyz.thm.addon.settings.DescribedOption;
 import xyz.thm.addon.system.THMSystem;
 import xyz.thm.addon.utils.ElytraNavigator;
 import xyz.thm.addon.utils.ElytraPathPlanner;
+import xyz.thm.addon.utils.InventoryManager;
 import xyz.thm.addon.utils.THMUtils;
 
 import java.util.*;
@@ -840,23 +840,19 @@ public class HighwayTraveler extends Module {
         ItemStack chest = mc.player.getItemBySlot(EquipmentSlot.CHEST);
         if (chest.isEmpty() || !LivingEntity.canGlideUsing(chest, EquipmentSlot.CHEST)) return false;
 
-        // Bounded to hotbar+main (0-35) - InvUtils.findEmpty() searches the whole PlayerInventory,
-        // which also covers armor/offhand (36-40), and an empty leg/foot/head/offhand slot won't
-        // accept an elytra (the vanilla slot predicate rejects it), silently stranding it on cursor.
+        // Hotbar+main only: empty armor/offhand slots reject an elytra.
         int emptySlot = InvUtils.find(ItemStack::isEmpty, 0, 35).slot();
         if (emptySlot == -1) return false;
 
+        boolean moved;
         THMUtils.fakeInventoryOpen(true);
         try {
-            int syncId = mc.player.containerMenu.containerId;
-            int chestId = SlotUtils.indexToId(CHEST_SLOT_INDEX);
-            int spareId = SlotUtils.indexToId(emptySlot);
-            mc.gameMode.handleContainerInput(syncId, chestId, 0, ContainerInput.PICKUP, mc.player);
-            mc.gameMode.handleContainerInput(syncId, spareId, 0, ContainerInput.PICKUP, mc.player);
+            moved = InventoryManager.swapSlots(SlotUtils.indexToId(CHEST_SLOT_INDEX), emptySlot);
         } finally {
             THMUtils.fakeInventoryOpen(false);
         }
 
+        if (!moved) return false;
         stashedElytraSlot = emptySlot;
         return true;
     }
@@ -864,18 +860,15 @@ public class HighwayTraveler extends Module {
     private void reequipElytra() {
         if (mc.player == null || stashedElytraSlot == -1) return;
 
+        boolean moved;
         THMUtils.fakeInventoryOpen(true);
         try {
-            int syncId = mc.player.containerMenu.containerId;
-            int spareId = SlotUtils.indexToId(stashedElytraSlot);
-            int chestId = SlotUtils.indexToId(CHEST_SLOT_INDEX);
-            mc.gameMode.handleContainerInput(syncId, spareId, 0, ContainerInput.PICKUP, mc.player);
-            mc.gameMode.handleContainerInput(syncId, chestId, 0, ContainerInput.PICKUP, mc.player);
+            moved = InventoryManager.swapSlots(SlotUtils.indexToId(CHEST_SLOT_INDEX), stashedElytraSlot);
         } finally {
             THMUtils.fakeInventoryOpen(false);
         }
 
-        stashedElytraSlot = -1;
+        if (moved) stashedElytraSlot = -1;
     }
 
     private void tickForward(LocalPlayer p) {

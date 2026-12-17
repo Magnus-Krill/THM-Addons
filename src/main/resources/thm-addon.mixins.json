@@ -71,6 +71,7 @@
     "meteor.CrystalAuraMixin",
     "meteor.DefaultSettingsWidgetFactoryMixin",
     "meteor.DropdownTooltipMixin",
+    "meteor.EntityControlMixin",
     "meteor.EXPThrowerMixin",
     "meteor.GuiRendererAnimationMixin",
     "meteor.GuiTabScreenMixin",

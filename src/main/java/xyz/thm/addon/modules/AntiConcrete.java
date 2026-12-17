@@ -21,6 +21,7 @@ import meteordevelopment.meteorclient.utils.entity.SortPriority;
 import meteordevelopment.meteorclient.utils.entity.TargetUtils;
 import meteordevelopment.meteorclient.utils.player.FindItemResult;
 import meteordevelopment.meteorclient.utils.player.InvUtils;
+import meteordevelopment.meteorclient.utils.player.SlotUtils;
 import meteordevelopment.meteorclient.utils.player.Rotations;
 import meteordevelopment.meteorclient.utils.world.BlockUtils;
 import meteordevelopment.orbit.EventHandler;
@@ -35,6 +36,7 @@ import xyz.thm.addon.THMAddon;
 import xyz.thm.addon.settings.PacketPlacementSettings;
 import xyz.thm.addon.utils.PlacementUtils;
 import xyz.thm.addon.settings.DescribedOption;
+import xyz.thm.addon.utils.InventoryManager;
 
 public class AntiConcrete extends Module {
     public AntiConcrete() {
@@ -118,7 +120,7 @@ public class AntiConcrete extends Module {
                 if (originalSlot >= 0) {
                     // guard: ensure indexes are sane
                     try {
-                        InvUtils.move().from(hotbarIndex).to(originalSlot);
+                        InventoryManager.swapSlots(SlotUtils.indexToId(originalSlot), hotbarIndex);
                     } catch (Exception e) { THMAddon.LOG.debug("AntiConcrete: returning swapped button failed", e); }
                 }
                 waitingToReturn = false;
@@ -179,7 +181,7 @@ public class AntiConcrete extends Module {
                 int hotbarSlot = Math.max(0, Math.min(HOTBAR_MAX_INDEX, hotbarSlotSetting.get() - 1));
                 originalSlot = invButton.slot();
                 // move it to hotbar slot
-                InvUtils.move().from(invButton.slot()).to(hotbarSlot);
+                InventoryManager.swapSlots(SlotUtils.indexToId(invButton.slot()), hotbarSlot);
                 swapped = true;
 
                 // re-find in hotbar

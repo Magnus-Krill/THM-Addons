@@ -9124,7 +9124,7 @@ public class HighwayBuilderTHM extends Module {
     }
 
     private boolean noSwapShouldHoldTotem() {
-        if (mc.player == null) return false;
+        if (mc.player == null || !InvUtils.find(Items.TOTEM_OF_UNDYING).found()) return false;
         float effective = mc.player.getHealth() + mc.player.getAbsorptionAmount()
             - PlayerUtils.possibleHealthReductions(true, true);
         return effective <= noSwapTotemHealth.get() || enemyInRenderDistance();
@@ -9489,12 +9489,12 @@ public class HighwayBuilderTHM extends Module {
         Predicate<ItemStack> suitable = stack -> stack.getItem() instanceof BlockItem item
             && isValidRestockStructureBlock(item.getBlock().defaultBlockState());
         Predicate<ItemStack> netherrack = stack -> stack.is(Items.NETHERRACK);
-        if (!noSwapLoadout.get()) {
+        // A held totem keeps the offhand busy, so build from the hotbar then.
+        if (!noSwapLoadout.get() || noSwapShouldHoldTotem()) {
             restoreRestockEnclosureOffhand();
             int slot = State.Forward.findPlacementSlot(this, netherrack, false);
             return slot != -1 ? slot : State.Forward.findPlacementSlot(this, suitable, false);
         }
-        if (noSwapShouldHoldTotem()) return -1;
         ItemStack held = mc.player.getOffhandItem();
         if (held.is(Items.NETHERRACK) || restockEnclosureOffhandSwapSlot >= 0 && suitable.test(held)) return SlotUtils.OFFHAND;
 

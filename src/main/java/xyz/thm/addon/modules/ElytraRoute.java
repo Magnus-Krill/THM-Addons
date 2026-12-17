@@ -56,7 +56,6 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -1996,12 +1995,7 @@ public class ElytraRoute extends Module {
             return;
         }
 
-        InvUtils.move().from(restockSourceInventorySlot).toHotbar(hotbarSlot);
-        if (!clearCursorStackToEmptySlot()) {
-            clearSelectedRestockSource();
-            handleRestockFailure(RestockFailureReason.PLACE_FAILED, "Unable to clear cursor after moving the restock shulker.");
-            return;
-        }
+        if (!InventoryManager.swapSlots(SlotUtils.indexToId(restockSourceInventorySlot), hotbarSlot)) return;
 
         restockSourcePlacementSlot = hotbarSlot;
         restockSourcePhase = RestockSourcePhase.VERIFY_SOURCE;
@@ -2145,7 +2139,7 @@ public class ElytraRoute extends Module {
             int containerSlot = findBestFlightReadyElytraContainerSlot();
             int brokenInventorySlot = findReplaceableLooseElytraSlot();
             if (containerSlot != -1 && brokenInventorySlot != -1) {
-                swapContainerElytraWithBrokenInventorySlot(containerSlot, brokenInventorySlot);
+                InventoryManager.swapSlots(containerSlot, brokenInventorySlot);
                 actionDelayTicks = inventoryDelay.get();
                 return;
             }
@@ -3484,7 +3478,7 @@ public class ElytraRoute extends Module {
         if (hotbarSlot == -1) return false;
 
         if (!SlotUtils.isHotbar(sourceSlot)) {
-            InvUtils.move().from(sourceSlot).toHotbar(hotbarSlot);
+            InventoryManager.swapSlots(SlotUtils.indexToId(sourceSlot), hotbarSlot);
             actionDelayTicks = Math.max(actionDelayTicks, inventoryDelay.get());
         }
 
@@ -3769,15 +3763,6 @@ public class ElytraRoute extends Module {
         stateTicks = 0;
     }
 
-    private void swapContainerElytraWithBrokenInventorySlot(int containerSlotId, int inventorySlotIndex) {
-        int inventorySlotId = SlotUtils.indexToId(inventorySlotIndex);
-        int syncId = mc.player.containerMenu.containerId;
-
-        mc.gameMode.handleContainerInput(syncId, containerSlotId, 0, ContainerInput.PICKUP, mc.player);
-        mc.gameMode.handleContainerInput(syncId, inventorySlotId, 0, ContainerInput.PICKUP, mc.player);
-        mc.gameMode.handleContainerInput(syncId, containerSlotId, 0, ContainerInput.PICKUP, mc.player);
-    }
-
     private boolean repairWornElytraIfNeeded() {
         ItemStack chest = mc.player.getItemBySlot(EquipmentSlot.CHEST);
         if (isFlightReadyElytra(chest)) return true;
@@ -3799,20 +3784,9 @@ public class ElytraRoute extends Module {
 
         THMUtils.fakeInventoryOpen(true);
         try {
-            int syncId = mc.player.containerMenu.containerId;
-            int spareId = SlotUtils.indexToId(bestSlot);
-            int chestId = SlotUtils.indexToId(CHEST_SLOT_INDEX);
-
-            mc.gameMode.handleContainerInput(syncId, spareId, 0, ContainerInput.PICKUP, mc.player);
-            mc.gameMode.handleContainerInput(syncId, chestId, 0, ContainerInput.PICKUP, mc.player);
-            mc.gameMode.handleContainerInput(syncId, spareId, 0, ContainerInput.PICKUP, mc.player);
-
-            ItemStack cursor = mc.player.containerMenu.getCarried();
-            if (!cursor.isEmpty()) {
-                clearCursorAfterSwap();
+            if (InventoryManager.swapSlots(SlotUtils.indexToId(CHEST_SLOT_INDEX), bestSlot)) {
+                actionDelayTicks = Math.max(actionDelayTicks, inventoryDelay.get());
             }
-
-            actionDelayTicks = Math.max(actionDelayTicks, inventoryDelay.get());
         } finally {
             THMUtils.fakeInventoryOpen(false);
         }
@@ -3822,10 +3796,6 @@ public class ElytraRoute extends Module {
 
     private void clearCursorAfterSwap() {
         if (!InventoryManager.parkCursor()) InvUtils.dropHand();
-    }
-
-    private boolean clearCursorStackToEmptySlot() {
-        return InventoryManager.parkCursor();
     }
 
     private boolean hasUnusableWornElytra() {
@@ -3988,7 +3958,7 @@ public class ElytraRoute extends Module {
 
         if (mineToolSlot >= 9) {
             int hotbar = mc.player.getInventory().getSelectedSlot();
-            InvUtils.move().from(mineToolSlot).toHotbar(hotbar);
+            InventoryManager.swapSlots(SlotUtils.indexToId(mineToolSlot), hotbar);
             mineToolSlot = hotbar;
             mineTool = mc.player.getInventory().getItem(hotbar);
         }

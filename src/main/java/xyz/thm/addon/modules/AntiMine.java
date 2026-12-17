@@ -20,6 +20,8 @@ import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.systems.modules.Modules;
+import meteordevelopment.meteorclient.utils.player.Rotations;
+import meteordevelopment.meteorclient.utils.player.SlotUtils;
 import meteordevelopment.orbit.EventHandler;
 import meteordevelopment.orbit.EventPriority;
 import net.minecraft.core.BlockPos;
@@ -28,17 +30,31 @@ import net.minecraft.network.protocol.game.ClientboundBlockDestructionPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.server.level.BlockDestructionProgress;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.Fireworks;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import xyz.thm.addon.THMAddon;
 import xyz.thm.addon.settings.DescribedOption;
+import xyz.thm.addon.settings.PacketPlacementSettings;
 import xyz.thm.addon.utils.BreakPredictor;
+import xyz.thm.addon.utils.InventoryManager;
 import xyz.thm.addon.utils.PearlPhaser;
 import xyz.thm.addon.utils.PingTracker;
 import xyz.thm.addon.utils.PlacementUtils;
+import xyz.thm.addon.utils.SwapManager;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Reacts to your surround being mined out.
@@ -52,6 +68,11 @@ import java.util.Map;
  * at once and denies every one of them. With only one neighbour broken there is no corner to take, so
  * it straddles the edge between your block and that hole instead, denying both.
  * A one-high opening is too low to clip into, so Pearl Crawl throws a pearl there and you crawl in it.
+ *
+ * FIREWORK — plain rockets placed in a mined opening rise until a ceiling stops them and stay there
+ * until their flight ends. Any entity in a crystal's space blocks it, so the opening is refilled with a
+ * rocket until it closes. With predict-break the rocket goes in just before the block breaks: it spawns
+ * inside the block, which does not stop it, and rises to the ceiling.
  */
 public class AntiMine extends Module {
 
@@ -63,6 +84,20 @@ public class AntiMine extends Module {
         .defaultValue(Mode.Clip)
         .build());
 
+    public final Setting<Boolean> fireworkRotate = sgGeneral.add(new BoolSetting.Builder()
+        .name("firework-rotate")
+        .description("Looks at the floor before placing the firework.")
+        .defaultValue(true)
+        .visible(() -> mode.get() == Mode.Firework)
+        .build());
+
+    public final Setting<Boolean> fireworkRaytrace = sgGeneral.add(new BoolSetting.Builder()
+        .name("firework-raytrace")
+        .description("Clicks the most central floor point visible without a block in between.")
+        .defaultValue(true)
+        .visible(() -> mode.get() == Mode.Firework)
+        .build());
+
     public final Setting<Boolean> pearlCrawl = sgGeneral.add(new BoolSetting.Builder()
         .name("pearl-crawl")
         .description("Pearls into one-high openings so you crawl there.")
@@ -72,16 +107,16 @@ public class AntiMine extends Module {
 
     public final Setting<Boolean> predict = sgGeneral.add(new BoolSetting.Builder()
         .name("predict-break")
-        .description("Lands the pearl just as the block can first break.")
+        .description("Acts just as the block can first break.")
         .defaultValue(true)
-        .visible(() -> mode.get() == Mode.Pearl)
+        .visible(() -> mode.get() != Mode.Clip)
         .build());
 
     public final Setting<BreakPoint> breakPoint = sgGeneral.add(new EnumSetting.Builder<BreakPoint>()
         .name("break-point")
         .description("When the mined block breaks.")
         .defaultValue(BreakPoint.Auto)
-        .visible(() -> mode.get() == Mode.Pearl && predict.get())
+        .visible(() -> mode.get() != Mode.Clip && predict.get())
         .build());
 
     public final Setting<Integer> predictLead = sgGeneral.add(new IntSetting.Builder()
@@ -90,7 +125,7 @@ public class AntiMine extends Module {
         .defaultValue(0)
         .min(-100)
         .sliderRange(-50, 100)
-        .visible(() -> mode.get() == Mode.Pearl && predict.get())
+        .visible(() -> mode.get() != Mode.Clip && predict.get())
         .build());
 
     public final Setting<Integer> breakStage = sgGeneral.add(new IntSetting.Builder()
@@ -113,7 +148,7 @@ public class AntiMine extends Module {
         .name("trigger-on-self")
         .description("Also triggers on blocks you mine yourself. Off is the real fight case; on is how you test it solo.")
         .defaultValue(false)
-        .visible(() -> mode.get() == Mode.Pearl)
+        .visible(() -> mode.get() != Mode.Clip)
         .build());
 
     public final Setting<Boolean> debug = sgGeneral.add(new BoolSetting.Builder()
@@ -143,9 +178,14 @@ public class AntiMine extends Module {
     private static final int PHASE_WAIT = 60;
     // nanoTime by which the pearl must have landed; 0 when none is in flight.
     private long landBy;
+    /** Mined neighbours to keep a firework in. */
+    private final Set<BlockPos> openings = new HashSet<>();
+    /** nanoTime until which a sent rocket is pending, per position. */
+    private final Map<BlockPos, Long> rocketPending = new HashMap<>();
+    private static final int ROCKET_GRID = 9;
 
     public AntiMine() {
-        super(THMAddon.PVP, "anti-mine", "Phases or clips when your surround gets mined out.");
+        super(THMAddon.PVP, "anti-mine", "Phases, clips or fills fireworks when your surround gets mined out.");
     }
 
     @Override
@@ -158,12 +198,16 @@ public class AntiMine extends Module {
         breaks.clear();
         lastStages.clear();
         fullMiners.clear();
+        openings.clear();
+        rocketPending.clear();
     }
 
     @EventHandler
     private void onGameLeft(GameLeftEvent event) {
         lastStages.clear();
         fullMiners.clear();
+        openings.clear();
+        rocketPending.clear();
     }
 
     @EventHandler
@@ -177,7 +221,8 @@ public class AntiMine extends Module {
             tickPearl();
         } else {
             mc.player.noPhysics = false;
-            tickClip();
+            if (mode.get() == Mode.Clip) tickClip();
+            else tickFirework();
         }
     }
 
@@ -241,13 +286,13 @@ public class AntiMine extends Module {
         int by = breaker, progress = stage;
         boolean broken = breaker == -1;
         mc.execute(() -> {
-            if (!isActive() || mode.get() != Mode.Pearl || mc.player == null || mc.level == null || !isNeighbor(pos)) return;
+            if (!isActive() || mode.get() == Mode.Clip || mc.player == null || mc.level == null || !isNeighbor(pos)) return;
             // The block is already gone: throw now, prediction or not.
             if (broken) {
                 // Stage 9 was seen only if mining ran to 100%.
                 int[] seen = lastStages.remove(pos);
                 if (seen != null) fullMiners.put(seen[0], seen[1] >= 9);
-                pearlInto(pos);
+                if (mode.get() == Mode.Pearl) pearlInto(pos);
                 return;
             }
             if (!selfMine.get() && by == mc.player.getId()) return;
@@ -255,14 +300,20 @@ public class AntiMine extends Module {
             else lastStages.remove(pos);
             if (predict.get()) {
                 breaks.stage(pos, progress, System.nanoTime(), breaksFull(by));
-                throwDue();
-            } else if (progress >= breakStage.get() && progress <= 9) pearlInto(pos);
+                if (mode.get() == Mode.Pearl) throwDue();
+                else fireworkDue();
+            } else if (mode.get() == Mode.Pearl && progress >= breakStage.get() && progress <= 9) pearlInto(pos);
         });
     }
 
-    /** Clip reacts to the server's air update instead of waiting for the next tick. */
+    /** Clip and Firework react to the server's air update instead of waiting for the next tick. */
     public void onServerBlockUpdate(BlockPos pos) {
-        if (isActive() && mode.get() == Mode.Clip && mc.player != null && isNeighbor(pos)) tickClip();
+        if (!isActive() || mc.player == null || mc.level == null || !isNeighbor(pos)) return;
+        if (mode.get() == Mode.Clip) tickClip();
+        else if (mode.get() == Mode.Firework && mc.level.isEmptyBlock(pos)) {
+            openings.add(pos.immutable());
+            tickFirework();
+        }
     }
 
     /** Until the predicted throw; MAX_VALUE when none is expected. */
@@ -476,6 +527,83 @@ public class AntiMine extends Module {
         mc.player.setPos(x, mc.player.getY(), z);
     }
 
+    // ── Firework ──────────────────────────────────────────────────────────────
+
+    /** Keeps a rocket in each mined opening while it stays open; any entity there blocks crystals. */
+    private void tickFirework() {
+        long now = System.nanoTime();
+        rocketPending.values().removeIf(until -> now - until >= 0);
+        openings.removeIf(pos -> !isNeighbor(pos) || !mc.level.isEmptyBlock(pos));
+        for (BlockPos pos : openings) tryFirework(pos);
+        if (predict.get()) fireworkDue();
+    }
+
+    /** Sends rockets into blocks about to break, so one is inside the moment they go. */
+    private void fireworkDue() {
+        for (BlockPos pos : breaks.due(System.nanoTime(), BreakPredictor.lead(PingTracker.rtt(), predictLead.get()))) {
+            if (isNeighbor(pos)) tryFirework(pos);
+        }
+    }
+
+    private void tryFirework(BlockPos pos) {
+        long now = System.nanoTime();
+        Long until = rocketPending.get(pos);
+        if (until != null && now - until < 0 || !rocketStays(pos)
+            || !mc.level.getEntities((Entity) null, new AABB(pos)).isEmpty()) return;
+        if (placeFirework(pos)) rocketPending.put(pos, now + (PingTracker.rtt() + 150L) * 1_000_000L);
+    }
+
+    /** A crystal fits here, and a rocket rising from the floor sticks under a ceiling inside the crystal's space. */
+    private boolean rocketStays(BlockPos pos) {
+        BlockState base = mc.level.getBlockState(pos.below());
+        return (base.is(Blocks.OBSIDIAN) || base.is(Blocks.BEDROCK)) && (solid(pos.above()) || solid(pos.above(2)));
+    }
+
+    private boolean solid(BlockPos pos) {
+        return !mc.level.getBlockState(pos).getCollisionShape(mc.level, pos).isEmpty();
+    }
+
+    private boolean placeFirework(BlockPos pos) {
+        if (fireworkSlot() == -1) return false;
+        BlockHitResult hit = fireworkRaytrace.get() ? PlacementUtils.visibleFaceHit(pos.below(), Direction.UP, ROCKET_GRID, pos)
+            : new BlockHitResult(Vec3.atBottomCenterOf(pos), Direction.UP, pos.below(), false);
+        if (hit == null) return false;
+        Vec3 aim = hit.getLocation();
+        if (fireworkRotate.get() && !PvpSync.allowsRotation(Rotations.getYaw(aim))) return false;
+
+        Runnable action = () -> {
+            int slot = fireworkSlot();
+            if (slot == -1 || mc.player == null) return;
+            if (slot == SlotUtils.OFFHAND) {
+                PlacementUtils.sendPlacement(pos, hit, InteractionHand.OFF_HAND, PacketPlacementSettings.Mode.Normal);
+                return;
+            }
+            InventoryManager.withItem(this, slot, true, SwapManager.SURROUND,
+                () -> PlacementUtils.sendPlacement(pos, hit, InteractionHand.MAIN_HAND, PacketPlacementSettings.Mode.Normal));
+        };
+        if (fireworkRotate.get()) Rotations.rotate(Rotations.getYaw(aim), Rotations.getPitch(aim), 50, action);
+        else action.run();
+        return true;
+    }
+
+    /** Rockets with stars explode on the ceiling, so only plain ones count; the longest flight wins. */
+    private int fireworkSlot() {
+        int best = -1, bestFlight = -1;
+        for (int i = -1; i < 36; i++) {
+            int slot = i < 0 ? SlotUtils.OFFHAND : i;
+            ItemStack stack = i < 0 ? mc.player.getOffhandItem() : mc.player.getInventory().getItem(i);
+            if (!stack.is(Items.FIREWORK_ROCKET)) continue;
+            Fireworks fireworks = stack.get(DataComponents.FIREWORKS);
+            if (fireworks != null && !fireworks.explosions().isEmpty()) continue;
+            int flight = fireworks == null ? 1 : fireworks.flightDuration();
+            if (flight > bestFlight) {
+                best = slot;
+                bestFlight = flight;
+            }
+        }
+        return best;
+    }
+
     @Override
     public String getInfoString() {
         return mode.get().name();
@@ -503,13 +631,14 @@ public class AntiMine extends Module {
     }
 
     public enum Mode implements DescribedOption {
-        Pearl, Clip;
+        Pearl, Clip, Firework;
 
         @Override
         public String description() {
             return switch (this) {
                 case Pearl -> "Pearl into a nearby block when mined.";
                 case Clip -> "Move onto a nearby block boundary when mined.";
+                case Firework -> "Fill mined blocks under a ceiling with a firework.";
             };
         }
     }

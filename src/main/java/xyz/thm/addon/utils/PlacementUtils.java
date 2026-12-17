@@ -31,7 +31,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -45,6 +45,8 @@ import xyz.thm.addon.settings.PacketPlacementSettings.Mode;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -290,19 +292,57 @@ public class PlacementUtils {
     }
 
     public static BlockHitResult findSupportHit(BlockPos target, boolean strict) {
-        Vec3 eye = mc.player.getEyePosition();
-        double reach = mc.player.blockInteractionRange();
         for (Direction side : Direction.values()) {
             BlockPos support = target.relative(side);
             if (!isSupportBlock(mc.level.getBlockState(support))) continue;
             if (!strict) return packetPlacementHit(target, side);
-            BlockHitResult hit = visibleFaceHit(support, side.getOpposite(), point -> {
-                BlockHitResult ray = mc.level.clip(new ClipContext(eye, point, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
-                return eye.distanceToSqr(ray.getLocation()) <= reach * reach ? ray : null;
-            });
+            BlockHitResult hit = visibleFaceHit(support, side.getOpposite());
             if (hit != null) return hit;
         }
         return null;
+    }
+
+    /** The most central point of the face the eyes reach without a block in between, or null. */
+    public static BlockHitResult visibleFaceHit(BlockPos support, Direction face) {
+        return visibleFaceHit(support, face, eyeTrace(null));
+    }
+
+    /**
+     * Samples {@code grid}² points across the face, nearest the centre first, and returns the first the eyes
+     * reach. The ray may pass through {@code passThrough}, e.g. a block that is about to break.
+     */
+    public static BlockHitResult visibleFaceHit(BlockPos support, Direction face, int grid, BlockPos passThrough) {
+        Function<Vec3, BlockHitResult> trace = eyeTrace(passThrough);
+        Vec3 center = Vec3.atCenterOf(support).add(Vec3.atLowerCornerOf(face.getUnitVec3i()).scale(0.4999));
+        Vec3 first = face.getAxis() == Direction.Axis.X ? new Vec3(0, 0, 1) : new Vec3(1, 0, 0);
+        Vec3 second = face.getAxis() == Direction.Axis.Y ? new Vec3(0, 0, 1) : new Vec3(0, 1, 0);
+        List<Vec3> points = new ArrayList<>(grid * grid);
+        for (int a = 0; a < grid; a++) {
+            for (int b = 0; b < grid; b++) {
+                double u = grid == 1 ? 0 : 0.9 * a / (grid - 1) - 0.45, v = grid == 1 ? 0 : 0.9 * b / (grid - 1) - 0.45;
+                points.add(center.add(first.scale(u)).add(second.scale(v)));
+            }
+        }
+        points.sort(Comparator.comparingDouble(center::distanceToSqr));
+        for (Vec3 point : points) {
+            BlockHitResult hit = trace.apply(point);
+            if (hitsFace(hit, support, face)) return hit;
+        }
+        return null;
+    }
+
+    /** Outline ray from the eyes within reach, skipping {@code passThrough} if given. */
+    private static Function<Vec3, BlockHitResult> eyeTrace(BlockPos passThrough) {
+        Vec3 eye = mc.player.getEyePosition();
+        double reach = mc.player.blockInteractionRange();
+        return point -> {
+            BlockHitResult ray = BlockGetter.traverseBlocks(eye, point, mc.level, (level, pos) -> {
+                if (pos.equals(passThrough)) return null;
+                BlockState state = level.getBlockState(pos);
+                return level.clipWithInteractionOverride(eye, point, pos, state.getShape(level, pos), state);
+            }, level -> BlockHitResult.miss(point, Direction.UP, BlockPos.containing(point)));
+            return eye.distanceToSqr(ray.getLocation()) <= reach * reach ? ray : null;
+        };
     }
 
     public static BlockHitResult visibleFaceHit(BlockPos support, Direction face, Function<Vec3, BlockHitResult> trace) {

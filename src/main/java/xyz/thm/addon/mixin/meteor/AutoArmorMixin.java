@@ -17,8 +17,6 @@ package xyz.thm.addon.mixin.meteor;
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.combat.AutoArmor;
-import meteordevelopment.meteorclient.utils.player.InvUtils;
-import meteordevelopment.meteorclient.utils.player.SlotUtils;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -31,6 +29,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.Set;
 import static meteordevelopment.meteorclient.MeteorClient.mc;
+import xyz.thm.addon.utils.InventoryManager;
 
 @Mixin(value = AutoArmor.class, remap = false)
 public abstract class AutoArmorMixin {
@@ -77,7 +76,7 @@ public abstract class AutoArmorMixin {
                 if (value < durability) { durability = value; best = i; }
             }
             if (best >= 0) {
-                InvUtils.move().fromId(SlotUtils.indexToId(best)).toId(8 - equipment.getIndex());
+                InventoryManager.swapSlots(8 - equipment.getIndex(), best);
                 thm$cooldown = thm$delay.get();
                 return;
             }

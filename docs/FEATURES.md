@@ -69,7 +69,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - `armor-notify` — Notifies you when your armor pieces are low.
 - **THMcrystal aura** (`thmcrystal-aura`) — Lambda-based crystal PvP with obsidian support, five prediction modes, lethal finishers, optional target extrapolation, face placing, place-on-break, anti-weakness, wall ranges, attack timing guards, mine-ignore, and Speedmine Auto Mine coordination.
 - `mainhand` — Refills a hotbar slot with totems, with optional danger-based selection and a golden-apple bind. Based on [Open Zio](https://github.com/minecraftlover74/open-zio).
-- `anti-mine` — Phases, clips, or pearl-crawls when your surround gets mined out.
+- `anti-mine` — Phases, clips, pearl-crawls, or fills mined openings with fireworks when your surround gets mined out.
 - `hole-jitter` — Random sub-block clips to break enemy crystal aura prediction.
 - `pvp-sync` — Decides which PvP modules wait for each other: pearl holds, position holds, and a shared yaw-rate limit.
 - `pearl-out` — Searches open pearl paths off-thread and throws to the safe spot farthest from enemies, then turns off.

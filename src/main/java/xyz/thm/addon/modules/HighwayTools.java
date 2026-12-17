@@ -27,6 +27,7 @@ import meteordevelopment.meteorclient.utils.Utils;
 import meteordevelopment.meteorclient.utils.player.ChatUtils;
 import meteordevelopment.meteorclient.utils.player.FindItemResult;
 import meteordevelopment.meteorclient.utils.player.InvUtils;
+import meteordevelopment.meteorclient.utils.player.SlotUtils;
 import meteordevelopment.meteorclient.utils.world.BlockUtils;
 import meteordevelopment.orbit.EventHandler;
 import net.minecraft.ChatFormatting;
@@ -57,6 +58,7 @@ import xyz.thm.addon.settings.PacketPlacementSettings;
 import xyz.thm.addon.utils.PlacementUtils;
 import xyz.thm.addon.utils.THMUtils;
 import xyz.thm.addon.utils.TrustedHttp;
+import xyz.thm.addon.utils.InventoryManager;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -550,7 +552,7 @@ public class HighwayTools extends Module {
                 debug("boat-recovery", "no-empty-hotbar-slot-for-boat");
                 return;
             }
-            InvUtils.move().from(boatItem.slot()).toHotbar(hotbarSlot);
+            InventoryManager.swapSlots(SlotUtils.indexToId(boatItem.slot()), hotbarSlot);
             boatItem = findBoatItem();
             if (!boatItem.found()) return;
         }

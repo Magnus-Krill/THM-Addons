@@ -18,6 +18,7 @@ import meteordevelopment.meteorclient.MeteorClient;
 import meteordevelopment.meteorclient.events.game.GameLeftEvent;
 import meteordevelopment.meteorclient.events.packets.PacketEvent;
 import meteordevelopment.meteorclient.events.world.TickEvent;
+import meteordevelopment.meteorclient.utils.player.SlotUtils;
 import meteordevelopment.orbit.EventHandler;
 import meteordevelopment.orbit.EventPriority;
 import net.minecraft.network.protocol.common.ClientboundPingPacket;
@@ -245,6 +246,29 @@ public class InventoryManager {
             return true;
         }
         return false;
+    }
+
+    /**
+     * Swaps a slot of the open menu with an inventory slot using SWAP clicks only, so nothing lands
+     * on the cursor. Main-inventory slots bounce through the selected hotbar slot, which ends unchanged.
+     *
+     * @return false without sending anything if the click budget cannot cover the whole swap
+     */
+    public static boolean swapSlots(int slotId, int inventoryIndex) {
+        if (mc.player == null || mc.gameMode == null || inventoryIndex < 0 || inventoryIndex >= 36) return false;
+        int containerId = mc.player.containerMenu.containerId;
+        if (inventoryIndex < 9) {
+            if (clickBudget(1) < 1) return false;
+            mc.gameMode.handleContainerInput(containerId, slotId, inventoryIndex, ContainerInput.SWAP, mc.player);
+            return true;
+        }
+        if (clickBudget(3) < 3) return false;
+        int hotbar = mc.player.getInventory().getSelectedSlot();
+        int inventoryId = SlotUtils.indexToId(inventoryIndex);
+        mc.gameMode.handleContainerInput(containerId, inventoryId, hotbar, ContainerInput.SWAP, mc.player);
+        mc.gameMode.handleContainerInput(containerId, slotId, hotbar, ContainerInput.SWAP, mc.player);
+        mc.gameMode.handleContainerInput(containerId, inventoryId, hotbar, ContainerInput.SWAP, mc.player);
+        return true;
     }
 
     public static int getBestWeaponSlot() {
