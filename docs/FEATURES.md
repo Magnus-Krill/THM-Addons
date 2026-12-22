@@ -99,6 +99,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - `eclip`
 - `desync`
 - `uuid`
+- `emote` — Plays `wave`, `clap`, `cheer`, `salute`, `point`, `facepalm`, `dab`, `dance`, `spin`, `tpose`, `sit` or `lay`; `stop` ends it. Looping emotes end when you move. Nearby players with THM Addons see them on any server that relays skin layers; others only see your skin layers flicker briefly. Keybinds are in the THM tab under Emotes. Emotes are Blockbench animations; see [Making emotes](emotes/README.md).
 - `serverinfo` — Server diagnostics with estimated uptime, TPS, host, brand/version, ping, players, world age, distances, traffic, session duration, plugin/mod hints, server commands, and channels. Command lists exclude client-only commands. `plugins` uses server tab completions when no hints are exposed; `plugins scan` retries explicitly. The general overview stays passive. Lists accept a page number.
 
 ## UI

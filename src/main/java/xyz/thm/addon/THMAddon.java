@@ -157,6 +157,7 @@ public class THMAddon extends MeteorAddon implements ClientModInitializer {
         CapeManager.initialize();
         TotemTracker.initialize();
         ChunkResync.init();
+        Emotes.init();
         PacketPlaceTracker.init();
         PingTracker.init();
         InventoryManager.getInstance();
@@ -223,6 +224,7 @@ public class THMAddon extends MeteorAddon implements ClientModInitializer {
         //Commands
         Commands.add(new Center());
         Commands.add(new EclipCommand());
+        Commands.add(new EmoteCommand());
         Commands.add(new DesyncCommand());
         Commands.add(new UUIDCommand());
         Commands.add(new ServerInfoCommand());

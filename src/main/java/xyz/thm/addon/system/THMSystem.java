@@ -51,6 +51,7 @@ public class THMSystem extends System<THMSystem> {
     private final SettingGroup sgGeneral = settings.createGroup("General");
     private final SettingGroup sgAppearance = settings.createGroup("Appearance");
     private final SettingGroup sgRender = settings.createGroup("THM Rendering");
+    private final SettingGroup sgEmotes = settings.createGroup("Emotes", false);
     private final SettingGroup sgPvp = settings.createGroup("PVP");
     private final SettingGroup sgProfiles = settings.createGroup("Highway Profiles");
     private final SettingGroup sgKitbot = settings.createGroup("KitBot");
@@ -243,6 +244,33 @@ public class THMSystem extends System<THMSystem> {
         })
         .build()
     );
+
+    public final Setting<Boolean> showEmotes = sgEmotes.add(new BoolSetting.Builder()
+        .name("show-emotes")
+        .description("Shows emotes from nearby THM Addon users.")
+        .defaultValue(true)
+        .build()
+    );
+
+    public final Setting<Boolean> emoteThirdPerson = sgEmotes.add(new BoolSetting.Builder()
+        .name("emote-third-person")
+        .description("Switches to third person while you emote.")
+        .defaultValue(true)
+        .build()
+    );
+
+    {
+        for (String emote : Emotes.bundledNames()) {
+            sgEmotes.add(new KeybindSetting.Builder()
+                .name(emote)
+                .description("Plays or stops this emote.")
+                .action(() -> {
+                    if (Minecraft.getInstance().gui.screen() == null) Emotes.play(emote);
+                })
+                .build()
+            );
+        }
+    }
 
     public final Setting<Boolean> kitbotChatRouterEnabled = sgKitbot.add(new BoolSetting.Builder()
         .name("kitbot-chat-router")
