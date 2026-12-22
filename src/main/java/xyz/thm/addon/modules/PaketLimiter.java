@@ -17,6 +17,11 @@ package xyz.thm.addon.modules;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import meteordevelopment.meteorclient.events.packets.PacketEvent;
 import meteordevelopment.meteorclient.events.world.TickEvent;
+import meteordevelopment.meteorclient.gui.GuiTheme;
+import meteordevelopment.meteorclient.gui.widgets.WLabel;
+import meteordevelopment.meteorclient.gui.widgets.WWidget;
+import meteordevelopment.meteorclient.gui.widgets.containers.WVerticalList;
+import meteordevelopment.meteorclient.gui.widgets.containers.WHorizontalList;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.systems.modules.Modules;
@@ -26,11 +31,17 @@ import meteordevelopment.orbit.EventPriority;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketType;
 import net.minecraft.network.protocol.game.GamePacketTypes;
+import net.minecraft.network.protocol.ping.ClientboundPongResponsePacket;
+import net.minecraft.network.protocol.ping.ServerboundPingRequestPacket;
 import xyz.thm.addon.THMAddon;
 
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class PaketLimiter extends Module {
+    private static final int TEST_CAP = 300;
+    private static final int REPLY_TIMEOUT_TICKS = 100;
+
     /** Movement and keep-alive traffic: dropping any of it desyncs you, so it never counts against the limit. */
     private static final Set<PacketType<? extends Packet<?>>> PRESET_BYPASS = Set.of(
         net.minecraft.network.protocol.game.GamePacketTypes.SERVERBOUND_MOVE_PLAYER_POS,
@@ -49,7 +60,7 @@ public class PaketLimiter extends Module {
     public final Setting<Integer> limit = sgGeneral.add(new IntSetting.Builder()
         .name("packet-limit")
         .description("Max packets per tick (0 = no limit).")
-        .defaultValue(23)
+        .defaultValue(33) //Qbasty increased the limit, I still suggest testing a few times
         .min(0)
         .sliderRange(0, 1000)
         .build()
@@ -90,9 +101,55 @@ public class PaketLimiter extends Module {
         .build()
     );
 
+    private final SettingGroup sgTest = settings.createGroup("Limit Test", false);
+
+    private final Setting<Integer> testStart = sgTest.add(new IntSetting.Builder()
+        .name("test-start")
+        .description("Packets per tick in the first step.")
+        .defaultValue(20)
+        .range(1, TEST_CAP)
+        .sliderRange(1, 100)
+        .build()
+    );
+
+    private final Setting<Integer> testStep = sgTest.add(new IntSetting.Builder()
+        .name("test-step")
+        .description("Packets per tick added after each passed step.")
+        .defaultValue(1)
+        .range(1, 50)
+        .sliderRange(1, 20)
+        .build()
+    );
+
+    private final Setting<Integer> testMax = sgTest.add(new IntSetting.Builder()
+        .name("test-max")
+        .description("Packets per tick where the test ends.")
+        .defaultValue(100)
+        .range(1, TEST_CAP)
+        .sliderRange(1, TEST_CAP)
+        .build()
+    );
+
+    private final Setting<Integer> testSeconds = sgTest.add(new IntSetting.Builder()
+        .name("test-seconds")
+        .description("How long each step sends packets.")
+        .defaultValue(5)
+        .range(1, 30)
+        .sliderRange(1, 15)
+        .build()
+    );
+
     private int sentThisTick = 0;
     private int tick = 0;
     private int lastBurstTick = -20;
+
+    /** Packets per tick of the running test step, 0 when idle. */
+    private volatile int testRate = 0;
+    private final AtomicInteger testReplies = new AtomicInteger();
+    private int testSent, testTicks, testPassed;
+    private boolean sendingProbe;
+    private String testStatus = "Not tested yet.";
+    private WLabel testLabel;
 
     public PaketLimiter() {
         super(THMAddon.MAIN, "paket-limiter", "Limits outgoing packets per tick with a bypass list.");
@@ -101,6 +158,113 @@ public class PaketLimiter extends Module {
     @Override
     public void onActivate() {
         if (bypass.get().isEmpty()) applyPresets();
+    }
+
+    @Override
+    public void onDeactivate() {
+        if (testRate != 0) finishTest("Kicked or disabled at " + testRate + "/tick.");
+    }
+
+    @Override
+    public String getInfoString() {
+        return testRate == 0 ? null : "Test " + testRate;
+    }
+
+    @Override
+    public WWidget getWidget(GuiTheme theme) {
+        WVerticalList list = theme.verticalList();
+        testLabel = list.add(theme.label(testStatus)).widget();
+        WHorizontalList buttons = list.add(theme.horizontalList()).widget();
+        buttons.add(theme.button("Test Limit")).widget().action = this::startTest;
+        buttons.add(theme.button("Stop")).widget().action = () -> {
+            if (testRate != 0) finishTest("Stopped at " + testRate + "/tick.");
+        };
+        var apply = buttons.add(theme.button("Apply Result")).widget();
+        apply.tooltip = "Set packet-limit to the highest passed step.";
+        apply.action = () -> {
+            if (testRate == 0 && testPassed > 0) limit.set(testPassed);
+        };
+        return list;
+    }
+
+    private void startTest() {
+        if (testRate != 0) return;
+        if (mc.getConnection() == null || mc.player == null) {
+            setTestStatus("Join a server first.");
+            return;
+        }
+        if (Modules.get().isActive(HighwayBuilderTHM.class)) {
+            setTestStatus("Stop HighwayBuilder first.");
+            return;
+        }
+        if (!isActive()) toggle();
+        testPassed = 0;
+        startStep(testStart.get());
+    }
+
+    private void startStep(int rate) {
+        testSent = 0;
+        testTicks = 0;
+        testReplies.set(0);
+        testRate = rate;
+        setTestStatus("Testing " + rate + "/tick...");
+    }
+
+    private void finishTest(String reason) {
+        testRate = 0;
+        setTestStatus(reason + (testPassed > 0 ? " Highest passed: " + testPassed + "/tick." : " No step passed."));
+        info(testStatus);
+    }
+
+    private void setTestStatus(String status) {
+        testStatus = status;
+        if (testLabel != null) testLabel.set(status);
+    }
+
+    private void tickTest() {
+        var connection = mc.getConnection();
+        if (connection == null || mc.player == null) {
+            finishTest("Disconnected at " + testRate + "/tick.");
+            return;
+        }
+        if (Modules.get().isActive(HighwayBuilderTHM.class)) {
+            finishTest("HighwayBuilder interrupted the test.");
+            return;
+        }
+
+        int sendTicks = testSeconds.get() * 20;
+        if (testTicks++ < sendTicks) {
+            sendingProbe = true;
+            try {
+                // Other counted packets are part of the rate, so the result maps to packet-limit.
+                for (int i = sentThisTick; i < testRate; i++) {
+                    connection.send(new ServerboundPingRequestPacket(-testRate));
+                    testSent++;
+                }
+            } finally {
+                sendingProbe = false;
+            }
+            return;
+        }
+
+        int replies = testReplies.get();
+        if (replies >= testSent) {
+            if (testSent > 0) testPassed = testRate;
+            if (testRate >= testMax.get()) finishTest("Reached test-max.");
+            else startStep(Math.min(testRate + testStep.get(), testMax.get()));
+        } else if (testTicks > sendTicks + REPLY_TIMEOUT_TICKS) {
+            finishTest(replies == 0 && testPassed == 0
+                ? "Server answered no test packets."
+                : "Server dropped " + (testSent - replies) + " of " + testSent + " at " + testRate + "/tick.");
+        }
+    }
+
+    // Test pings carry a negative time. Cancelled so they stay out of PingTracker and the F3 chart.
+    @EventHandler(priority = EventPriority.HIGHEST + 1)
+    private void onReceivePacket(PacketEvent.Receive event) {
+        if (!(event.packet instanceof ClientboundPongResponsePacket pong) || pong.time() >= 0 || pong.time() < -TEST_CAP) return;
+        if (pong.time() == -testRate) testReplies.incrementAndGet();
+        event.cancel();
     }
 
     public void applyPresets() {
@@ -127,12 +291,14 @@ public class PaketLimiter extends Module {
 
     @EventHandler
     private void onTick(TickEvent.Post event) {
+        if (testRate != 0) tickTest();
         sentThisTick = 0;
         tick++;
     }
 
     @EventHandler(priority = EventPriority.HIGHEST + 2)
     private void onSendPacket(PacketEvent.Send event) {
+        if (sendingProbe) return;
         HighwayBuilderTHM builder = Modules.get().get(HighwayBuilderTHM.class);
         if (builder != null && builder.isChokeHoldingOrFlushing(event.connection)) return;
         // Slot changes must reach the server, including a silent swap's restoration.

@@ -353,6 +353,8 @@ update while open; existing saved kit strings remain readable. Restock keeps its
 
 **Ping:** `PingTracker` sends vanilla ping requests on demand and keeps the median of raw round trips from pongs on the network thread. It falls back to the tab-list latency.
 
+**Paket Limiter test:** `Test Limit` tops each tick up to the step rate with ping requests and passes a step only when every pong returns. Test pings use negative times (the step rate) and their pongs are cancelled so `PingTracker` and F3 ignore them.
+
 **Main-menu diagnostics:** `[THM/Init]` logs addon registration stages; `[THM/Menu]` logs screen and shader hooks. Menu setup runs after outer `Screen.init`, resize, and widget rebuild, since other clients can cancel inner `TitleScreen.init`. Keep setup idempotent and render logging limited to first use or state changes.
 
 **Multiplayer folders:** Keep saved servers in Vanilla's `servers.dat`. `ServerFolders` stores folder IDs, order and aliases in `THMSystem`. Filter the displayed entries and map reordered rows back to their saved indices. The title-screen shortcut uses the first saved 6b6t host, then `6b6t.org`.
