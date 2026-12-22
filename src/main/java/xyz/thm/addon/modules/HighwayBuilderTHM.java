@@ -1272,7 +1272,7 @@ public class HighwayBuilderTHM extends Module {
     private final Setting<Integer> packetBudgetLimit = sgGeneral.add(new IntSetting.Builder()
         .name("packets-per-tick")
         .description("Packets one tick may send. Keep it below the server's limit.")
-        .defaultValue(23)
+        .defaultValue(33)
         .range(4, 200)
         .sliderRange(8, 40)
         .visible(packetBudget::get)

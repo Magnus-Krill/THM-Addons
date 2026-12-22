@@ -218,7 +218,7 @@ public class THMScaffold extends Module {
             .defaultValue(true).build());
         thm$packetLimit = sgGeneral.add(new IntSetting.Builder()
             .name("packet-limit").description("Scaffold packet budget per tick, including slot swaps and swings.")
-            .defaultValue(23).min(1).sliderRange(1, 100).visible(thm$packetLimiter::get).build());
+            .defaultValue(33).min(1).sliderRange(1, 100).visible(thm$packetLimiter::get).build());
         thm$safeMove = sgGeneral.add(new BoolSetting.Builder()
             .name("safe-move").description("Prevents walking off edges while scaffolding.")
             .defaultValue(false).build());

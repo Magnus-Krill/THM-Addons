@@ -84,6 +84,7 @@ public class ScreenshotClipboardMixin {
                 THMAddon.LOG.warn("[THM] Screenshot clipboard copy interrupted", e);
             } catch (Exception | AWTError | UnsatisfiedLinkError e) {
                 THMAddon.LOG.warn("[THM] Failed to copy screenshot to clipboard", e);
+                ChatUtils.warning("Screenshot not copied: %s", e.getMessage());
             }
         });
     }
@@ -101,7 +102,7 @@ public class ScreenshotClipboardMixin {
 
     // Linux needs native tools when AWT's headless state was already cached.
     private static void copyToClipboardNative(File file) throws IOException, InterruptedException {
-        IOException last = new IOException("no clipboard tool found (install wl-clipboard or xclip)");
+        IOException last = new IOException("No clipboard tool found. Install wl-clipboard or xclip.");
 
         for (String[] cmd : new String[][]{
             {"wl-copy", "--type", "image/png"},
@@ -111,8 +112,8 @@ public class ScreenshotClipboardMixin {
                 Process proc = new ProcessBuilder(cmd).redirectInput(file).start();
                 if (proc.waitFor() == 0) return;
                 last = new IOException(cmd[0] + " exited with code " + proc.exitValue());
-            } catch (IOException e) {
-                last = e;
+            } catch (IOException ignored) {
+                // Not installed, try the next tool.
             }
         }
 
