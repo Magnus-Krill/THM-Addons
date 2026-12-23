@@ -92,6 +92,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - `packets-hud` — Sent, received and total packets per second or per tick, with separate sent/received packet filters.
 
 ## Keybinds
+- `B` — Emote wheel. Hold it, point at an emote and release, or tap it and click. Scroll for more pages. Rebind it under Options → Controls → THM Addons.
 - `F3 + A + S` — Hold F3 and A, press S: requests an outer-chunk refresh by briefly reporting view distance 2, then restoring the previous options. Nearby chunks can remain loaded.
 
 ## Commands
@@ -99,7 +100,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - `eclip`
 - `desync`
 - `uuid`
-- `emote` — Plays `wave`, `clap`, `cheer`, `salute`, `point`, `facepalm`, `dab`, `dance`, `spin`, `tpose`, `sit` or `lay`; `stop` ends it. Looping emotes end when you move. Nearby players with THM Addons see them on any server that relays skin layers; others only see your skin layers flicker briefly. Keybinds are in the THM tab under Emotes. Emotes are Blockbench animations; see [Making emotes](emotes/README.md).
+- `emote` — Plays `wave`, `clap`, `cheer`, `salute`, `point`, `facepalm`, `dab`, `dance`, `spin`, `tpose`, `sit`, `lay`, `electro-swing` or `griddy`; `stop` ends it. Looping emotes end when you move. Nearby players with THM Addons see them on any server that relays skin layers; others only see your skin layers flicker briefly. Keybinds for single emotes are in the THM tab under Emotes. Emotes are Blockbench animations; see [Making emotes](emotes/README.md).
 - `serverinfo` — Server diagnostics with estimated uptime, TPS, host, brand/version, ping, players, world age, distances, traffic, session duration, plugin/mod hints, server commands, and channels. Command lists exclude client-only commands. `plugins` uses server tab completions when no hints are exposed; `plugins scan` retries explicitly. The general overview stays passive. Lists accept a page number.
 
 ## UI

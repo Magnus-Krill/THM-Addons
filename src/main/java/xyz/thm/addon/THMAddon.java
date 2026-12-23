@@ -37,6 +37,7 @@ import net.minecraft.SharedConstants;
 import net.minecraft.world.item.Items;
 import org.slf4j.Logger;
 import xyz.thm.addon.commands.*;
+import xyz.thm.addon.gui.EmoteWheelScreen;
 import xyz.thm.addon.gui.themes.*;
 import xyz.thm.addon.gui.themes.bephax.BepGuiTheme;
 import xyz.thm.addon.hud.*;
@@ -80,6 +81,8 @@ public class THMAddon extends MeteorAddon implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         ClientTickEvents.END_CLIENT_TICK.register(AddonUpdater::promptOnTitle);
+        EmoteWheelScreen.registerKey();
+        ClientTickEvents.END_CLIENT_TICK.register(EmoteWheelScreen::openOnKey);
     }
 
     @Override

@@ -51,6 +51,7 @@ public final class Emotes {
     private static final int SIGNAL = 0x80, HAT = 0x40, ID = 0x3F;
     // Long enough for a lagging server to see the signal before the real layers return.
     private static final int SIGNAL_TICKS = 10;
+    private static final int PREVIEW_ID = Integer.MIN_VALUE;
     private static final float FADE_SECONDS = 0.25f;
 
     private static final String FOLDER = "/assets/thm-addon/emotes/";
@@ -206,6 +207,15 @@ public final class Emotes {
         // One block leaves room for remote players still interpolating to where they stopped.
         if (p.emote.untilMoved()) return entity.position().distanceToSqr(p.startPos) > 1;
         return seconds(entity.tickCount, p) > p.emote.seconds();
+    }
+
+    /** Poses a wheel preview without touching the real player. The next tick drops the entry. */
+    public static void preview(AvatarRenderState state, String name, float seconds) {
+        EmoteAnimation emote = local.getOrDefault(name, BUNDLED.get(name));
+        if (emote == null) return;
+        state.id = PREVIEW_ID;
+        state.ageInTicks = 20 * (emote.untilMoved() ? seconds : seconds % emote.seconds());
+        playing.put(PREVIEW_ID, new Playing(name, emote, 0, Vec3.ZERO));
     }
 
     public static void pose(PlayerModel model, AvatarRenderState state) {
