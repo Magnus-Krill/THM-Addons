@@ -254,7 +254,7 @@ public class THMSystem extends System<THMSystem> {
 
     public final Setting<Boolean> emoteMusic = sgEmotes.add(new BoolSetting.Builder()
         .name("emote-music")
-        .description("Plays the song of nearby emotes at your jukebox volume.")
+        .description("Plays emote songs from your resource packs.")
         .defaultValue(true)
         .build()
     );

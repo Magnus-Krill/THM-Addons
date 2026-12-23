@@ -34,14 +34,18 @@ Save the file in `meteor-client/thm/emotes/` inside your Minecraft folder and ru
 The file is read again each time you play an emote, so you don't need to restart. Errors appear in chat.
 Only you see your own files until the emote ships with the addon.
 
-## Add a song
+## Add sounds
 
-1. Export a mono `.ogg`. Stereo files ignore distance. It loops, so match its length to the animation.
-2. Save it as [`sounds/emotes/<name>.ogg`](../../src/main/resources/assets/thm-addon/sounds/emotes) and add
-   `emote.<name>` to [sounds.json](../../src/main/resources/assets/thm-addon/sounds.json).
+Add sound effects on the **Effects** track and enter a Minecraft sound ID, such as `block.anvil.land`.
+Everyone who sees the emote hears them.
 
-Only ship music you made or may redistribute. For private use, put the same two files in a resource pack;
-only you hear them.
+For a private song, use a resource pack with a mono `assets/thm-addon/sounds/emotes/<name>.ogg` and a
+`sounds.json` that defines `emote.<name>`. It loops until the emote ends, and only you hear it.
+
+## Props
+
+The `prop` bone moves an item, such as the flag in `flag`. Its last keyframe is where the item stays.
+Which emote uses which item is set in `EmoteProps.item`.
 
 ## Ship it
 

@@ -34,6 +34,8 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import xyz.thm.addon.THMAddon;
 import xyz.thm.addon.mixin.accessor.PlayerModelPartsAccessor;
@@ -112,6 +114,7 @@ public final class Emotes {
     private static void start(Player player, String name, EmoteAnimation emote) {
         Playing p = new Playing(name, emote, player.tickCount, player.position());
         playing.put(player.getId(), p);
+        EmoteProps.start(player, name, emote, () -> playing.get(player.getId()) == p);
         Identifier song = Identifier.fromNamespaceAndPath("thm-addon", "emote." + name);
         if (THMSystem.get().emoteMusic.get() && mc.getSoundManager().getSoundEvent(song) != null) {
             mc.getSoundManager().play(new Song(song, player, p));
@@ -226,10 +229,21 @@ public final class Emotes {
             mc.player.connection.send(new ServerboundClientInformationPacket(mc.options.buildPlayerInformation()));
         }
         playing.entrySet().removeIf(entry -> hasEnded(entry.getKey(), entry.getValue()));
+        playing.forEach(Emotes::playSounds);
+        EmoteProps.tick();
 
         if (restoreCamera && (mc.player == null || !playing.containsKey(mc.player.getId()))) {
             restoreCamera = false;
             if (mc.options.getCameraType() == CameraType.THIRD_PERSON_FRONT) mc.options.setCameraType(CameraType.FIRST_PERSON);
+        }
+    }
+
+    private static void playSounds(int entityId, Playing p) {
+        Entity entity = mc.level == null ? null : mc.level.getEntity(entityId);
+        if (entity == null || entityId == PREVIEW_ID) return;
+        float now = seconds(entity.tickCount, p);
+        for (Identifier sound : p.emote.soundsBetween(now - 0.05f, now)) {
+            mc.level.playLocalSound(entity, SoundEvent.createVariableRangeEvent(sound), SoundSource.PLAYERS, 0.6f, 1);
         }
     }
 
@@ -252,7 +266,15 @@ public final class Emotes {
 
     public static void pose(PlayerModel model, AvatarRenderState state) {
         Playing p = visible(state);
-        if (p != null) p.emote.pose(model, seconds(state.ageInTicks, p), weight(state, p));
+        if (p == null) return;
+        float seconds = seconds(state.ageInTicks, p);
+        p.emote.pose(model, seconds, weight(state, p));
+
+        ItemStack held = EmoteProps.held(p.name, seconds);
+        if (held == null) return;
+        var resolver = mc.getItemModelResolver();
+        resolver.updateForTopItem(state.rightHandItemState, held, ItemDisplayContext.THIRD_PERSON_RIGHT_HAND, mc.level, null, 0);
+        state.leftHandItemState.clear();
     }
 
     public static void moveBody(AvatarRenderState state, PoseStack pose) {

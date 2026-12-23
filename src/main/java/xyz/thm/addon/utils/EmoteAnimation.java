@@ -22,6 +22,7 @@ import net.minecraft.client.animation.AnimationChannel.Interpolations;
 import net.minecraft.client.animation.Keyframe;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.player.PlayerModel;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -30,11 +31,13 @@ import java.io.Reader;
 import java.util.*;
 
 /** One emote from a Blockbench (Bedrock) {@code .animation.json}. Zero {@code seconds} plays until the player moves. */
-record EmoteAnimation(float seconds, float loopLength, Map<String, Bone> bones) {
+record EmoteAnimation(float seconds, float loopLength, Map<String, Bone> bones, List<Sound> sounds) {
     /** Channels are null when the file doesn't animate them. */
     record Bone(Keyframe[] rotation, Keyframe[] position, Keyframe[] scale) {}
 
-    static final Set<String> BONES = Set.of("root", "head", "body", "right_arm", "left_arm", "right_leg", "left_leg");
+    record Sound(float time, Identifier id) {}
+
+    static final Set<String> BONES = Set.of("root", "head", "body", "right_arm", "left_arm", "right_leg", "left_leg", "prop");
     // Model pixels to blocks, including the player renderer's scale.
     private static final float PIXEL = 0.9375f / 16;
 
@@ -71,12 +74,24 @@ record EmoteAnimation(float seconds, float loopLength, Map<String, Bone> bones) 
             bones.put(entry.getKey(), bone);
         }
 
+        List<Sound> sounds = new ArrayList<>();
+        if (json.has("sound_effects")) {
+            for (var entry : json.getAsJsonObject("sound_effects").entrySet()) {
+                JsonArray effects = new JsonArray();
+                if (entry.getValue().isJsonArray()) effects = entry.getValue().getAsJsonArray();
+                else effects.add(entry.getValue());
+                for (JsonElement effect : effects) {
+                    sounds.add(new Sound(Float.parseFloat(entry.getKey()), Identifier.parse(effect.getAsJsonObject().get("effect").getAsString())));
+                }
+            }
+        }
+
         float length = json.has("animation_length") ? json.get("animation_length").getAsFloat() : lastKey;
         String loop = json.has("loop") ? json.get("loop").getAsString() : "false";
-        if (loop.equals("true")) return new EmoteAnimation(0, length, bones);
-        if (loop.equals("hold_on_last_frame")) return new EmoteAnimation(0, 0, bones);
+        if (loop.equals("true")) return new EmoteAnimation(0, length, bones, sounds);
+        if (loop.equals("hold_on_last_frame")) return new EmoteAnimation(0, 0, bones, sounds);
         if (!(length > 0)) throw new IllegalArgumentException("needs a length or a loop mode");
-        return new EmoteAnimation(length, 0, bones);
+        return new EmoteAnimation(length, 0, bones, sounds);
     }
 
     private static Keyframe[] keyframes(JsonElement json) {
@@ -182,21 +197,37 @@ record EmoteAnimation(float seconds, float loopLength, Map<String, Bone> bones) 
         }
     }
 
-    /** The root bone. X and Y are mirrored here because the renderer flips the model afterwards. */
+    /** Sounds after {@code from} up to and including {@code to}. */
+    List<Identifier> soundsBetween(float from, float to) {
+        List<Identifier> due = new ArrayList<>();
+        for (Sound sound : sounds) {
+            boolean crossed = loopLength > 0
+                ? to >= sound.time && Math.floor((to - sound.time) / loopLength) > Math.floor((from - sound.time) / loopLength)
+                : sound.time > from && sound.time <= to;
+            if (crossed) due.add(sound.id);
+        }
+        return due;
+    }
+
     void moveBody(PoseStack pose, float seconds, float w) {
-        Bone root = bones.get("root");
-        if (root == null) return;
+        transform("root", pose, seconds, w);
+    }
+
+    /** X and Y are mirrored here because the renderer flips the model afterwards. */
+    void transform(String name, PoseStack pose, float seconds, float w) {
+        Bone bone = bones.get(name);
+        if (bone == null) return;
         float t = localTime(seconds);
-        if (root.position != null) {
-            Vector3f p = sample(root.position, t).mul(w * PIXEL);
+        if (bone.position != null) {
+            Vector3f p = sample(bone.position, t).mul(w * PIXEL);
             pose.translate(-p.x, p.y, p.z);
         }
-        if (root.rotation != null) {
-            Vector3f r = sample(root.rotation, t).mul(w * Mth.DEG_TO_RAD);
+        if (bone.rotation != null) {
+            Vector3f r = sample(bone.rotation, t).mul(w * Mth.DEG_TO_RAD);
             pose.mulPose(new Quaternionf().rotationZYX(r.z, -r.y, -r.x));
         }
-        if (root.scale != null) {
-            Vector3f s = sample(root.scale, t);
+        if (bone.scale != null) {
+            Vector3f s = sample(bone.scale, t);
             pose.scale(Mth.lerp(w, 1, s.x), Mth.lerp(w, 1, s.y), Mth.lerp(w, 1, s.z));
         }
     }

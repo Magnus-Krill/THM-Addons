@@ -22,6 +22,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import xyz.thm.addon.utils.EmoteProps;
 import xyz.thm.addon.utils.render.GhostRenderer;
 
 @Mixin(LevelRenderer.class)
@@ -29,5 +30,6 @@ public class WorldRendererGhostMixin {
     @Inject(method = "submitEntities", at = @At("TAIL"))
     private void thm$drawGhosts(PoseStack matrices, LevelRenderState state, SubmitNodeCollector queue, CallbackInfo ci) {
         GhostRenderer.drawQueued(matrices, queue);
+        EmoteProps.submit(matrices, queue);
     }
 }

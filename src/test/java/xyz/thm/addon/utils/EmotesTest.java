@@ -30,14 +30,27 @@ class EmotesTest {
     private static final int HAT = 0x40, ALL_LAYERS = 0x7F;
 
     @Test
-    void everySongBelongsToAnEmoteAndHasItsFile() throws Exception {
-        try (var in = getClass().getResourceAsStream("/assets/thm-addon/sounds.json")) {
-            var sounds = com.google.gson.JsonParser.parseReader(new java.io.InputStreamReader(in)).getAsJsonObject();
-            for (String event : sounds.keySet()) {
-                String emote = event.substring("emote.".length());
-                assertTrue(Emotes.IDS.contains(emote), event);
-                assertNotNull(getClass().getResource("/assets/thm-addon/sounds/emotes/" + emote + ".ogg"), event);
-            }
+    void soundsPlayOncePerPassAndRepeatWithTheLoop() {
+        String sounds = "\"animation_length\": 1, \"sound_effects\": {\"0.5\": [{\"effect\": \"a\"}, {\"effect\": \"b\"}], \"0.8\": {\"effect\": \"c\"}}";
+        var once = parse("{\"animations\": {\"x\": {" + sounds + "}}}").get("x");
+        var loop = parse("{\"animations\": {\"x\": {\"loop\": true, " + sounds + "}}}").get("x");
+        assertEquals(2, once.soundsBetween(0.45f, 0.5f).size());
+        assertEquals(0, once.soundsBetween(0.5f, 0.55f).size());
+        int first = 0, looped = 0;
+        for (int tick = 1; tick <= 60; tick++) {
+            first += once.soundsBetween((tick - 1) / 20f, tick / 20f).size();
+            looped += loop.soundsBetween((tick - 1) / 20f, tick / 20f).size();
+        }
+        assertEquals(3, first);
+        assertEquals(9, looped);
+    }
+
+    @Test
+    void propsEndUpOnTheGroundInFrontOfThePlayer() {
+        for (String name : new String[] {EmoteProps.FLAG, EmoteProps.BEACON}) {
+            var keys = Emotes.BUNDLED.get(name).bones().get("prop").position();
+            Vector3f end = new Vector3f(keys[keys.length - 1].postTarget());
+            assertTrue(end.y <= 0 && end.z < -8, name);
         }
     }
 
