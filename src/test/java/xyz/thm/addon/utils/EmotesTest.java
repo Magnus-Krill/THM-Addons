@@ -30,6 +30,18 @@ class EmotesTest {
     private static final int HAT = 0x40, ALL_LAYERS = 0x7F;
 
     @Test
+    void everySongBelongsToAnEmoteAndHasItsFile() throws Exception {
+        try (var in = getClass().getResourceAsStream("/assets/thm-addon/sounds.json")) {
+            var sounds = com.google.gson.JsonParser.parseReader(new java.io.InputStreamReader(in)).getAsJsonObject();
+            for (String event : sounds.keySet()) {
+                String emote = event.substring("emote.".length());
+                assertTrue(Emotes.IDS.contains(emote), event);
+                assertNotNull(getClass().getResource("/assets/thm-addon/sounds/emotes/" + emote + ".ogg"), event);
+            }
+        }
+    }
+
+    @Test
     void everyBundledEmoteHasOneNetworkIdAndLeavesAllBitsFree() {
         assertEquals(new HashSet<>(Emotes.IDS), Emotes.BUNDLED.keySet());
         assertEquals(Emotes.IDS.size(), Emotes.BUNDLED.size());
@@ -117,9 +129,9 @@ class EmotesTest {
         pose.translate(0, -1.501f, 0);
         root.getChild(limb).translateAndRotate(pose);
         Vector3f tip = pose.last().pose().transformPosition(new Vector3f(0, 10 / 16f, 0)).mul(16 / 0.9375f);
-        assertEquals(x, tip.x, 0.1, limb + " x");
-        assertEquals(y, tip.y, 0.1, limb + " y");
-        assertEquals(z, tip.z, 0.1, limb + " z");
+        assertEquals(x, tip.x, 0.15, limb + " x");
+        assertEquals(y, tip.y, 0.15, limb + " y");
+        assertEquals(z, tip.z, 0.15, limb + " z");
     }
 
     private static Map<String, EmoteAnimation> parse(String json) {

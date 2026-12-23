@@ -34,6 +34,15 @@ Save the file in `meteor-client/thm/emotes/` inside your Minecraft folder and ru
 The file is read again each time you play an emote, so you don't need to restart. Errors appear in chat.
 Only you see your own files until the emote ships with the addon.
 
+## Add a song
+
+1. Export a mono `.ogg`. Stereo files ignore distance. It loops, so match its length to the animation.
+2. Save it as [`sounds/emotes/<name>.ogg`](../../src/main/resources/assets/thm-addon/sounds/emotes) and add
+   `emote.<name>` to [sounds.json](../../src/main/resources/assets/thm-addon/sounds.json).
+
+Only ship music you made or may redistribute. For private use, put the same two files in a resource pack;
+only you hear them.
+
 ## Ship it
 
 1. Add the animation to `emotes.animation.json`.

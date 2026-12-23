@@ -252,6 +252,13 @@ public class THMSystem extends System<THMSystem> {
         .build()
     );
 
+    public final Setting<Boolean> emoteMusic = sgEmotes.add(new BoolSetting.Builder()
+        .name("emote-music")
+        .description("Plays the song of nearby emotes at your jukebox volume.")
+        .defaultValue(true)
+        .build()
+    );
+
     public final Setting<Boolean> emoteThirdPerson = sgEmotes.add(new BoolSetting.Builder()
         .name("emote-third-person")
         .description("Switches to third person while you emote.")

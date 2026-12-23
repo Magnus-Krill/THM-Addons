@@ -23,9 +23,13 @@ import meteordevelopment.orbit.EventHandler;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.client.resources.sounds.EntityBoundSoundInstance;
 import net.minecraft.network.protocol.common.ServerboundClientInformationPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ClientInformation;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Pose;
@@ -105,6 +109,34 @@ public final class Emotes {
         return names;
     }
 
+    private static void start(Player player, String name, EmoteAnimation emote) {
+        Playing p = new Playing(name, emote, player.tickCount, player.position());
+        playing.put(player.getId(), p);
+        Identifier song = Identifier.fromNamespaceAndPath("thm-addon", "emote." + name);
+        if (THMSystem.get().emoteMusic.get() && mc.getSoundManager().getSoundEvent(song) != null) {
+            mc.getSoundManager().play(new Song(song, player, p));
+        }
+    }
+
+    /** Follows the player and loops until their emote ends. Uses the jukebox volume. */
+    private static final class Song extends EntityBoundSoundInstance {
+        private final int entityId;
+        private final Playing emote;
+
+        private Song(Identifier song, Player player, Playing emote) {
+            super(SoundEvent.createVariableRangeEvent(song), SoundSource.RECORDS, 0.6f, 1, player, 0);
+            this.entityId = player.getId();
+            this.emote = emote;
+            looping = true;
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            if (playing.get(entityId) != emote) stop();
+        }
+    }
+
     /** Playing the running emote again stops it. */
     public static void play(String name) {
         if (mc.player == null) return;
@@ -124,7 +156,7 @@ public final class Emotes {
             return;
         }
 
-        playing.put(mc.player.getId(), new Playing(name, emote, mc.player.tickCount, mc.player.position()));
+        start(mc.player, name, emote);
         if (!IDS.contains(name)) ChatUtils.info("Previewing %s. Only you can see it.", name);
         if (IDS.contains(name) || current != null) signal(name);
         if (THMSystem.get().emoteThirdPerson.get() && mc.options.getCameraType().isFirstPerson()) {
@@ -176,7 +208,7 @@ public final class Emotes {
         if (mc.level == null || !(mc.level.getEntity(entityId) instanceof Player player) || player == mc.player) return;
         if (name == null) playing.remove(entityId);
         else if (THMSystem.get().showEmotes.get()) {
-            playing.put(entityId, new Playing(name, BUNDLED.get(name), player.tickCount, player.position()));
+            start(player, name, BUNDLED.get(name));
         }
     }
 

@@ -167,6 +167,18 @@ record EmoteAnimation(float seconds, float loopLength, Map<String, Bone> bones) 
                 part.yScale = Mth.lerp(w, part.yScale, s.y);
                 part.zScale = Mth.lerp(w, part.zScale, s.z);
             }
+            separate(model, part, bone, w);
+        }
+    }
+
+    /** Keeps flush faces from z-fighting. Vanilla tilts the legs by the same angle. */
+    private static void separate(PlayerModel model, ModelPart part, Bone bone, float w) {
+        if (part == model.rightArm) part.x -= 0.03f * w;
+        else if (part == model.leftArm) part.x += 0.03f * w;
+        else if (bone.rotation != null && (part == model.rightLeg || part == model.leftLeg)) {
+            float tilt = (part == model.rightLeg ? 0.005f : -0.005f) * w;
+            part.yRot += tilt;
+            part.zRot += tilt;
         }
     }
 

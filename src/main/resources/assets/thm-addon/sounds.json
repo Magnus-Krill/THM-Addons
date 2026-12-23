@@ -1,0 +1,18 @@
+{
+  "emote.griddy": {
+    "sounds": [
+      {
+        "name": "thm-addon:emotes/griddy",
+        "stream": true
+      }
+    ]
+  },
+  "emote.pave": {
+    "sounds": [
+      {
+        "name": "thm-addon:emotes/pave",
+        "stream": true
+      }
+    ]
+  }
+}
