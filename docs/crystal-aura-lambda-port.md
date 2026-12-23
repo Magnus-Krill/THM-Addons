@@ -27,7 +27,7 @@ Extrapolation, face placing, place-on-break, anti-weakness, wall ranges, ticks-e
 - Ticked evaluation is the default. Optional Async mode schedules bounded client-thread work with update-delay and per-frame limits; worker threads never read or modify the world.
 - Enable `auto-mine-sync` in Prediction and `auto-mine` in Speedmine to prioritize blocks that open a safe crystal placement or improve damage against the aura's target. Speedmine waits for server air on coordinated breaks, and the aura reevaluates the opening on its next update. Inspired by [Open Zio](https://github.com/minecraftlover74/open-zio).
 - Default-off Zio additions:
-  - `extrapolation` scores damage against the target's hitbox a few ticks ahead, continuing its last motion with gravity and block collisions. A weak predicted hit falls back to the current position.
+  - `extrapolation` scores damage against the target's hitbox a few ticks ahead, continuing its last motion with gravity and block collisions. On 26.3 servers it starts from the last server position and uses the reported movement steps instead of the interpolated motion. A weak predicted hit falls back to the current position.
   - `face-place` drops the minimum target damage to 0.6 once the target's health or lowest armor durability reaches its threshold. It also skips the advantage requirement.
   - `place-on-break` places again in the same frame the crystal at an opportunity leaves the world, ignoring the place delay.
   - `anti-weakness` attacks with a hotbar sword or axe through a silent swap when Weakness would make a bare hit deal no damage.

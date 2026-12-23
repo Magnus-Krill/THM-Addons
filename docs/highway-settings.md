@@ -162,6 +162,7 @@ migrate in module configs, Highway Profiles and custom presets.
 | Setting | Default / Range | What to change it for |
 | --- | --- | --- |
 | `double-mine` | `true` | Uses normal mine and packet mine together when applicable. |
+| `co-op-mining` | `false` | Splits blocks with players within 10 blocks. Blocks another player is breaking are skipped, and builders start at opposite ends. Mines normally when nobody is near. Works best when both players enable it. |
 | `fast-break` | `true`; shown when `double-mine` is on | Finishes double-mined blocks faster. |
 | `blocks-per-tick` | `7`, range `1-30`, slider max `20` | Maximum instant-break mining throughput, including fractional values. |
 | `adaptive-mining` | `false` | Drops blocks-per-tick by 3 when a broken block comes back (the server refused the break; min `1`), raises it 1 per 10 stable seconds up to `29`, staying one step below the last rate that failed (retried after 5 calm minutes). Starts from `blocks-per-tick`. The rate slider shows the current value live, and moving it by hand restarts adaptive from there. |
@@ -314,6 +315,7 @@ Vanilla 26.2 clamps the client request to a server-side minimum of 2 and retains
 | --- | --- | --- | --- |
 | `instamine-bypass` | `false` | Always | Uses old-style breaking for basalt/blackstone override blocks so double mine and fast break only bypass when truly instamineable. |
 | `double-mine` | `true` | Always | Mines with normal mine and packet mine together when applicable. |
+| `co-op-mining` | `false` | Always | Skips blocks nearby players are breaking and starts from the opposite end. |
 | `fast-break` | `true` | `double-mine` is on | Speeds up finishing blocks while double mining. |
 | `dont-break-tools` | `false` | Always | Stops using tools before they break. |
 | `durability-percentage` | `2`, range `1-100` | `dont-break-tools` is on | Tool durability percentage where the module stops using that tool. |

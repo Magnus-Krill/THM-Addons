@@ -25,6 +25,7 @@
     "GuiRenderStateNodeMixin",
     "GuiScreenMixin",
     "HighwayBuilderCameraMixin",
+    "EntityServerMotionMixin",
     "HighwayBuilderEntityMixin",
     "ImageButtonStyleMixin",
     "ImHighMixin",

@@ -684,7 +684,7 @@ public class Surround extends Module {
 
     private static boolean isAuxiliaryPacket(Packet<?> packet) {
         return packet instanceof ClientboundBlockDestructionPacket || packet instanceof ClientboundExplodePacket
-            || isBreakEffect(packet)
+            || isBreakEffect(packet) || isMiningTick(packet)
             || packet instanceof ClientboundAddEntityPacket spawn && spawn.getType() == EntityTypes.END_CRYSTAL;
     }
 
@@ -692,9 +692,18 @@ public class Surround extends Module {
         return packet instanceof ClientboundLevelEventPacket effect && effect.getType() == LevelEvent.PARTICLES_DESTROY_BLOCK;
     }
 
+    /** Sent by 26.3 servers for every tick a block is being mined. */
+    static boolean isMiningTick(Packet<?> packet) {
+        return packet instanceof ClientboundLevelEventPacket effect
+            && (effect.getType() == LevelEvent.PARTICLES_DESTROY_PROGRESS || effect.getType() == LevelEvent.PARTICLES_AND_SOUND_DESTROY_PROGRESS);
+    }
+
     private void onAuxiliaryPacket(Packet<?> received) {
         if (isBreakEffect(received)) {
             preplaceBreak((ClientboundLevelEventPacket) received);
+        } else if (isMiningTick(received)) {
+            var effect = (ClientboundLevelEventPacket) received;
+            if (predict.get()) breaks.tick(effect.getPos(), effect.getType() == LevelEvent.PARTICLES_AND_SOUND_DESTROY_PROGRESS, System.nanoTime());
         } else if (received instanceof ClientboundBlockDestructionPacket crack && (expansion.get().mining || predict.get())) {
             BlockPos pos = crack.getPos().immutable();
             if (targets.contains(pos)) {

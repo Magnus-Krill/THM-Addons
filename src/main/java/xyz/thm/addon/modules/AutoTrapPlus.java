@@ -43,6 +43,7 @@ import meteordevelopment.orbit.EventPriority;
 import net.minecraft.network.protocol.game.ClientboundBlockDestructionPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.world.level.block.LevelEvent;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -554,6 +555,12 @@ public class AutoTrapPlus extends Module {
             int stage = crack.getProgress();
             long now = System.nanoTime();
             mc.execute(() -> { if (isActive() && shapeLast.contains(pos)) breaks.stage(pos, stage, now); });
+        } else if (Surround.isMiningTick(event.packet)) {
+            var effect = (ClientboundLevelEventPacket) event.packet;
+            BlockPos pos = effect.getPos().immutable();
+            boolean fourth = effect.getType() == LevelEvent.PARTICLES_AND_SOUND_DESTROY_PROGRESS;
+            long now = System.nanoTime();
+            mc.execute(() -> { if (isActive()) breaks.tick(pos, fourth, now); });
         } else if (Surround.isBreakEffect(event.packet)) {
             var effect = (ClientboundLevelEventPacket) event.packet;
             BlockPos pos = effect.getPos().immutable();

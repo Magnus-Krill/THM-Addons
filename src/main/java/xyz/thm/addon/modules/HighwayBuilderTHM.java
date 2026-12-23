@@ -245,6 +245,7 @@ public class HighwayBuilderTHM extends Module {
     private static final double THM_LATERAL_SPEED = 0.5;
     private static final double THM_CENTER_TELEPORT_SLOWDOWN_DISTANCE = 1.0;
     private static final double THM_CENTER_TELEPORT_SLOWDOWN_MULTIPLIER = 0.5;
+    private static final double COOP_RANGE = 10.0;
     private static final double THM_FORWARD_DRIFT_RECOVERY_START = 0.125;
     private static final double THM_FORWARD_DRIFT_RECOVERY_STOP = 0.03;
     private static final double KITBOT_ORDER_CENTER_RADIUS = 0.125;
@@ -1180,6 +1181,13 @@ public class HighwayBuilderTHM extends Module {
         .build()
     );
 
+    private final Setting<Boolean> coopMining = sgDigging.add(new BoolSetting.Builder()
+        .name("co-op-mining")
+        .description("Splits blocks with nearby players instead of mining the same ones.")
+        .defaultValue(false)
+        .build()
+    );
+
     private final Setting<Boolean> mineLookahead = sgDigging.add(new BoolSetting.Builder()
         .name("mine-lookahead")
         .description("Mines into upcoming rows with the tick's leftover mine actions.")
@@ -1986,6 +1994,7 @@ public class HighwayBuilderTHM extends Module {
     private boolean miningActionSent;
     private Runnable miningActionPrediction;
     private final PendingPacketDigs pendingPacketDigs = new PendingPacketDigs();
+    private final MiningClaims miningClaims = new MiningClaims();
     private ClientLevel packetDigLevel;
 
     public Vec3 start;
@@ -5671,6 +5680,7 @@ public class HighwayBuilderTHM extends Module {
         long rateNow = System.nanoTime();
         if (packetDigLevel != mc.level) {
             pendingPacketDigs.clear();
+            miningClaims.clear();
             pendingBlockPlacements.clear();
             packetDigLevel = mc.level;
             lastEChestServerAirNanos = 0;
@@ -6031,6 +6041,14 @@ public class HighwayBuilderTHM extends Module {
             } else if (event.packet instanceof ClientboundEntityPositionSyncPacket packet && mc.player != null && packet.id() == mc.player.getId()) {
                 noteDesyncWiggleCorrectionPacket("EntityPositionSyncS2CPacket", packet.id());
             }
+        }
+
+        if (coopMining.get() && event.packet instanceof ClientboundBlockDestructionPacket crack) {
+            BlockPos pos = crack.getPos().immutable();
+            int miner = crack.getId(), stage = crack.getProgress();
+            mc.execute(() -> {
+                if (mc.player != null && miner != mc.player.getId()) miningClaims.progress(miner, pos, stage, System.nanoTime());
+            });
         }
 
         if (ghostProbeListening && event.packet instanceof ClientboundBlockUpdatePacket g) {
@@ -7778,6 +7796,22 @@ public class HighwayBuilderTHM extends Module {
         BlockState state = pos.getState();
         if (shouldSkipSignBreak(pos.getBlockPos(), state)) return false;
         return safeCanBreak(pos.getBlockPos(), state) && (mineBlocksToPlace || !blocksToPlace.get().contains(state.getBlock()));
+    }
+
+    /** Another player is breaking this block. */
+    private boolean minedByPartner(BlockPos pos) {
+        return coopMining.get() && miningClaims.claimed(pos, System.nanoTime());
+    }
+
+    /** Partners start at opposite ends, so instant breaks without progress packets are split too. */
+    private boolean minesFromFarEnd() {
+        if (!coopMining.get()) return false;
+        int lower = 0;
+        for (Player player : mc.level.players()) {
+            if (player != mc.player && !player.isSpectator() && player.distanceToSqr(mc.player) <= COOP_RANGE * COOP_RANGE
+                && player.getId() < mc.player.getId()) lower++;
+        }
+        return lower % 2 == 1;
     }
 
     private boolean canPlace(MBlockPos pos, boolean liquids) {
@@ -14539,12 +14573,15 @@ public class HighwayBuilderTHM extends Module {
     private void tickDoubleMine() {
         // could add clientside block breaking to speed the system up, but it would probably make it too vulnerable to desyncs
         if (normalMining != null) {
-            if (normalMining.shouldRemove()) {
+            // Both started the same block at once: the higher entity ID picks another.
+            boolean yields = coopMining.get() && !normalMining.isReady()
+                && miningClaims.yields(mc.player.getId(), normalMining.blockPos, System.nanoTime());
+            if (yields || normalMining.shouldRemove()) {
                 cancelPendingForwardBreakCredit(normalMining.blockPos);
                 mc.getConnection().send(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK, normalMining.blockPos, normalMining.direction));
                 chargeDigPackets(1);
                 normalMining = null;
-                DoubleMineBlock.rateLimited = true;
+                DoubleMineBlock.rateLimited = !yields;
             }
             else if (mc.level.getBlockState(normalMining.blockPos).getBlock() != normalMining.block) {
                 BlockPos brokenPos = normalMining.blockPos.immutable();
@@ -15570,14 +15607,15 @@ public class HighwayBuilderTHM extends Module {
             ArrayDeque<BlockPos> toDoubleMine = new ArrayDeque<>();
             boolean speedMineInstamine = Modules.get().get(SpeedMine.class).instamine();
             DoubleMineBlock mining = normalMining != null ? normalMining : packetMining;
+            boolean farEnd = minesFromFarEnd();
             // The server breaks both blocks with the held tool, so only pair blocks sharing a best tool.
             Item pairTool = mining == null ? null : bestForwardMineTool(mining.blockState);
             // Lookahead rows fill the second slot while hard blocks in the active row are still breaking.
             scan:
             for (ForwardRowSchedule candidateRow : lookahead ? forwardSchedulerRuntime.rows : List.of(row)) {
-                for (ForwardTask task : candidateRow.mineQueue.values()) {
+                for (ForwardTask task : farEnd ? candidateRow.mineQueue.sequencedValues().reversed() : candidateRow.mineQueue.values()) {
                     if (toDoubleMine.size() >= 2 || forwardMineCount >= currentMineActionsThisTick()) break scan;
-                    if (pendingPacketDigs.contains(task.pos) || !isWithinMineRange(task.pos) || !shouldKeepForwardMineTask(task)) continue;
+                    if (pendingPacketDigs.contains(task.pos) || minedByPartner(task.pos) || !isWithinMineRange(task.pos) || !shouldKeepForwardMineTask(task)) continue;
 
                     BlockState state = mc.level.getBlockState(task.pos);
                     if (
@@ -15615,13 +15653,14 @@ public class HighwayBuilderTHM extends Module {
 
         boolean changedWorld = false;
         List<ForwardTask> snapshot = new ArrayList<>(row.mineQueue.values());
+        if (minesFromFarEnd()) Collections.reverse(snapshot);
         for (ForwardTask task : snapshot) {
             if (forwardMineCount >= currentMineActionsThisTick() || breakTimer > 0) break;
             if (!shouldKeepForwardMineTask(task)) {
                 row.mineQueue.remove(task.pos);
                 continue;
             }
-            if (pendingPacketDigs.contains(task.pos) || !isWithinMineRange(task.pos)) continue;
+            if (pendingPacketDigs.contains(task.pos) || minedByPartner(task.pos) || !isWithinMineRange(task.pos)) continue;
 
             BlockState state = mc.level.getBlockState(task.pos);
             int mineCost = mineBudgetCost(state);
@@ -20117,10 +20156,11 @@ public class HighwayBuilderTHM extends Module {
                 boolean speedMineInstamine = Modules.get().get(SpeedMine.class).instamine();
 
                 it.save();
+                boolean farEnd = b.minesFromFarEnd();
                 // doubleMine() pops at most two (one normal, one packet), so stop scanning at two
                 for (MBlockPos pos : it) {
-                    if (toDoubleMine.size() >= 2) break;
-                    if (b.pendingPacketDigs.contains(pos.getBlockPos()) || !b.canMine(pos, mineBlocksToPlace)) continue;
+                    if (!farEnd && toDoubleMine.size() >= 2) break;
+                    if (b.pendingPacketDigs.contains(pos.getBlockPos()) || b.minedByPartner(pos.getBlockPos()) || !b.canMine(pos, mineBlocksToPlace)) continue;
                     // only want to double mine blocks that we can mine, that are not instamined, and we are not already mining
                     if (
                         !b.safeCanInstaBreakForBreaking(pos.getBlockPos())
@@ -20128,7 +20168,11 @@ public class HighwayBuilderTHM extends Module {
                             && (b.normalMining == null || !pos.getBlockPos().equals(b.normalMining.blockPos))
                             && (b.packetMining == null || !pos.getBlockPos().equals(b.packetMining.blockPos))
                     ) {
-                        toDoubleMine.add(pos.getBlockPos().mutable());
+                        BlockPos target = pos.getBlockPos().mutable();
+                        if (farEnd) {
+                            toDoubleMine.addFirst(target);
+                            if (toDoubleMine.size() > 2) toDoubleMine.removeLast();
+                        } else toDoubleMine.add(target);
                     }
                 }
 
@@ -20159,7 +20203,7 @@ public class HighwayBuilderTHM extends Module {
                 if (b.count >= b.currentMineActionsThisTick()) return;
                 if (b.breakTimer > 0) return;
                 if (!b.isWithinMineRange(pos.getBlockPos())) continue;
-                if (b.pendingPacketDigs.contains(pos.getBlockPos())) {
+                if (b.pendingPacketDigs.contains(pos.getBlockPos()) || b.minedByPartner(pos.getBlockPos()) && b.canMine(pos, mineBlocksToPlace)) {
                     breaking = true;
                     continue;
                 }

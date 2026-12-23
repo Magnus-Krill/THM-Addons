@@ -35,8 +35,17 @@ public final class BreakPredictor {
     private static final class Entry {
         int firstStage;
         long firstTime, start, end, lastSent = Long.MIN_VALUE / 2;
-        boolean rebreak;
-        Entry(int stage, long now) { firstStage = stage; firstTime = now; }
+        boolean rebreak, full;
+        // Tick events seen since START, or -1 once they stopped matching a single miner.
+        int ticks, stage;
+        double minRate, maxRate = 1;
+        Entry(int stage, long now) { firstStage = this.stage = stage; firstTime = now; bound(); }
+
+        /** The server floors progress to tenths, and progress is the rate times ticks plus one. */
+        void bound() {
+            minRate = Math.max(minRate, stage / 10.0 / (ticks + 1));
+            maxRate = Math.min(maxRate, (stage + 1) / 10.0 / (ticks + 1));
+        }
     }
 
     /** Records a broadcast mining stage; anything outside 0-9 means mining stopped. */
@@ -58,11 +67,38 @@ public final class BreakPredictor {
             entries.put(pos, fresh);
             return;
         }
-        if (stage == entry.firstStage) return;
+        entry.stage = stage;
+        entry.full = full;
+        if (stage == entry.firstStage || entry.ticks > 0) return;
         double perStage = (now - entry.firstTime) / (double) (stage - entry.firstStage);
         // Stages go out as progress crosses each tenth; vanilla accepts STOP from 70% progress.
         entry.start = now + (long) (((full ? 10 : 7) - stage) * perStage);
         entry.end = now + (long) ((10 - stage) * perStage) + LATE_MARGIN;
+    }
+
+    /**
+     * Counts a 26.3 per-tick mining event, sent right after that tick's stage. {@code fourth} marks the
+     * event with sound. Older servers send none, which leaves the estimate to {@link #stage}.
+     */
+    public void tick(BlockPos pos, boolean fourth, long now) {
+        Entry entry = entries.get(pos);
+        if (entry == null || entry.rebreak || entry.ticks < 0) return;
+        entry.ticks++;
+        entry.bound();
+        // Exact tenths can round either way.
+        // A second miner, a changed tool or a missed START no longer fits one steady rate.
+        if (fourth != (entry.ticks % 4 == 0) || entry.minRate > entry.maxRate * 1.0001) {
+            entry.ticks = -1;
+            return;
+        }
+        if (entry.minRate == 0) return;
+        double rate = (entry.minRate + entry.maxRate) / 2;
+        entry.start = now + (ticksTo(entry.full ? 1 : 0.7, rate) - entry.ticks) * TICK;
+        entry.end = now + (ticksTo(1, entry.minRate) - entry.ticks) * TICK + LATE_MARGIN;
+    }
+
+    private static long ticksTo(double progress, double rate) {
+        return (long) Math.ceil(progress / rate - 1e-9) - 1;
     }
 
     /** Opens a window for an instant rebreak right after {@code pos} broke; the caller has just sent once. */

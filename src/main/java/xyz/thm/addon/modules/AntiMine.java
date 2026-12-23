@@ -37,6 +37,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.Fireworks;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LevelEvent;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -272,6 +273,19 @@ public class AntiMine extends Module {
     private void onReceive(PacketEvent.Receive event) {
         if (event.packet instanceof ClientboundPlayerPositionPacket) {
             mc.execute(() -> landBy = 0);
+            return;
+        }
+        if (Surround.isMiningTick(event.packet)) {
+            var effect = (ClientboundLevelEventPacket) event.packet;
+            BlockPos mined = effect.getPos().immutable();
+            boolean fourth = effect.getType() == LevelEvent.PARTICLES_AND_SOUND_DESTROY_PROGRESS;
+            long now = System.nanoTime();
+            mc.execute(() -> {
+                if (!isActive() || !predict.get() || mc.player == null || mc.level == null || !breaks.tracks(mined)) return;
+                breaks.tick(mined, fourth, now);
+                if (mode.get() == Mode.Pearl) throwDue();
+                else if (mode.get() == Mode.Firework) fireworkDue();
+            });
             return;
         }
         BlockPos pos;

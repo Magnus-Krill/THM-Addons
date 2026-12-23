@@ -166,6 +166,8 @@ left after mining, independently of Experimental. Preserve pending-target duplic
 and presets. Send one START for instant-break highway targets without client prediction. Wait for
 server block updates before crediting a dig and keep pending targets in the movement checks.
 
+**Highway co-op mining:** Default-off `co-op-mining` skips blocks in `MiningClaims`, built from other players' break progress packets because the level keeps only one block per player. Entity IDs decide mining order and ties, since every client sees the same ones. Instant breaks send no progress, so only the order splits them.
+
 **Highway legacy airplace:** Paving's default-off `legacy-air-place` restores the 1.21.11
 center/UP click only for unsupported packet placements. Keep confirmation and duplicate guards.
 Smart uses the closest usable contact face. Reachable unsupported targets in the active scheduler
@@ -299,6 +301,8 @@ Log to `logs/thm-channels/` with a separate file per connection and apply redact
 
 **Crystal Aura:** `modules/CrystalAura` ports Lambda's opportunity scoring and prediction modes. Its visible title is THMcrystal aura; `thmcrystal-aura` keeps Meteor's registry intact. Async work stays bounded and runs world operations on the client thread. Default-off extrapolation, face place, place-on-break, anti-weakness, wall ranges, ticks-existed, attack factor, swap penalty, i-frame sync and mine-ignore come from Open Zio (MIT). Source and adaptations: `docs/crystal-aura-lambda-port.md`.
 
+**Server motion:** `EntityServerMotionMixin` keeps the velocity from 26.3 movement steps. `MotionExtrapolation` starts from the last server position and falls back to rendered motion on older servers.
+
 **Auto Mine Sync:** Crystal Aura can rank Speedmine Auto Mine targets by safe crystal openings. Simulate air only for target selection, then use the server block update for the actual crystal action.
 
 **Mainhand:** Refills one hotbar slot through checked inventory swaps. Gapple Bind respects item use and interactive blocks, and temporary apple selection restores the previous slot unless the player changed it.
@@ -336,7 +340,7 @@ Only Advanced starts collapsed; later layout changes remain saved.
 **AutoTrap and Self Trap:** AutoTrap plans around the target's current footprint and can build vertical supports for the roof.
 Air Place prioritizes head-height walls, then the roof.
 Logout traps use Meteor's recorded logout spots and share the live-trap placement budget. Surround's Self Trap adds head-height walls and an optional roof.
-Both have a default-off predict toggle. `utils/BreakPredictor` resends one speculative placement per tick, shifted by ping, from 70% broadcast mining progress (vanilla's STOP floor) past full progress, and for a short window after each break effect to handle instant rebreak. Airplace clicks face the player or target so that a filled position spills into blocked entity space.
+Both have a default-off predict toggle. `utils/BreakPredictor` resends one speculative placement per tick, shifted by ping, from 70% broadcast mining progress (vanilla's STOP floor) past full progress, and for a short window after each break effect to handle instant rebreak. 26.3 servers broadcast a level event per mining tick, sent after that tick's stage; `BreakPredictor.tick` counts them for the exact break tick and falls back to stage timing when they stop fitting one miner. Airplace clicks face the player or target so that a filled position spills into blocked entity space.
 
 **PvP placement tracking:** Crystal Aura and Surround advance placement state only after `PacketEvent.Sent` matches the current use-on-block action. Roll back normal client prediction when sending fails.
 
