@@ -12,7 +12,7 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.gui;
 
-import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import meteordevelopment.meteorclient.utils.Utils;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
@@ -36,7 +36,7 @@ import org.joml.Matrix3x2f;
 import org.joml.Matrix3x2fc;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 import xyz.thm.addon.system.THMSystem;
 import xyz.thm.addon.utils.Emotes;
 
@@ -63,7 +63,7 @@ public class EmoteWheelScreen extends Screen {
 
     public static void registerKey() {
         var category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("thm-addon", "general"));
-        key = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.thm-addon.emote-wheel", GLFW.GLFW_KEY_B, category));
+        key = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.thm-addon.emote-wheel", InputConstants.KEY_B, category));
     }
 
     public static void openOnKey(Minecraft mc) {
@@ -156,7 +156,7 @@ public class EmoteWheelScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (event.button() != GLFW.GLFW_MOUSE_BUTTON_LEFT || hovered == null) return super.mouseClicked(event, doubleClick);
+        if (event.button() != InputConstants.MOUSE_BUTTON_LEFT || hovered == null) return super.mouseClicked(event, doubleClick);
         choose();
         return true;
     }

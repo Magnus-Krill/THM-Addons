@@ -32,7 +32,7 @@ import meteordevelopment.meteorclient.settings.Settings;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.systems.modules.Modules;
 import net.minecraft.client.gui.screens.Screen;
-import org.lwjgl.glfw.GLFW;
+import org.lwjgl.sdl.SDLMouse;
 import xyz.thm.addon.hud.HighwayHud;
 import xyz.thm.addon.modules.HighwayBuilderTHM;
 import xyz.thm.addon.settings.DropdownDescriptions;
@@ -295,7 +295,7 @@ public class HighwayBuilderScreen extends WindowScreen {
     }
 
     private static boolean mouseHeld() {
-        return GLFW.glfwGetMouseButton(mc.getWindow().handle(), GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+        return (SDLMouse.SDL_GetMouseState(null, (java.nio.FloatBuffer) null) & SDLMouse.SDL_BUTTON_LMASK) != 0;
     }
 
     private void updateStatus() {

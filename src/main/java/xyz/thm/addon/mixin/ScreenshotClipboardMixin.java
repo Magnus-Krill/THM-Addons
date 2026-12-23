@@ -19,7 +19,8 @@ import meteordevelopment.meteorclient.utils.player.ChatUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFWNativeWin32;
+import org.lwjgl.sdl.SDLProperties;
+import org.lwjgl.sdl.SDLVideo;
 import org.lwjgl.system.Platform;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -62,7 +63,11 @@ public class ScreenshotClipboardMixin {
         THMUtils.async("screenshot-clipboard", () -> {
             try {
                 if (Platform.get() == Platform.WINDOWS) {
-                    WindowsClipboard.copyImage(file, GLFWNativeWin32.glfwGetWin32Window(Minecraft.getInstance().getWindow().handle()));
+                    // SDL only allows window queries on the main thread.
+                    var client = Minecraft.getInstance();
+                    long window = client.submit(() -> SDLProperties.SDL_GetPointerProperty(
+                        SDLVideo.SDL_GetWindowProperties(client.getWindow().handle()), SDLVideo.SDL_PROP_WINDOW_WIN32_HWND_POINTER, 0)).join();
+                    WindowsClipboard.copyImage(file, window);
                 } else if (Platform.get() == Platform.MACOSX) {
                     copyToClipboardMac(file);
                 } else {

@@ -192,10 +192,10 @@ class SpeedmineTest {
 
     @Test
     void bedrockSwingCheckUsesPacketTypesFromTheLimiter() {
-        var blocked = Set.of(GamePacketTypes.SERVERBOUND_SWING);
-        assertTrue(Speedmine.miningPacketBlocked(60, blocked, GamePacketTypes.SERVERBOUND_SWING));
+        var blocked = Set.of(GamePacketTypes.SERVERBOUND_PUNCH);
+        assertTrue(Speedmine.miningPacketBlocked(60, blocked, GamePacketTypes.SERVERBOUND_PUNCH));
         assertFalse(Speedmine.miningPacketBlocked(60, blocked, GamePacketTypes.SERVERBOUND_PLAYER_ACTION));
-        assertFalse(Speedmine.miningPacketBlocked(0, blocked, GamePacketTypes.SERVERBOUND_SWING));
+        assertFalse(Speedmine.miningPacketBlocked(0, blocked, GamePacketTypes.SERVERBOUND_PUNCH));
     }
 
     @Test

@@ -91,7 +91,7 @@ public final class EmoteProps {
         }
 
         void place(PoseStack pose, float seconds) {
-            pose.mulPose(Axis.YP.rotationDegrees(180 - yaw));
+            pose.rotate(Axis.YP.rotationDegrees(180 - yaw));
             emote.transform("prop", pose, seconds, 1);
         }
     }

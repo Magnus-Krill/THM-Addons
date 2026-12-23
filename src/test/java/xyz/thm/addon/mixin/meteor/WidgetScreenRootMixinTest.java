@@ -14,6 +14,7 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.mixin.meteor;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import meteordevelopment.meteorclient.gui.renderer.GuiRenderer;
 import meteordevelopment.meteorclient.gui.themes.meteor.widgets.pressable.WMeteorButton;
 import meteordevelopment.meteorclient.gui.utils.Cell;
@@ -44,7 +45,7 @@ class WidgetScreenRootMixinTest {
         button.action = () -> clicks[0]++;
 
         double mouseX = 600, mouseY = 375;
-        var click = new MouseButtonEvent(mouseX, mouseY, new MouseButtonInfo(0, 0));
+        var click = new MouseButtonEvent(mouseX, mouseY, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
         button.mouseMoved(mouseX / scale, mouseY / scale, mouseX / scale, mouseY / scale);
         assertEquals(scale == 1, button.mouseClicked(click, false));
         button.mouseReleased(click);
@@ -95,7 +96,7 @@ class WidgetScreenRootMixinTest {
                 refresh.invoke(mixin, args, null, 600, 375, 0);
                 view.mouseMoved(args.get(0), args.get(1), args.get(2), args.get(3));
                 assertTrue(view.mouseOver);
-                var click = new MouseButtonEvent(600, 375, new MouseButtonInfo(0, 0));
+                var click = new MouseButtonEvent(600, 375, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
                 assertTrue(view.mouseClicked(click, false));
                 view.mouseReleased(click);
             }

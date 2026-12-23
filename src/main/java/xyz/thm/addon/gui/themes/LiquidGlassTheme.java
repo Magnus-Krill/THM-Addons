@@ -210,8 +210,8 @@ public final class LiquidGlassTheme extends MeteorGuiTheme implements RecolorGui
                 boolean enabled = module.isActive();
                 enabledProgress = Math.clamp(enabledProgress + (enabled ? 1 : -1) * delta * 12, 0, 1);
                 hoverProgress = Math.clamp(hoverProgress + (mouseOver && !disableHoverColor ? 1 : -1) * delta * 12, 0, 1);
-                double enabledEase = Mth.smoothstep(enabledProgress);
-                double hoverEase = Mth.smoothstep(hoverProgress);
+                double enabledEase = Mth.smoothstep((float) enabledProgress);
+                double hoverEase = Mth.smoothstep((float) hoverProgress);
                 Color fill = BepRender.lerp(HOVER, moduleBackground.get(), enabledEase);
                 double alpha = fill.a * Math.max(enabledEase, hoverEase) + 20 * enabledEase * hoverEase;
                 highlight.set(fill.r, fill.g, fill.b, (int) Math.round(alpha) + (pressed ? 16 : 0));
@@ -297,7 +297,7 @@ public final class LiquidGlassTheme extends MeteorGuiTheme implements RecolorGui
             renderer.text(get().toString(), x + pad, y + pad, textColor.get(), false);
 
             double size = textHeight();
-            double angle = 180 * Mth.smoothstep(animProgress);
+            double angle = 180 * Mth.smoothstep((float) animProgress);
             renderer.rotatedQuad(x + width - pad - size, y + pad, size, size, angle,
                 GuiRenderer.TRIANGLE, expanded ? accentColor.get() : textSecondaryColor.get());
         }
@@ -317,7 +317,7 @@ public final class LiquidGlassTheme extends MeteorGuiTheme implements RecolorGui
             @Override
             protected void onRender(GuiRenderer renderer, double mouseX, double mouseY, double delta) {
                 progress = Math.clamp(progress + (this.checked ? 1 : -1) * delta * 12, 0, 1);
-                double eased = Mth.smoothstep(progress);
+                double eased = Mth.smoothstep((float) progress);
                 double pad = pad();
                 double size = textHeight();
                 double trackX = x + pad;
@@ -383,7 +383,7 @@ public final class LiquidGlassTheme extends MeteorGuiTheme implements RecolorGui
                 if (emphasis > 0) {
                     double inset = scale(2);
                     BepRender.fill(renderer, x, y + inset, width, height - inset * 2, height / 2,
-                        BepRender.alpha(pressed || selected ? TAB_SELECTED : HOVER, Mth.smoothstep(emphasis)));
+                        BepRender.alpha(pressed || selected ? TAB_SELECTED : HOVER, Mth.smoothstep((float) emphasis)));
                 }
                 renderer.text(tab.name, x + pad(), y + pad(), textColor.get(), false);
             }

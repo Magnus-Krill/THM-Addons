@@ -31,8 +31,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import xyz.thm.addon.settings.GuiSoundSettings;
 import xyz.thm.addon.system.THMSystem;
 
-import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
-import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_RIGHT;
+import static com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT;
+import static com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT;
 
 @Mixin(value = WWidget.class, remap = false)
 public abstract class WWidgetSoundMixin {
@@ -66,7 +66,7 @@ public abstract class WWidgetSoundMixin {
     private void thm$clickSound(MouseButtonEvent click, boolean doubled, CallbackInfoReturnable<Boolean> cir) {
         Object self = this;
         if (!mouseOver || !visible || !(self instanceof WPressable)) return;
-        boolean left = click.button() == GLFW_MOUSE_BUTTON_LEFT, right = click.button() == GLFW_MOUSE_BUTTON_RIGHT;
+        boolean left = click.button() == MOUSE_BUTTON_LEFT, right = click.button() == MOUSE_BUTTON_RIGHT;
         GuiSoundSettings sounds = thm$sounds();
         if (sounds == null || !(left || right)) return;
         // A press always toggles these on release, so the current state decides the sound.

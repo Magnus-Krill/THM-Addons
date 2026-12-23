@@ -14,6 +14,7 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.utils;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import meteordevelopment.meteorclient.utils.misc.Keybind;
 import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.Test;
@@ -49,23 +50,21 @@ class KeybindPersistenceTest {
     @Test
     void legacyKeyboardModifiersAndSideButtonSurviveLoadingAndSaving() {
         Keybind keyboard = Keybind.none().fromTag(legacy(true, 75, 2));
-        assertTrue(keyboard.matches(true, 75, 2));
-        assertFalse(keyboard.matches(true, 75, 0));
+        assertTrue(keyboard.matches(true, InputConstants.KEY_K, InputConstants.MOD_CONTROL));
+        assertFalse(keyboard.matches(true, InputConstants.KEY_K, 0));
         assertEquals(keyboard, Keybind.none().fromTag(keyboard.toTag()));
 
         Keybind mouse = Keybind.none().fromTag(legacy(false, 4, 0));
-        assertTrue(mouse.matches(false, 4, 0));
-        assertFalse(mouse.matches(true, 4, 0));
+        assertTrue(mouse.matches(false, 5, 0));
+        assertFalse(mouse.matches(true, 5, 0));
         assertEquals(mouse, Keybind.none().fromTag(mouse.toTag()));
     }
 
     @Test
-    void explicitlySavedLeftClickStillLoadsAsLeftClick() {
-        // Upgrading cannot distinguish a saved bad bind from an intentional one.
-        Keybind bind = Keybind.none().fromTag(legacy(false, 0, 0));
-        assertTrue(bind.isSet());
-        assertTrue(bind.matches(false, 0, 0));
-        assertTrue(Keybind.none().fromTag(bind.toTag()).matches(false, 0, 0));
+    void savedLeftClickSurvivesWhileLegacyButtonZeroMeansUnbound() {
+        Keybind bind = Keybind.fromButton(InputConstants.MOUSE_BUTTON_LEFT);
+        assertTrue(Keybind.none().fromTag(bind.toTag()).matches(false, InputConstants.MOUSE_BUTTON_LEFT, 0));
+        assertFalse(Keybind.none().fromTag(legacy(false, 0, 0)).isSet());
     }
 
     private static CompoundTag legacy(boolean isKey, int value, int modifiers) {

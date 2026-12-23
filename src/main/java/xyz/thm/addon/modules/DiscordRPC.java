@@ -40,11 +40,12 @@ import net.minecraft.client.gui.screens.worldselection.EditWorldScreen;
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationGameRulesScreen;
 import net.minecraft.realms.RealmsScreen;
-import net.minecraft.util.Util;
+import com.mojang.blaze3d.Blaze3D;
 import org.meteordev.starscript.Script;
 import xyz.thm.addon.THMAddon;
 import xyz.thm.addon.settings.DescribedOption;
 
+import java.net.URI;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.List;
@@ -318,7 +319,7 @@ public class DiscordRPC extends Module {
     @Override
     public WWidget getWidget(GuiTheme theme) {
         WButton help = theme.button("Meteor Placeholders");
-        help.action = () -> Util.getPlatform().openUri("https://github.com/MeteorDevelopment/meteor-client/wiki/Starscript");
+        help.action = () -> Blaze3D.openUri(URI.create("https://github.com/MeteorDevelopment/meteor-client/wiki/Starscript"));
 
         return help;
     }

@@ -10,13 +10,12 @@ This file provides guidance to Codex when working with code in this repository.
 
 ## What this is
 
-THM Addons is a **Meteor Client addon** (Fabric mod) being ported to Minecraft 26.2 — highway automation,
+THM Addons is a **Meteor Client addon** (Fabric mod) for Minecraft 26.3 — highway automation,
 travel, PvP, and QoL modules. It's not a standalone mod: it registers modules/HUDs/commands into
 Meteor Client via `MeteorAddon`, and several modules require Baritone to be present.
 
-The released 1.21.11 source is preserved on branch `1.21.11`. Branch `26.2` uses Mojang names,
-Java 25, Fabric Loader 0.20.1, Fabric API 0.161.0+26.2, and Meteor 26.2-SNAPSHOT. The code port
-builds and passes automated checks. In-game feature parity and both graphics backends still need verification before publishing.
+Branches `1.21.11` and `26.2` keep the older versions. Branch `26.3` uses Mojang names, Java 25,
+Fabric Loader 0.20.1, Fabric API 0.170.0+26.3, and Meteor 26.3-SNAPSHOT. API changes from 26.2: `docs/PORT_26_3.md`.
 
 ## Code comments & setting descriptions
 
@@ -39,8 +38,7 @@ The wrapper uses Gradle 9.8.2 with Loom 1.19.3. Dependency versions live in `gra
   backend and closes after one second at the main menu. Missing startup, crashes and a three-minute timeout fail.
   JUnit runs one concurrent test class per CPU thread. Other test methods in each class run sequentially by default.
 - `./gradlew checkBuildRules` — standalone block-state checks for Baritone build rules; initializes vanilla registries without starting a client.
-- `./gradlew checkShaders` — OpenGL/Vulkan compiler and linker tests for backgrounds, blur, and
-  trip shaders. Requires `glslangValidator` on PATH (`glslang` on Arch, `glslang-tools` on Ubuntu).
+- `./gradlew checkShaders` — SPIR-V compiler and linker tests for the background and `post` shaders. Requires `glslangValidator` on PATH (`glslang` on Arch, `glslang-tools` on Ubuntu).
   Local `test`/`build` skips shader checks if the compiler is unavailable; CI requires it.
   No GPU or client is started.
 - `./gradlew runClient` — launch a dev client with the addon loaded (via Fabric Loom). Autonomous
@@ -55,7 +53,7 @@ The wrapper uses Gradle 9.8.2 with Loom 1.19.3. Dependency versions live in `gra
 
 Use a separate run directory and local test worlds. Preserve existing worlds and player configs.
 Test OpenGL and Vulkan separately; confirm the active backend in F3 or runtime device information.
-Record startup, world join, errors, and observed results in `docs/PORT_26_2.md`. Distinguish compiler
+Record startup, world join, errors, and observed results in `docs/PORT_26_3.md`. Distinguish compiler
 checks, runtime checks, and visual checks. Shut down test clients cleanly when testing ends.
 
 ### API endpoints and authentication
@@ -216,6 +214,8 @@ Meteor Scaffold is unmodified. The budget reserves complete placement transactio
 
 **Shared inventory swaps:** `SwapManager` owns silent hotbar holds and nested temporary actions. `DeepSwapManager` stages inventory items with checked restoration and preserves managed hotbar slots. Use `InventoryManager.withItem` for temporary item use; do not add another global swap-back record. Inventory swaps never stop movement. Packet slot tracking advances on `PacketEvent.Sent`; multi-click inventory transactions check the limiter budget first.
 
+**Swings:** Mining and attacks use `SwingMode.attackSwing`, which sends the punch packet. Placements and item use call `interactSwing`: since 26.3 the server swings by itself, so they cost no swing packet in any budget.
+
 **Placement helpers:** `PlacementUtils` finds real support faces, samples visible click points for strict placements, and finds short support paths one step at a time. Placement modules keep their own packet budgets and confirmation rules.
 
 **Loadouts:** New saves store stack components and minimum quantities through the 26.2 registry codec. Read legacy item-ID strings without inventing components. Preserve unreadable files and write replacements atomically. `checkInventoryRules` verifies item components, shulker contents and queue-through rays without a client.
@@ -311,7 +311,7 @@ replacement on the client thread before world application. Prediction retains th
 Speedmine also checks client replacements before and after placement ticks. Strong can retry its completed
 target without an air confirmation; other pending normal breaks still keep validation priority.
 
-**Speedmine Air Miner:** Public 26.2 only. The optional Air Miner group defaults off and claims ground around START/STOP mining packets, once per client tick. `PlayerAirMiningMixin` removes the local airborne mining penalty; Speedmine's custom progress uses the same eligibility. Claims expire and restore only on their original connection. Keep gliding opt-in and retain the speed cap. Source and manual checks: `docs/quiettee-air-miner.md`.
+**Speedmine Air Miner:** 26.2 and newer. The optional Air Miner group defaults off and claims ground around START/STOP mining packets, once per client tick. `PlayerAirMiningMixin` removes the local airborne mining penalty; Speedmine's custom progress uses the same eligibility. Claims expire and restore only on their original connection. Keep gliding opt-in and retain the speed cap. Source and manual checks: `docs/quiettee-air-miner.md`.
 
 **Speedmine timing:** Credit START and predict air only after `PacketEvent.Sent`, inside the action's
 prediction sequence. Instant breaks send only START and bypass slots, queue and validation;
@@ -363,7 +363,7 @@ update while open; existing saved kit strings remain readable. Restock keeps its
 
 Background shaders use a cached texture with separate resolution/FPS settings in THM Menu. Keep shader updates independent of GUI frame rate and invalidate the texture on shader or size changes.
 Apply title-window blur in the panorama callback after the background draw; an earlier GUI pass can reach `prepare()` before the background exists.
-Inline-source Blaze3D pipelines call `precompilePipeline` with their source before each use: resource reloads clear the cache and recompile from resource files.
+Minecraft compiles pipelines from resource files and caches them until a reload. Check `RenderUtilsTHM.Pipelines.compile` before the first draw.
 The title window's `window-style` defaults to THM, picks any registered GUI theme or follows the active one. `MenuLook` maps theme shapes in window pixels through `BepRender`; Catppuccin is read reflectively. Liquid Glass draws its pane in the panorama callback instead of the blur.
 
 **Rendering:** Every render call goes through the THM helpers — never `event.renderer.*` or
@@ -374,12 +374,14 @@ The title window's `window-style` defaults to THM, picks any registered GUI them
   `renderBackground2D` reuse a scratch `Color` — never allocate a `Color`/`SettingColor` per block
   per frame in a render handler. For sets of hundreds of blocks, keep a `CachedMesh`: it holds the
   mesh in GPU buffers and rebuilds only when its content key changes. Close it on deactivate.
+- `RenderUtilsTHM.Pipelines` — the only place that builds a `RenderPipeline`. `drawFullscreen` runs the
+  fullscreen passes and `withoutDepth` derives the see-through entity variants.
 - `utils/render/GhostRenderer` — entities with their real model and skin. `submit()` draws them in
   the vanilla entity pass (blocks occlude, glass and portals don't); `renderThroughWalls()` draws
   after the world through pipelines with depth testing disabled. Chams model depth also uses Blaze3D pipelines.
 
 **Shaders:** `.fsh` files in `src/main/resources/assets/thm-addon/shaders/` are main-menu
-background shaders, auto-discovered by `ShaderManager` (no registration needed). Format/porting
+background shaders, auto-discovered by `ShaderManager` (no registration needed). `shaders/post/` holds the blur, glass and trip passes. Format/porting
 rules: `docs/main-menu-shader-spec.md`; use the `/shadertoy-port` command to port one from
 Shadertoy.
 
@@ -392,9 +394,9 @@ Shadertoy.
   into a `.fsh` file for the main-menu shader pool; it requires the user to paste GLSL because
   Shadertoy blocks scripted fetches, and it only supports single-pass shaders without buffers or
   feedback textures.
-- For the 26.2 port, use `.claude/commands/port.md` (`/port` in Claude Code) or
-  `.agents/skills/port/SKILL.md` (`$port` in Codex). Keep `docs/PORT_26_2.md` current after each port run
-  and record confirmed constraints in `docs/gotcha.md`. Preserve 1.21.11 behavior and verify rendering
+- For version ports, use `.claude/commands/port.md` (`/port` in Claude Code) or
+  `.agents/skills/port/SKILL.md` (`$port` in Codex). Keep `docs/PORT_26_3.md` current after each port run
+  and record confirmed constraints in `docs/gotcha.md`. Preserve 26.2 behavior and verify rendering
   on both OpenGL and Vulkan.
 
 ## Docs worth reading before touching these areas

@@ -676,7 +676,7 @@ public final class Vp8LDecoder {
     private static final byte[] WEBP = {'W', 'E', 'B', 'P'};
 
     /** Returns the decoded image if {@code buffer} (from its current position) holds WebP data, else null. Leaves buffer position untouched. */
-    public static NativeImage tryDecode(NativeImage.Format format, ByteBuffer buffer) {
+    public static NativeImage tryDecode(ByteBuffer buffer) {
         if (!isWebp(buffer)) return null;
 
         try {
@@ -685,7 +685,7 @@ public final class Vp8LDecoder {
 
             DecodedImage image = decode(bytes);
             if (image == null) return null;
-            return toNativeImage(format, image);
+            return toNativeImage(image);
         } catch (Exception e) {
             THMAddon.LOG.warn("Failed to decode WebP image: {}", e.getMessage());
             return null;
@@ -700,9 +700,8 @@ public final class Vp8LDecoder {
         return true;
     }
 
-    private static NativeImage toNativeImage(NativeImage.Format format, DecodedImage image) {
-        NativeImage.Format target = format != null ? format : NativeImage.Format.RGBA;
-        NativeImage nativeImage = new NativeImage(target, image.width, image.height, false);
+    private static NativeImage toNativeImage(DecodedImage image) {
+        NativeImage nativeImage = new NativeImage(image.width, image.height, false);
         for (int y = 0; y < image.height; y++) {
             for (int x = 0; x < image.width; x++) {
                 nativeImage.setPixel(x, y, image.argb[y * image.width + x]);

@@ -14,8 +14,18 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.utils;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
@@ -29,8 +39,13 @@ import meteordevelopment.meteorclient.renderer.ShapeMode;
 import meteordevelopment.meteorclient.systems.modules.render.blockesp.ESPBlockData;
 import meteordevelopment.meteorclient.utils.render.color.Color;
 import meteordevelopment.meteorclient.utils.world.Dir;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
+import net.minecraft.client.renderer.oit.OitPipelineSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -40,6 +55,9 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.NotNull;
 import org.joml.Matrix4f;
 
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.Optional;
 import java.util.function.Predicate;
 
 import static meteordevelopment.meteorclient.MeteorClient.mc;
@@ -65,6 +83,93 @@ public class RenderUtilsTHM {
     private static final Direction[] DIRECTIONS = Direction.values();
 
     private RenderUtilsTHM() {}
+
+    // =========================================================
+    // Render pipelines
+    // =========================================================
+
+    /** Every render pipeline THM owns. Shaders are resource files, so the game recompiles them on reload. */
+    public static final class Pipelines {
+        private static final Map<RenderPipeline, RenderPipeline> WITHOUT_DEPTH = new IdentityHashMap<>();
+
+        public static final RenderPipeline BLUR = fullscreen("post/blur", ColorTargetState.DEFAULT, "BlurParams", true);
+        public static final RenderPipeline BLUR_EXTRACT = fullscreen("post/blur_extract", ColorTargetState.DEFAULT, "BlitRect", true);
+        public static final RenderPipeline BLUR_BLIT = fullscreen("post/blur_blit", new ColorTargetState(BlendFunction.TRANSLUCENT), "BlitRect", true);
+        public static final RenderPipeline GLASS = fullscreen("post/glass", new ColorTargetState(BlendFunction.TRANSLUCENT), "BlitRect", true);
+        public static final RenderPipeline COPY = fullscreen("post/copy", ColorTargetState.DEFAULT, null, true);
+        public static final RenderPipeline TRIP = fullscreen("post/trip", ColorTargetState.DEFAULT, "TripParams", true);
+
+        private Pipelines() {}
+
+        public static RenderPipeline background(String shader) {
+            return fullscreen(shader, ColorTargetState.DEFAULT, "ThmShaderData", false);
+        }
+
+        private static RenderPipeline fullscreen(String shader, ColorTargetState target, String uniform, boolean sampled) {
+            Identifier id = Identifier.fromNamespaceAndPath("thm-addon", shader);
+            var layout = BindGroupLayout.builder();
+            if (uniform != null) layout.withUniform(uniform, UniformType.UNIFORM_BUFFER);
+            if (sampled) layout.withUniform("InSampler", UniformType.COMBINED_IMAGE_SAMPLER);
+            return RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
+                .withLocation(id)
+                .withVertexShader("core/screenquad")
+                .withFragmentShader(id)
+                .withColorTargetState(target)
+                .withBindGroupLayout(layout.build())
+                .build();
+        }
+
+        /** False when a shader fails to compile. The game caches successful compiles. */
+        public static boolean compile(RenderPipeline... pipelines) {
+            for (RenderPipeline pipeline : pipelines) {
+                if (RenderSystem.getCompiledPipelineNullable(pipeline) == null) return false;
+            }
+            return true;
+        }
+
+        public static RenderPipeline withoutDepth(RenderPipeline original) {
+            return WITHOUT_DEPTH.computeIfAbsent(original, source -> {
+                var states = source.getColorTargetStates().toArray(ColorTargetState[]::new);
+                var snippet = new RenderPipeline.Snippet(
+                    source.getShaders(), Optional.of(source.getShaderDefines()), Optional.of(source.getBindGroupLayouts()),
+                    states, states.length, Optional.empty(),
+                    Optional.of(source.getPolygonMode()), Optional.of(source.isCull()),
+                    source.getVertexFormatBindings().toArray(VertexFormat[]::new), Optional.of(source.getPrimitiveTopology()),
+                    source.pushConstantSize());
+                return RenderPipeline.builder(snippet)
+                    .withLocation(Identifier.fromNamespaceAndPath("thm-addon", "ghost/" + source.getLocation().getNamespace() + "/" + source.getLocation().getPath()))
+                    .build();
+            });
+        }
+
+        public static OitPipelineSet withoutDepth(OitPipelineSet original) {
+            return original == null ? null : new OitPipelineSet(withoutDepth(original.depthBoundsPipeline()),
+                withoutDepth(original.transmittancePipeline()), withoutDepth(original.accumulatePipeline()));
+        }
+    }
+
+    /** Draws submitted entity features over the main target; the pass has no depth attachment. */
+    public static void renderFeatures(SubmitNodeStorage queue) {
+        try (var frame = mc.gameRenderer.featureRenderDispatcher().prepareFrame(queue);
+             RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "THM features",
+                 mc.gameRenderer.mainRenderTarget().getColorTextureView(), Optional.empty())) {
+            RenderSystem.bindDefaultUniforms(pass);
+            FeatureRenderDispatcher.renderAllFeatures(pass, frame);
+        }
+    }
+
+    /** Draws a fullscreen pipeline; {@code uniform}, {@code source} and {@code scissor} may be null. */
+    public static void drawFullscreen(CommandEncoder encoder, RenderPipeline pipeline, GpuTextureView target,
+                                      String uniformName, GpuBuffer uniform, GpuTextureView source, RenderPass.RenderArea scissor) {
+        try (RenderPass pass = encoder.createRenderPass(() -> "THM " + pipeline.getLocation().getPath(), target, Optional.empty())) {
+            if (scissor != null) pass.enableScissor(scissor.x(), scissor.y(), scissor.width(), scissor.height());
+            pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline));
+            RenderSystem.bindDefaultUniforms(pass);
+            if (uniform != null) pass.setUniform(uniformName, uniform);
+            if (source != null) pass.setUniform("InSampler", source, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+            pass.draw(3, 1, 0, 0);
+        }
+    }
 
     // =========================================================
     // Block sets — optimized, merges shared faces between adjacent blocks

@@ -14,10 +14,12 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.mixin;
 
-import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.opengl.GlTexture;
-import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.backend.opengl.GlTexture;
+import com.mojang.renderpearl.api.textures.GpuTexture;
 import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Proxy;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -27,12 +29,12 @@ class DistantHorizonsLightmapMixinTest {
     @Test
     void bindsAndRefreshesBlazeLightmapWithoutAnOpenGlHandle() {
         var bridge = new Bridge();
-        var first = new BlazeTexture();
+        var first = blazeTexture();
         bridge.thm$bindLightmap(first);
         assertSame(first, bridge.texture);
         assertNull(bridge.glId);
 
-        var replacement = new BlazeTexture();
+        var replacement = blazeTexture();
         bridge.thm$bindLightmap(replacement);
         assertSame(replacement, bridge.texture);
         assertNull(bridge.glId);
@@ -56,12 +58,9 @@ class DistantHorizonsLightmapMixinTest {
         @Override public void setLightmapId(int id) { glId = id; }
     }
 
-    private static final class BlazeTexture extends GpuTexture {
-        private BlazeTexture() {
-            super(USAGE_TEXTURE_BINDING, "lightmap", GpuFormat.RGBA8_UNORM, 16, 16, 1, 1);
-        }
-
-        @Override public void close() {}
-        @Override public boolean isClosed() { return false; }
+    /** Any texture that is not a GlTexture, as on Vulkan. */
+    private static GpuTexture blazeTexture() {
+        return (GpuTexture) Proxy.newProxyInstance(GpuTexture.class.getClassLoader(), new Class<?>[]{GpuTexture.class},
+            (proxy, method, args) -> method.getName().equals("toString") ? "lightmap" : null);
     }
 }

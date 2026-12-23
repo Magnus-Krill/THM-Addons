@@ -29,6 +29,7 @@ import meteordevelopment.meteorclient.utils.player.Rotations;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.meteorclient.utils.world.BlockUtils;
 import meteordevelopment.orbit.EventHandler;
+import meteordevelopment.meteorclient.utils.player.SwingMode;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -263,7 +264,7 @@ public class BetterEchestFarmer extends Module {
                 // Instamine loop
                 if (rotate.get()) rotateTo(target);
                 sendPacket(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, target, dir));
-                if (swing.get() && mc.player != null) mc.player.swing(InteractionHand.MAIN_HAND);
+                if (swing.get() && mc.player != null) SwingMode.Both.attackSwing(InteractionHand.MAIN_HAND);
 
                 currentState = State.Placing; // Transition immediately
                 delayTimer = packetDelay.get();
@@ -330,7 +331,7 @@ public class BetterEchestFarmer extends Module {
             if (predict) level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
             return new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, Direction.UP, sequence);
         });
-        if (swing.get()) mc.player.swing(InteractionHand.MAIN_HAND);
+        if (swing.get()) SwingMode.Both.attackSwing(InteractionHand.MAIN_HAND);
         if (silentSwap.get() && prevSlot != tool) InvUtils.swap(prevSlot, false);
     }
 

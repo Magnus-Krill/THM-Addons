@@ -14,9 +14,9 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.mixin.accessor;
 
-import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import net.minecraft.client.renderer.rendertype.LayeringTransform;
-import net.minecraft.client.renderer.rendertype.OutputTarget;
+import net.minecraft.client.renderer.oit.OitPipelineSet;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.TextureTransform;
 import org.spongepowered.asm.mixin.Mixin;
@@ -31,17 +31,19 @@ public interface RenderSetupAccessor {
     @Accessor("useLightmap") boolean thm$usesLightmap();
     @Accessor("useOverlay") boolean thm$usesOverlay();
     @Accessor("layeringTransform") LayeringTransform thm$getLayering();
-    @Accessor("outputTarget") OutputTarget thm$getOutput();
+    @Accessor("oitPipelineSet") OitPipelineSet thm$getOitPipelines();
     @Accessor("textureTransform") TextureTransform thm$getTextureTransform();
     @Accessor("outlineProperty") RenderSetup.OutlineProperty thm$getOutline();
+    @Accessor("outlineTextureName") String thm$getOutlineTexture();
     @Accessor("affectsCrumbling") boolean thm$affectsCrumbling();
     @Accessor("sortOnUpload") boolean thm$sortsOnUpload();
+    @Accessor("forceSolidModelPhase") boolean thm$forcesSolidPhase();
 
     @Invoker("<init>")
-    static RenderSetup thm$create(RenderPipeline pipeline, Map<String, ?> textures, boolean lightmap,
-                                 boolean overlay, LayeringTransform layering, OutputTarget output,
+    static RenderSetup thm$create(RenderPipeline pipeline, OitPipelineSet oitPipelines, Map<String, ?> textures,
+                                 boolean lightmap, boolean overlay, LayeringTransform layering,
                                  TextureTransform textureTransform, RenderSetup.OutlineProperty outline,
-                                 boolean crumbling, boolean sort) {
+                                 String outlineTexture, boolean crumbling, boolean sort, boolean forceSolid) {
         throw new AssertionError();
     }
 

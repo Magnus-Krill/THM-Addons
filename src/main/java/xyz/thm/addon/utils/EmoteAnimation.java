@@ -224,7 +224,7 @@ record EmoteAnimation(float seconds, float loopLength, Map<String, Bone> bones, 
         }
         if (bone.rotation != null) {
             Vector3f r = sample(bone.rotation, t).mul(w * Mth.DEG_TO_RAD);
-            pose.mulPose(new Quaternionf().rotationZYX(r.z, -r.y, -r.x));
+            pose.rotate(new Quaternionf().rotationZYX(r.z, -r.y, -r.x));
         }
         if (bone.scale != null) {
             Vector3f s = sample(bone.scale, t);

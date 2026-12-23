@@ -23,6 +23,7 @@ import meteordevelopment.meteorclient.systems.modules.misc.Notebot;
 import meteordevelopment.meteorclient.utils.notebot.song.Note;
 import meteordevelopment.meteorclient.utils.notebot.song.Song;
 import meteordevelopment.meteorclient.utils.player.Rotations;
+import meteordevelopment.meteorclient.utils.player.SwingMode;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
@@ -86,7 +87,7 @@ public abstract class NotebotMixin extends Module {
         if (mc.level == null || mc.player == null) return;
         // Server skips NoteBlock#onUse while sneaking with an item and uses the item instead.
         if (mc.player.isSecondaryUseActive()) return;
-        if (swingArm.get()) mc.player.swing(InteractionHand.MAIN_HAND);
+        if (swingArm.get()) SwingMode.Both.interactSwing(InteractionHand.MAIN_HAND);
 
         int iterations = 0;
         Iterator<Map.Entry<BlockPos, Integer>> iterator = tuneHits.entrySet().iterator();
@@ -126,7 +127,7 @@ public abstract class NotebotMixin extends Module {
         }
 
         if (autoRotate.get()) Rotations.rotate(Rotations.getYaw(first), Rotations.getPitch(first));
-        if (swingArm.get()) mc.player.swing(InteractionHand.MAIN_HAND);
+        if (swingArm.get()) SwingMode.Both.attackSwing(InteractionHand.MAIN_HAND);
 
         for (Note note : notes) {
             BlockPos pos = noteBlockPositions.get(note);

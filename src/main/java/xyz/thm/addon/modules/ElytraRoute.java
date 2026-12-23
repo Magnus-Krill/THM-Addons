@@ -14,6 +14,7 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.modules;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import baritone.api.BaritoneAPI;
 import baritone.api.IBaritone;
 import baritone.api.pathing.goals.GoalXZ;
@@ -37,6 +38,7 @@ import meteordevelopment.meteorclient.utils.player.SlotUtils;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.meteorclient.utils.world.BlockUtils;
 import meteordevelopment.orbit.EventHandler;
+import meteordevelopment.meteorclient.utils.player.SwingMode;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.events.GuiEventListener;
@@ -67,7 +69,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import org.lwjgl.glfw.GLFW;
 import xyz.thm.addon.THMAddon;
 import xyz.thm.addon.settings.PacketPlacementSettings;
 import xyz.thm.addon.utils.*;
@@ -2814,7 +2815,7 @@ public class ElytraRoute extends Module {
 
         for (GuiEventListener element : dialog.children()) {
             if (element instanceof AbstractButton button && button.getMessage().getString().equalsIgnoreCase("Override")) {
-                button.onPress(new KeyEvent(GLFW.GLFW_KEY_ENTER, 0, 0));
+                button.onPress(new KeyEvent(InputConstants.KEY_RETURN, 0, 0));
                 homeOverrideUntilMs = 0L;
                 info("Overwrote home %s.", homeOverrideName);
                 return;
@@ -3606,7 +3607,7 @@ public class ElytraRoute extends Module {
         if (!InvUtils.swap(hotbarSlot, true)) return false;
 
         mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND);
-        mc.player.swing(InteractionHand.MAIN_HAND);
+        SwingMode.Both.interactSwing(InteractionHand.MAIN_HAND);
         actionDelayTicks = Math.max(actionDelayTicks, inventoryDelay.get());
         InvUtils.swapBack();
 

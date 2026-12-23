@@ -12,8 +12,8 @@
     "Exploit"
   ],
   "supported_versions": [
-    "26.2"
+    "26.3"
   ],
-  "icon": "https://raw.githubusercontent.com/Magnus-Krill/THM-Addons/26.2/src/main/resources/assets/icon/icon.png",
+  "icon": "https://raw.githubusercontent.com/Magnus-Krill/THM-Addons/26.3/src/main/resources/assets/icon/icon.png",
   "discord": "https://discord.gg/thm"
 }

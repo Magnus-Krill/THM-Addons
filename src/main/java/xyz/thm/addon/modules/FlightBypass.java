@@ -211,7 +211,7 @@ public class FlightBypass extends Module {
 
     private void teleportPacket(Vec3 pos, boolean shouldTeleport) {
         if (shouldTeleport) {
-            mc.player.connection.send(new ServerboundAcceptTeleportationPacket(++teleportID));
+            mc.player.connection.send(new ServerboundAcceptTeleportationPacket(++teleportID, pos.x, pos.y, pos.z, mc.player.getYRot(), mc.player.getXRot()));
         }
     }
 

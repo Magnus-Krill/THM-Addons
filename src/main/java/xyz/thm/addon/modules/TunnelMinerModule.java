@@ -34,6 +34,7 @@ import meteordevelopment.meteorclient.utils.player.SlotUtils;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.meteorclient.utils.world.BlockUtils;
 import meteordevelopment.orbit.EventHandler;
+import meteordevelopment.meteorclient.utils.player.SwingMode;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -7131,7 +7132,7 @@ public class TunnelMinerModule extends Module {
                 changed = true;
             }
 
-            mc.player.swing(InteractionHand.MAIN_HAND);
+            SwingMode.Both.attackSwing(InteractionHand.MAIN_HAND);
         }
 
         if (packetMining != null) {

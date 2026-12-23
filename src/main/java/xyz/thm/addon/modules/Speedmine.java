@@ -33,6 +33,7 @@ import meteordevelopment.meteorclient.utils.world.BlockUtils;
 import meteordevelopment.meteorclient.utils.world.TickRate;
 import meteordevelopment.orbit.EventHandler;
 import meteordevelopment.orbit.EventPriority;
+import meteordevelopment.meteorclient.utils.player.SwingMode;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -1178,7 +1179,7 @@ public class Speedmine extends Module {
         if (antiPhase.get())    targets.addAll(collect(enemies, this::phaseBlocks));
         if (targets.isEmpty() && antiSurround.get()) targets.addAll(collect(enemies, this::surroundBlocks));
         if (debugAutoMine.get() && targets.isEmpty()) {
-            autoMineStatus = mineBedrock.get() && miningPacketBlocked(GamePacketTypes.SERVERBOUND_SWING)
+            autoMineStatus = mineBedrock.get() && miningPacketBlocked(GamePacketTypes.SERVERBOUND_PUNCH)
                 ? "Paket Limiter blocks bedrock hand swings."
                 : !antiPhase.get() && !antiSurround.get() ? "Both anti-phase and anti-surround are disabled."
                 : String.format(Locale.ROOT, "No target blocks (air=%d, own=%d, range=%d, disabled=%d, unbreakable=%d).",
@@ -1256,11 +1257,11 @@ public class Speedmine extends Module {
     // ── Bedrock (vanilla progress + swing, like Nuker — packets can't break it) ───
 
     /**
-     * The server's bedrock plugin needs the hand-swing packet, which PaketLimiter's own default
+     * The server's bedrock plugin needs the punch packet, which PaketLimiter's own default
      * preset puts in its always-block list — so bedrock silently wouldn't break with it enabled.
      */
     private boolean canSwing() {
-        boolean blocked = miningPacketBlocked(GamePacketTypes.SERVERBOUND_SWING);
+        boolean blocked = miningPacketBlocked(GamePacketTypes.SERVERBOUND_PUNCH);
         if (!blocked) {
             warnedSwingBlocked = false;
             return true;
@@ -1268,7 +1269,7 @@ public class Speedmine extends Module {
 
         if (!warnedSwingBlocked) {
             warnedSwingBlocked = true;
-            warning("Bedrock needs hand swings. Remove SERVERBOUND_SWING from Paket Limiter's always-block list.");
+            warning("Bedrock needs hand swings. Remove SERVERBOUND_PUNCH from Paket Limiter's always-block list.");
         }
         return false;
     }
@@ -1296,7 +1297,7 @@ public class Speedmine extends Module {
         if (bedrockRotate.get() && !lookAt(pos)) return;
 
         mc.gameMode.continueDestroyBlock(pos, RangeUtils.nearestFace(pos));
-        mc.player.swing(InteractionHand.MAIN_HAND);
+        SwingMode.Both.attackSwing(InteractionHand.MAIN_HAND);
     }
 
     // ── Silent tool hold ──────────────────────────────────────────────────────

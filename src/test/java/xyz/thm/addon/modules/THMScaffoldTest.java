@@ -168,7 +168,7 @@ class THMScaffoldTest {
     @Test
     void budgetReservesWholeSwapTransactionsBeforeScheduling() {
         var state = new THMScaffold.PacketState();
-        assertTrue(state.reserve(true, 9, 5)); // Rotation, two slot changes, use and swing.
+        assertTrue(state.reserve(true, 9, 5));
         assertFalse(state.reserve(true, 9, 5));
         assertTrue(state.reserve(true, 9, 4), "A rejected transaction must not consume budget.");
         assertFalse(state.reserve(true, 9, 1));

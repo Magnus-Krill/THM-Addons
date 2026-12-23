@@ -32,6 +32,7 @@ import meteordevelopment.meteorclient.utils.render.RenderUtils;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.meteorclient.utils.world.BlockUtils;
 import meteordevelopment.orbit.EventHandler;
+import meteordevelopment.meteorclient.utils.player.SwingMode;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -217,7 +218,7 @@ public class THMScaffold extends Module {
             .name("packet-limiter").description("Limits Scaffold packets per tick.")
             .defaultValue(true).build());
         thm$packetLimit = sgGeneral.add(new IntSetting.Builder()
-            .name("packet-limit").description("Scaffold packet budget per tick, including slot swaps and swings.")
+            .name("packet-limit").description("Scaffold packet budget per tick, including slot swaps.")
             .defaultValue(33).min(1).sliderRange(1, 100).visible(thm$packetLimiter::get).build());
         thm$safeMove = sgGeneral.add(new BoolSetting.Builder()
             .name("safe-move").description("Prevents walking off edges while scaffolding.")
@@ -418,7 +419,7 @@ public class THMScaffold extends Module {
         BlockHitResult hit = placementHit(target, side, mc.player.getEyePosition());
         Vec3 hitPos = hit.getLocation();
         int swapCost = item.isOffhand() ? 0 : 2;
-        if (!thm$packets.reserve(thm$packetLimiter.get(), thm$packetLimit.get(), 2 + swapCost + (rotate ? 1 : 0))) {
+        if (!thm$packets.reserve(thm$packetLimiter.get(), thm$packetLimit.get(), 1 + swapCost + (rotate ? 1 : 0))) {
             thm$queued.remove(target.asLong());
             return false;
         }
@@ -446,10 +447,7 @@ public class THMScaffold extends Module {
                     if (trackPending) thm$packets.markSent(target.asLong(), thm$tick);
                     if (packet) {
                         placed = PlacementUtils.sendPlacementPacket(new ServerboundUseItemOnPacket(hand, currentHit, 0), mode);
-                        if (placed) {
-                            if (swing) player.swing(hand);
-                            else player.connection.send(new ServerboundSwingPacket(hand));
-                        }
+                        if (placed && swing) SwingMode.Client.interactSwing(hand);
                     } else {
                         placed = PlacementUtils.interactPlacement(target, currentHit, hand, swing);
                     }

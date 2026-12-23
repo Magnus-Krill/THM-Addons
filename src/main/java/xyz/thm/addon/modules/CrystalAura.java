@@ -53,6 +53,7 @@ import meteordevelopment.meteorclient.utils.world.BlockUtils;
 import meteordevelopment.orbit.EventHandler;
 import meteordevelopment.orbit.EventPriority;
 import meteordevelopment.meteorclient.events.entity.player.SendMovementPacketsEvent;
+import meteordevelopment.meteorclient.utils.player.SwingMode;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -849,7 +850,7 @@ public class CrystalAura extends Module {
         if (known != null && !(known instanceof EndCrystal)) return;
         Runnable attack = () -> {
             mc.getConnection().send(new ServerboundAttackPacket(id));
-            mc.player.swing(InteractionHand.MAIN_HAND);
+            SwingMode.Both.attackSwing(InteractionHand.MAIN_HAND);
             debugAttacks++;
             long[] times = debugTimes.get(id);
             if (times != null && times[1] == 0) {

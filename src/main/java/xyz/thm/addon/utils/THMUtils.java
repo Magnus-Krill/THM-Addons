@@ -85,7 +85,7 @@ public class THMUtils {
     public static int getContainerSlotCount(ItemStack containerItem) {
         if (containerItem == null || containerItem.isEmpty()) return 0;
         ItemContainerContents container = containerItem.get(DataComponents.CONTAINER);
-        return container == null ? 0 : (int) container.allItemsCopyStream().count();
+        return container == null ? 0 : (int) container.itemCopies().count();
     }
     private static String notificationIconPath;
 

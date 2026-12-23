@@ -6,7 +6,7 @@ layout(std140) uniform ThmShaderData {
     vec2 resolution;
 };
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
 
 #ifdef GL_ES
 precision highp float; // ios

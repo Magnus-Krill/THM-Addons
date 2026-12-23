@@ -103,9 +103,9 @@ public final class PacketPlaceTracker {
     void onSent(PacketEvent.Sent event) {
         UseOnSend attempt = useOnSend.get();
         if (attempt == null || attempt.connection != event.connection) return;
-        if (event.packet instanceof ServerboundUseItemOnPacket use && attempt.hand == use.getHand()
-            && attempt.hit == use.getHitResult()) attempt.sent = true;
-        if (event.packet instanceof ServerboundUseItemPacket use && attempt.hit == null && attempt.hand == use.getHand()) {
+        if (event.packet instanceof ServerboundUseItemOnPacket use && attempt.hand == use.hand()
+            && attempt.hit == use.hitResult()) attempt.sent = true;
+        if (event.packet instanceof ServerboundUseItemPacket use && attempt.hit == null && attempt.hand == use.hand()) {
             attempt.sent = true;
         }
     }

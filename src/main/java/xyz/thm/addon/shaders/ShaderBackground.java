@@ -14,33 +14,27 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.shaders;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.pipeline.BindGroupLayout;
-import com.mojang.blaze3d.pipeline.CompiledRenderPipeline;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.Window;
-import com.mojang.blaze3d.shaders.UniformType;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.GpuDevice;
-import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.GpuTextureView;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import meteordevelopment.meteorclient.utils.render.color.Color;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.resources.Identifier;
 import org.lwjgl.system.MemoryStack;
 import xyz.thm.addon.THMAddon;
+import xyz.thm.addon.utils.RenderUtilsTHM;
+import xyz.thm.addon.utils.RenderUtilsTHM.Pipelines;
 
 import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
 
 // Menu backgrounds use Blaze3D and the shared ThmShaderData uniform block.
 public class ShaderBackground {
-    private static final Identifier VERTEX_SHADER = Identifier.withDefaultNamespace("core/screenquad");
     private static final long UNIFORM_BUFFER_SIZE = 32L; // std140: float time, pad, vec2 mouse, vec2 resolution
 
     private static final long START_NANOS = System.nanoTime();
@@ -160,15 +154,8 @@ public class ShaderBackground {
         if (valid.getOrDefault(name, true) == Boolean.FALSE) return null;
 
         return pipelines.computeIfAbsent(name, n -> {
-            RenderPipeline pipeline = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
-                .withLocation(Identifier.fromNamespaceAndPath(THMAddon.MOD_ID, "bg_" + n))
-                .withVertexShader(VERTEX_SHADER)
-                .withFragmentShader(Identifier.fromNamespaceAndPath(THMAddon.MOD_ID, n))
-                .withBindGroupLayout(BindGroupLayout.builder().withUniform("ThmShaderData", UniformType.UNIFORM_BUFFER).build())
-                .build();
-
-            CompiledRenderPipeline compiled = RenderSystem.getDevice().precompilePipeline(pipeline);
-            if (!compiled.isValid()) {
+            RenderPipeline pipeline = Pipelines.background(n);
+            if (!Pipelines.compile(pipeline)) {
                 THMAddon.LOG.warn("[THM] Main-menu shader '{}' failed to compile, disabling it", n);
                 valid.put(n, false);
                 return null;
@@ -204,11 +191,6 @@ public class ShaderBackground {
             encoder.writeToBuffer(uniformBuffer.slice(), data);
         }
 
-        try (RenderPass pass = encoder.createRenderPass(() -> "THM shader background", target, Optional.empty())) {
-            pass.setPipeline(pipeline);
-            RenderSystem.bindDefaultUniforms(pass);
-            pass.setUniform("ThmShaderData", uniformBuffer);
-            pass.draw(3, 1, 0, 0);
-        }
+        RenderUtilsTHM.drawFullscreen(encoder, pipeline, target, "ThmShaderData", uniformBuffer, null, null);
     }
 }

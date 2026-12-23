@@ -862,7 +862,7 @@ public class THMHwyMonitor extends Module {
         if (probe == null || event.isCancelled()) return;
         boolean unloaded = event.packet instanceof ClientboundForgetLevelChunkPacket packet && packet.pos().equals(probe);
         boolean loaded = event.packet instanceof ClientboundLevelChunkWithLightPacket packet
-            && packet.getX() == probe.x() && packet.getZ() == probe.z();
+            && packet.x() == probe.x() && packet.z() == probe.z();
         if (unloaded || loaded) mc.execute(() -> {
             if (chunkRefreshProbe != probe) return;
             if (unloaded) {

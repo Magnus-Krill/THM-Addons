@@ -6,7 +6,7 @@ layout(std140) uniform ThmShaderData {
     vec2 resolution;
 };
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
 
 const float PI = 3.14159265359;
 const float TAU = 6.28318530718;

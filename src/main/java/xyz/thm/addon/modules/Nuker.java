@@ -38,6 +38,7 @@ import meteordevelopment.meteorclient.utils.world.BlockIterator;
 import meteordevelopment.meteorclient.utils.world.BlockUtils;
 import meteordevelopment.orbit.EventHandler;
 import meteordevelopment.orbit.EventPriority;
+import meteordevelopment.meteorclient.utils.player.SwingMode;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
@@ -422,7 +423,7 @@ public class Nuker extends Module {
         if (packetMine.get()) {
             BlockState state = mc.level.getBlockState(blockPos);
             mc.getConnection().send(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, blockPos, dir));
-            if (swing.get()) mc.player.swing(InteractionHand.MAIN_HAND);
+            if (swing.get()) SwingMode.Both.attackSwing(InteractionHand.MAIN_HAND);
             mc.getConnection().send(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, blockPos, dir));
             // Insta-mineable blocks are guaranteed to break — remove client-side now instead of
             // waiting a full ping round-trip for the server's block update packet.
@@ -437,7 +438,7 @@ public class Nuker extends Module {
             BlockPos pos = blockPos.immutable();
             if (mc.gameMode.isDestroying()) mc.gameMode.continueDestroyBlock(pos, dir);
             else mc.gameMode.startDestroyBlock(pos, dir);
-            if (swing.get()) mc.player.swing(InteractionHand.MAIN_HAND);
+            if (swing.get()) SwingMode.Both.attackSwing(InteractionHand.MAIN_HAND);
         }
 
     }
@@ -478,7 +479,7 @@ public class Nuker extends Module {
             Rotations.rotate(Rotations.getYaw(aim), Rotations.getPitch(aim));
         }
         mc.gameMode.continueDestroyBlock(activeBedrockPos, direction);
-        if (swing.get()) mc.player.swing(InteractionHand.MAIN_HAND);
+        if (swing.get()) SwingMode.Both.attackSwing(InteractionHand.MAIN_HAND);
     }
 
     private void tickDoubleMine() {

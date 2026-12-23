@@ -14,17 +14,17 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.mixin;
 
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.systems.RenderSystem;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import xyz.thm.addon.utils.render.GhostRenderer;
 
-@Mixin(RenderPass.class)
+@Mixin(RenderSystem.class)
 public class GhostPipelineMixin {
-    @ModifyVariable(method = "setPipeline", at = @At("HEAD"), argsOnly = true)
-    private RenderPipeline thm$ghostDepth(RenderPipeline pipeline) {
+    @ModifyVariable(method = "getCompiledPipelineNullable", at = @At("HEAD"), argsOnly = true)
+    private static RenderPipeline thm$ghostDepth(RenderPipeline pipeline) {
         return GhostRenderer.pipeline(pipeline);
     }
 }

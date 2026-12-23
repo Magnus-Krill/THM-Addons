@@ -14,6 +14,12 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.test;
 
+import java.util.List;
+import xyz.thm.addon.utils.RenderUtilsTHM;
+import xyz.thm.addon.shaders.ShaderBackground;
+import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.RenderPipelines;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -62,7 +68,8 @@ import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.meteorclient.utils.misc.input.KeyAction;
 import meteordevelopment.meteorclient.utils.render.color.Color;
 import org.joml.Vector4f;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
+import org.spongepowered.asm.mixin.MixinEnvironment;
 import xyz.thm.addon.gui.ClickGuiAnimation;
 import xyz.thm.addon.gui.MainMenuFx;
 import xyz.thm.addon.gui.MainMenuSettingsScreen;
@@ -99,7 +106,10 @@ public final class StartupClient implements ClientModInitializer {
             if (readyAt == 0) readyAt = now;
             if (now - readyAt < 1_000_000_000L) return;
             closing = true;
+            // Applies every mixin, including those whose targets the menu never loads.
+            MixinEnvironment.getCurrentEnvironment().audit();
             try {
+                verifyRenderPipelines();
                 verifyPacketBudget();
                 verifyPacketPlacementModes();
                 verifyHighwayUtilityMigration();
@@ -175,6 +185,25 @@ public final class StartupClient implements ClientModInitializer {
             GuiThemes.select(original.name);
             client.gui.setScreen(title);
         }
+    }
+
+    /** Covers the pipelines that only draw in a world, plus one real pass for the trip and ghost paths. */
+    private static void verifyRenderPipelines() throws ReflectiveOperationException {
+        var pipelines = new ArrayList<RenderPipeline>();
+        for (var field : RenderUtilsTHM.Pipelines.class.getFields()) pipelines.add((RenderPipeline) field.get(null));
+        for (var pipeline : List.of(RenderPipelines.ENTITY_SOLID, RenderPipelines.ENTITY_CUTOUT, RenderPipelines.ENTITY_CUTOUT_CULL,
+            RenderPipelines.ENTITY_TRANSLUCENT, RenderPipelines.ENTITY_TRANSLUCENT_CULL)) {
+            pipelines.add(RenderUtilsTHM.Pipelines.withoutDepth(pipeline));
+        }
+        var oit = RenderUtilsTHM.Pipelines.withoutDepth(RenderPipelines.OIT_ENTITY);
+        pipelines.addAll(List.of(oit.depthBoundsPipeline(), oit.transmittancePipeline(), oit.accumulatePipeline()));
+        for (var pipeline : pipelines) {
+            if (!RenderUtilsTHM.Pipelines.compile(pipeline)) {
+                throw new IllegalStateException("Pipeline does not compile: " + pipeline.getLocation());
+            }
+        }
+        if (!ShaderBackground.renderTrip(1)) throw new IllegalStateException("Trip pass failed");
+        RenderUtilsTHM.renderFeatures(new SubmitNodeStorage());
     }
 
     private static void verifyGlassThemes(Minecraft client) {
@@ -257,7 +286,7 @@ public final class StartupClient implements ClientModInitializer {
         client.gui.setScreen(controls);
         controls.renderCustom(new GuiGraphicsExtractor(client, new GuiRenderState(), 0, 0), 0, 0, 14);
 
-        var left = new MouseButtonInfo(GLFW.GLFW_MOUSE_BUTTON_LEFT, 0);
+        var left = new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0);
         double x = dropdown.x + dropdown.width - theme.scale(8);
         double y = dropdown.y + dropdown.height / 2;
         dropdown.mouseMoved(x, y, x, y);
@@ -290,7 +319,7 @@ public final class StartupClient implements ClientModInitializer {
         int savedSpeed = speed.get();
         var icons = GuiThemes.get() instanceof MeteorGuiTheme theme ? theme.categoryIcons : null;
         boolean savedIcons = icons != null && icons.get();
-        var shift = new KeyEvent(GLFW.GLFW_KEY_RIGHT_SHIFT, 0, GLFW.GLFW_MOD_SHIFT);
+        var shift = new KeyEvent(InputConstants.KEY_RSHIFT, 0, InputConstants.MOD_SHIFT);
         try {
             Tabs.get(GuiTab.class).openScreen(GuiThemes.get());
             var window = WindowTabScreen.class.getDeclaredField("window");
@@ -397,12 +426,12 @@ public final class StartupClient implements ClientModInitializer {
             if (sidebar.children().size() != 3 || list.getX() < sidebar.getRight()) {
                 throw new IllegalStateException("Server folders sidebar is missing or overlaps the server list");
             }
-            sidebar.children().getLast().keyPressed(new KeyEvent(GLFW.GLFW_KEY_ENTER, 0, 0));
+            sidebar.children().getLast().keyPressed(new KeyEvent(InputConstants.KEY_RETURN, 0, 0));
             if (!(list.children().getFirst() instanceof ServerSelectionList.OnlineServerEntry row)
                 || !row.getServerData().ip.equals("second.invalid")) {
                 throw new IllegalStateException("Selecting a folder did not hide unrelated saved servers");
             }
-            row.keyPressed(new KeyEvent(GLFW.GLFW_KEY_DOWN, 0, GLFW.GLFW_MOD_SHIFT));
+            row.keyPressed(new KeyEvent(InputConstants.KEY_DOWN, 0, InputConstants.MOD_SHIFT));
             if (!multiplayer.getServers().get(0).ip.equals("first.invalid")
                 || !multiplayer.getServers().get(1).ip.equals("third.invalid")) {
                 throw new IllegalStateException("Reordering a filtered server moved an unrelated saved entry");
@@ -419,7 +448,7 @@ public final class StartupClient implements ClientModInitializer {
             server.getServerData().motd = CommonComponents.EMPTY;
             server.getServerData().status = CommonComponents.EMPTY;
             var target = sidebar.children().get(1);
-            var left = new MouseButtonInfo(GLFW.GLFW_MOUSE_BUTTON_LEFT, 0);
+            var left = new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0);
             var press = new MouseButtonEvent(server.getContentX() + 20, server.getContentY() + 8, left);
             var drop = new MouseButtonEvent(target.getContentX() + 4, target.getContentY() + 5, left);
             if (!multiplayer.mouseClicked(press, false) || !multiplayer.mouseDragged(drop, drop.x() - press.x(), drop.y() - press.y())) {
@@ -449,7 +478,7 @@ public final class StartupClient implements ClientModInitializer {
             if (!folders.details("second.invalid").folder().equals(folder)) {
                 throw new IllegalStateException("Dropping a server into a folder did not assign it to that folder");
             }
-            var right = new MouseButtonInfo(GLFW.GLFW_MOUSE_BUTTON_RIGHT, 0);
+            var right = new MouseButtonInfo(InputConstants.MOUSE_BUTTON_RIGHT, 0);
             multiplayer.mouseClicked(new MouseButtonEvent(parent.getContentX() + 4, parent.getContentY() + 5, right), false);
             if (!(client.gui.screen() instanceof ServerFolderSidebar.EditScreen editor)) {
                 throw new IllegalStateException("Right-click did not open the server folder editor");
@@ -471,7 +500,7 @@ public final class StartupClient implements ClientModInitializer {
         var shortcut = THMSystem.get().mainMenuJoin6b6t;
         boolean savedWindow = window.get(), savedShortcut = shortcut.get();
         int width = title.width, height = title.height;
-        var left = new MouseButtonInfo(GLFW.GLFW_MOUSE_BUTTON_LEFT, 0);
+        var left = new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0);
         try {
             for (boolean styled : new boolean[] {true, false}) {
                 window.set(styled);

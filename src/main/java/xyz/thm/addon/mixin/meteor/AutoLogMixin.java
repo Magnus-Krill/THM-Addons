@@ -186,7 +186,7 @@ public class AutoLogMixin {
         else if (packet instanceof ClientboundGameEventPacket p && p.getEvent() == ClientboundGameEventPacket.CHANGE_GAME_MODE) thm$netGameType = GameType.byId((int) p.getParam());
         else if (packet instanceof ClientboundPlayerPositionPacket p && p.relatives().isEmpty()) thm$netPos = p.change().position();
         else if (packet instanceof ClientboundRemoveEntitiesPacket p) {
-            synchronized (thm$netEntities) { for (int id : p.getEntityIds()) thm$netEntities.remove(id); }
+            synchronized (thm$netEntities) { for (int id : p.entityIds()) thm$netEntities.remove(id); }
         }
 
         if (!thm$isEnabled(thm$fastChecks) || thm$netLogged || !thm$allowedHere()) return;

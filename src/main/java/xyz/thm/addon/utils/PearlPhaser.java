@@ -18,11 +18,12 @@ import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.utils.player.FindItemResult;
 import meteordevelopment.meteorclient.utils.player.InvUtils;
 import meteordevelopment.meteorclient.utils.player.SlotUtils;
+import meteordevelopment.meteorclient.utils.player.SwingMode;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ServerboundAttackPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
-import net.minecraft.network.protocol.game.ServerboundSwingPacket;
+import net.minecraft.network.protocol.game.ServerboundPunchPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
@@ -235,8 +236,7 @@ public class PearlPhaser {
                 if (selfPlace.get() && optimize.get()) performSelfPlace(true);
                 ((xyz.thm.addon.mixin.accessor.ClientPlayerInteractionManagerTHMAccessor) mc.gameMode)
                     .thm$sendSequencedPacket(mc.level, sequence -> new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, sequence, yaw, throwPitch));
-                if (swing.get()) mc.player.swing(InteractionHand.MAIN_HAND);
-                else mc.getConnection().send(new ServerboundSwingPacket(InteractionHand.MAIN_HAND));
+                if (swing.get()) SwingMode.Client.interactSwing(InteractionHand.MAIN_HAND);
             } finally { rotationManager.setRotationSilentSync(); }
         });
     }
@@ -255,7 +255,7 @@ public class PearlPhaser {
         for (Entity entity : mc.level.getEntities(null, searchBox)) {
             if (entity instanceof ItemFrame itemFrame) {
                 mc.getConnection().send(new ServerboundAttackPacket(entity.getId()));
-                mc.getConnection().send(new ServerboundSwingPacket(InteractionHand.MAIN_HAND));
+                mc.getConnection().send(ServerboundPunchPacket.INSTANCE);
             }
         }
     }
@@ -267,7 +267,7 @@ public class PearlPhaser {
             if (!(mc.level.getBlockState(pos).getBlock() instanceof ScaffoldingBlock)) continue;
             mc.getConnection().send(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, pos, Direction.UP));
             mc.getConnection().send(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, Direction.UP));
-            mc.getConnection().send(new ServerboundSwingPacket(InteractionHand.MAIN_HAND));
+            mc.getConnection().send(ServerboundPunchPacket.INSTANCE);
         }
     }
 

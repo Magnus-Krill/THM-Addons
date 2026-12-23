@@ -42,7 +42,7 @@ public class InventoryUtilitiesCheck {
     public static void main(String[] args) {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
-        var registries = VanillaRegistries.createLookup();
+        var registries = VanillaRegistries.createWorldLookup();
         net.minecraft.core.registries.BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(registries)
             .forEach(net.minecraft.core.component.DataComponentInitializers.PendingComponents::apply);
         var efficiency = registries.lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.EFFICIENCY);
@@ -65,7 +65,7 @@ public class InventoryUtilitiesCheck {
         var ops = registries.createSerializationContext(JsonOps.INSTANCE);
         JsonElement encoded = ItemStack.CODEC.encodeStart(ops, named).getOrThrow();
         ItemStack decoded = ItemStack.CODEC.parse(ops, encoded).getOrThrow();
-        check(ItemStack.matches(named, decoded), "26.2 registry codec preserves named enchanted tools");
+        check(ItemStack.matches(named, decoded), "registry codec preserves named enchanted tools");
         var contents = ItemContainerContents.fromItems(List.of(new ItemStack(Items.ENDER_CHEST, 2), new ItemStack(Items.OBSIDIAN, 64), new ItemStack(Items.ENDER_CHEST, 64)));
         check(ShulkerOverview.dominantItem(contents).is(Items.ENDER_CHEST), "overview aggregates quantities across stacks");
         check(ShulkerOverview.dominantItem(ItemContainerContents.EMPTY).isEmpty(), "empty shulkers have no contents icon");
@@ -74,7 +74,7 @@ public class InventoryUtilitiesCheck {
         otherBox.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(new ItemStack(Items.TOTEM_OF_UNDYING))));
         check(!ItemSignature.matches(firstBox, otherBox), "different shulker contents stay distinct");
         JsonElement encodedBox = ItemStack.CODEC.encodeStart(ops, firstBox).getOrThrow();
-        check(ItemSignature.matches(firstBox, ItemStack.CODEC.parse(ops, encodedBox).getOrThrow()), "26.2 container components round-trip");
+        check(ItemSignature.matches(firstBox, ItemStack.CODEC.parse(ops, encodedBox).getOrThrow()), "container components round-trip");
         var first = new net.minecraft.core.BlockPos(1, 0, 0);
         var second = new net.minecraft.core.BlockPos(2, 0, 0);
         var world = new net.minecraft.world.level.BlockGetter() {

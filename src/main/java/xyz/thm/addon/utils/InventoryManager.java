@@ -25,6 +25,7 @@ import net.minecraft.network.protocol.common.ClientboundPingPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
@@ -290,7 +291,7 @@ public class InventoryManager {
         float baseDamage = 0.0f;
         if (item.toString().toLowerCase().contains("sword")) {
             baseDamage = 4.0f;
-        } else if (item instanceof AxeItem axe) {
+        } else if (stack.is(ItemTags.AXES)) {
             baseDamage = 5.0f;
         } else if (item instanceof TridentItem) {
             baseDamage = TridentItem.BASE_DAMAGE;
@@ -321,7 +322,7 @@ public class InventoryManager {
         ItemStack mainHand = mc.player.getMainHandItem();
         Item item = mainHand.getItem();
         return item.toString().toLowerCase().contains("sword") ||
-               item instanceof AxeItem ||
+               mainHand.is(ItemTags.AXES) ||
                item instanceof TridentItem ||
                item instanceof MaceItem;
     }
@@ -365,7 +366,7 @@ public class InventoryManager {
         if (weapon.isEmpty()) return 4.0;
         Item item = weapon.getItem();
         if (item.toString().toLowerCase().contains("sword")) return 1.6;
-        if (item instanceof AxeItem) return 0.8;
+        if (weapon.is(ItemTags.AXES)) return 0.8;
         if (item instanceof TridentItem) return 1.1;
         if (item instanceof MaceItem) return 0.6;
         return 4.0;

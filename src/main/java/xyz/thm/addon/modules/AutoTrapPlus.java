@@ -47,7 +47,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.network.protocol.game.ServerboundSwingPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
@@ -520,7 +519,6 @@ public class AutoTrapPlus extends Module {
                     if (!blocks.get().contains(Block.byItem(stack.getItem()))) return;
                     if (packetOnly) {
                         sent[0] = PlacementUtils.sendPlacementPacket(new ServerboundUseItemOnPacket(hand, hit, 0), mode);
-                        if (sent[0]) player.connection.send(new ServerboundSwingPacket(hand));
                     } else sent[0] = PlacementUtils.interactPlacement(pos, hit, hand, true);
                 };
                 if (hand == InteractionHand.OFF_HAND) send.run();
@@ -541,7 +539,8 @@ public class AutoTrapPlus extends Module {
                 // Queued rotations run after the speculative air is restored.
                 float yaw = (float) Rotations.getYaw(hit.getLocation()), pitch = (float) Rotations.getPitch(hit.getLocation());
                 player.connection.send(new ServerboundMovePlayerPacket.Rot(yaw, pitch, player.onGround(), player.horizontalCollision));
-                Rotations.setCamRotation(yaw, pitch);
+                Rotations.serverYaw = yaw;
+                Rotations.serverPitch = pitch;
             }
             action.run();
         }

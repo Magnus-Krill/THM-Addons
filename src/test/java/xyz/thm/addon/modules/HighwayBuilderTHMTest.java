@@ -130,17 +130,17 @@ class HighwayBuilderTHMTest {
 
     @Test
     void unusedMiningReservationCanSupplyEighteenPlacementsInTheSameTick() {
-        var blocked = Set.of(GamePacketTypes.SERVERBOUND_SWING);
+        var blocked = Set.of(GamePacketTypes.SERVERBOUND_PUNCH);
         var costs = HighwayBuilderTHM.packetBudgetCosts(true, 23, false, false, 11, Integer.MAX_VALUE, blocked::contains);
         assertEquals(0, costs.plan(false, 11, Integer.MAX_VALUE).place());
         int remainingAfterTwoMines = costs.available() - 2 * costs.mine(false);
         assertEquals(18, costs.placements(remainingAfterTwoMines));
-        assertTrue(2 * costs.mine(false) + 18 * (costs.use() + costs.swing()) <= costs.available());
+        assertTrue(2 * costs.mine(false) + 18 * (costs.use()) <= costs.available());
     }
 
     @Test
     void diggingBudgetOnlyChargesForSwingsThatCanBeSent() {
-        var alwaysBlocked = Set.of(GamePacketTypes.SERVERBOUND_SWING, GamePacketTypes.SERVERBOUND_CLIENT_TICK_END);
+        var alwaysBlocked = Set.of(GamePacketTypes.SERVERBOUND_PUNCH, GamePacketTypes.SERVERBOUND_CLIENT_TICK_END);
         assertEquals(6, HighwayBuilderTHM.packetBudgetCosts(true, 23, true, false, 20, 0, type -> false).plan(false, 20, 0).mine());
         assertEquals(10, HighwayBuilderTHM.packetBudgetCosts(true, 23, true, false, 20, 0, alwaysBlocked::contains).plan(false, 20, 0).mine());
     }
@@ -177,7 +177,7 @@ class HighwayBuilderTHMTest {
 
     @Test
     void offhandLoadoutUsesTheTwoPacketsOtherwiseReservedForSilentSwaps() {
-        var alwaysBlocked = Set.of(GamePacketTypes.SERVERBOUND_SWING);
+        var alwaysBlocked = Set.of(GamePacketTypes.SERVERBOUND_PUNCH);
         assertEquals(11, HighwayBuilderTHM.packetBudgetCosts(true, 23, false, true, 20, 0, alwaysBlocked::contains).plan(false, 20, 0).mine());
         assertEquals(22, HighwayBuilderTHM.packetBudgetCosts(true, 23, true, false, 0, 25, alwaysBlocked::contains).plan(false, 0, 25).place());
         assertEquals(20, HighwayBuilderTHM.packetBudgetCosts(true, 23, false, true, 0, 25, alwaysBlocked::contains).plan(false, 0, 25).place());
@@ -193,7 +193,7 @@ class HighwayBuilderTHMTest {
 
     @Test
     void instantMiningOnlySpendsOneDigPacketAndLeavesRoomForMixedWork() {
-        var blocked = Set.of(GamePacketTypes.SERVERBOUND_SWING);
+        var blocked = Set.of(GamePacketTypes.SERVERBOUND_PUNCH);
         var costs = HighwayBuilderTHM.packetBudgetCosts(true, 23, false, false, 22, 10, blocked::contains);
         assertEquals(22, costs.plan(true, 22, 10).mine());
         assertEquals(11, costs.plan(false, 22, 10).mine());

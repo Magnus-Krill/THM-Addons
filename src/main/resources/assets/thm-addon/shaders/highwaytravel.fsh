@@ -10,7 +10,7 @@ layout(std140) uniform ThmShaderData {
     vec2 resolution;
 };
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
 
 float hash12(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);

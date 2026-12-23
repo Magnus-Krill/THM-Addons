@@ -14,7 +14,8 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.utils;
 
-import org.lwjgl.util.tinyfd.TinyFileDialogs;
+import com.mojang.blaze3d.platform.MessageBox;
+import org.lwjgl.sdl.SDLMessageBox;
 import xyz.thm.addon.Main;
 import xyz.thm.addon.THMAddon;
 
@@ -30,8 +31,7 @@ import java.util.concurrent.TimeUnit;
  * Startup error popup, before a world or GUI exists. The game's JVM runs with
  * {@code -Djava.awt.headless=true}, so Swing can't open a window in it and Fabric Loader's own error
  * window bails out for the same reason - both only work in a separate process. So the dialog is run
- * as one (Main), exactly like Fabric Loader forks its GUI. TinyFileDialogs is only the fallback: on
- * Linux it shells out to zenity/kdialog and silently shows nothing when neither is installed.
+ * as one (Main), exactly like Fabric Loader forks its GUI. SDL's message box is only the fallback.
  */
 public final class StartupDialog {
     private static final long TIMEOUT_MINUTES = 10;
@@ -40,7 +40,7 @@ public final class StartupDialog {
 
     /** @return true if a window was actually shown */
     public static boolean show(String title, String message, String downloadUrl) {
-        return viaOwnProcess(title, message, downloadUrl) || viaTinyFileDialogs(title, message, downloadUrl);
+        return viaOwnProcess(title, message, downloadUrl) || viaMessageBox(title, message, downloadUrl);
     }
 
     private static boolean viaOwnProcess(String title, String message, String downloadUrl) {
@@ -95,23 +95,17 @@ public final class StartupDialog {
         }
     }
 
-    private static boolean viaTinyFileDialogs(String title, String message, String downloadUrl) {
+    private static boolean viaMessageBox(String title, String message, String downloadUrl) {
         try {
-            boolean hasUrl = downloadUrl != null && !downloadUrl.isEmpty();
-            // tinyfd refuses any text containing quotes and shows its own error instead of the message.
-            String text = hasUrl ? message + "\n\nOK opens the download page, Cancel just closes." : message;
-            boolean download = TinyFileDialogs.tinyfd_messageBox(
-                withoutQuotes(title), withoutQuotes(text), hasUrl ? "okcancel" : "ok", "error", 1) != 0;
-            if (hasUrl && download) openBrowser(downloadUrl);
+            if (downloadUrl == null || downloadUrl.isEmpty()) {
+                return SDLMessageBox.SDL_ShowSimpleMessageBox(SDLMessageBox.SDL_MESSAGEBOX_ERROR, title, message, 0);
+            }
+            if (MessageBox.errorWithContinue(message + "\n\nOpen the download page?")) openBrowser(downloadUrl);
             return true;
         } catch (Throwable e) {
             THMAddon.LOG.warn("Native message box unavailable: {}", e.toString());
             return false;
         }
-    }
-
-    static String withoutQuotes(String text) {
-        return text.replace('"', '`').replace('\'', '`');
     }
 
     public static void openBrowser(String url) {

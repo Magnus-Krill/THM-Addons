@@ -22,6 +22,7 @@ import meteordevelopment.meteorclient.settings.SettingGroup;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.utils.player.Rotations;
 import meteordevelopment.orbit.EventHandler;
+import meteordevelopment.meteorclient.utils.player.SwingMode;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
@@ -76,7 +77,7 @@ public class AntiConcreteDetection extends Module {
                     mc.gameMode.continueDestroyBlock(blockPos, Direction.UP);
                 } else {
                     mc.gameMode.startDestroyBlock(blockPos, Direction.UP);
-                    mc.player.swing(InteractionHand.MAIN_HAND);
+                    SwingMode.Both.attackSwing(InteractionHand.MAIN_HAND);
                 }
 
                 break;

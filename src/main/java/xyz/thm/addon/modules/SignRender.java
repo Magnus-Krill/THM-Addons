@@ -26,9 +26,9 @@ import meteordevelopment.orbit.EventHandler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.level.block.entity.HangingSignBlockEntity;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.entity.SignText;
+import net.minecraft.world.level.block.entity.SignTextSlot;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3d;
 import xyz.thm.addon.THMAddon;
@@ -304,8 +304,7 @@ public class SignRender extends Module {
         List<SignRenderData> tempSignList = new ArrayList<>();
         for (BlockEntity blockEntity : Utils.blockEntities()) {
             try {
-                if (!(blockEntity instanceof SignBlockEntity) &&
-                    !(blockEntity instanceof HangingSignBlockEntity)) {
+                if (!(blockEntity instanceof SignBlockEntity)) {
                     continue;
                 }
                 BlockPos signPos = blockEntity.getBlockPos();
@@ -619,11 +618,8 @@ public class SignRender extends Module {
             SignText frontText = null;
             SignText backText = null;
             if (blockEntity instanceof SignBlockEntity sign) {
-                frontText = sign.getFrontText();
-                backText = sign.getBackText();
-            } else if (blockEntity instanceof HangingSignBlockEntity sign) {
-                frontText = sign.getFrontText();
-                backText = sign.getBackText();
+                frontText = sign.getText(SignTextSlot.FRONT);
+                backText = sign.getText(SignTextSlot.BACK);
             }
             if (frontText != null) {
                 List<String> frontLines = extractTextLines(frontText);
@@ -643,7 +639,7 @@ public class SignRender extends Module {
     private List<String> extractTextLines(SignText signText) {
         List<String> lines = new ArrayList<>();
         try {
-            Component[] messages = signText.getMessages(false);
+            List<Component> messages = signText.getMessages(false);
             if (messages != null) {
                 for (Component message : messages) {
                     if (message == null) continue;

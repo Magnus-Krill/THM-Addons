@@ -50,7 +50,7 @@ haven't already this session.
        vec2 resolution;
    };
 
-   out vec4 fragColor;
+   layout(location = 0) out vec4 fragColor;
 
    #define iTime time
    #define iResolution resolution

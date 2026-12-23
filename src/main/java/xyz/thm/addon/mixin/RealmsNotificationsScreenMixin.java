@@ -14,7 +14,7 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.mixin;
 
-import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.realmsclient.gui.screens.RealmsNotificationsScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -41,7 +41,7 @@ public abstract class RealmsNotificationsScreenMixin {
         if (MainMenuFx.previewMode) ci.cancel();
     }
 
-    @Redirect(method = "extractIcons", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lcom/mojang/blaze3d/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIII)V"))
+    @Redirect(method = "extractIcons", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIII)V"))
     private void thm$positionBadge(GuiGraphicsExtractor context, RenderPipeline pipeline, Identifier sprite, int x, int y, int width, int height) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.gui.screen() instanceof TitleScreen screen && THMSystem.get() != null) {

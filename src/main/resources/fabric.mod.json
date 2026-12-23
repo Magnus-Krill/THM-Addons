@@ -44,7 +44,7 @@
     "java": ">=25",
     "minecraft": "${mc_version}",
     "fabricloader": ">=${fabric_loader_version}",
-    "meteor-client": ">=26.2- <26.3-",
+    "meteor-client": ">=26.3- <26.4-",
     "fabric-api": ">=${fabric_api_version}"
   },
   "suggests": {

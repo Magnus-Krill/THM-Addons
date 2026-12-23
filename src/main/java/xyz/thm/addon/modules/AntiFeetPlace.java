@@ -23,6 +23,7 @@ import meteordevelopment.meteorclient.utils.player.InvUtils;
 import meteordevelopment.meteorclient.utils.player.Rotations;
 import meteordevelopment.meteorclient.utils.world.BlockUtils;
 import meteordevelopment.orbit.EventHandler;
+import meteordevelopment.meteorclient.utils.player.SwingMode;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
@@ -490,7 +491,7 @@ public class AntiFeetPlace extends Module {
         Direction face = faceFor(pos);
         if (face == null) return;
         mc.gameMode.continueDestroyBlock(pos, face);
-        mc.player.swing(InteractionHand.MAIN_HAND);
+        SwingMode.Both.attackSwing(InteractionHand.MAIN_HAND);
         nextMineAllowedAt = tickCounter + mineRateLimit.get();
     }
 
@@ -506,7 +507,7 @@ public class AntiFeetPlace extends Module {
         Direction face = faceFor(pos);
         if (face == null) return;
         mc.gameMode.continueDestroyBlock(pos, face);
-        mc.player.swing(InteractionHand.MAIN_HAND);
+        SwingMode.Both.attackSwing(InteractionHand.MAIN_HAND);
         nextMineAllowedAt = tickCounter + mineRateLimit.get();
     }
 

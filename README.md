@@ -21,12 +21,12 @@ See the [full feature list](docs/FEATURES.md).
 
 | Component | Version |
 | --- | --- |
-| Minecraft | `26.2` |
+| Minecraft | `26.3` |
 | Java | `25` |
 | Fabric Loader | `0.20.1` |
-| Fabric API | `0.161.0+26.2` |
-| Meteor Client | `26.2-SNAPSHOT` |
-| Meteor Baritone | `26.2-SNAPSHOT` |
+| Fabric API | `0.170.0+26.3` |
+| Meteor Client | `26.3-SNAPSHOT` |
+| Meteor Baritone | `26.3-SNAPSHOT` |
 
 ## Installation
 

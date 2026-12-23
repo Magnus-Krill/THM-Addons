@@ -23,7 +23,7 @@ layout(std140) uniform ThmShaderData {
     vec2 resolution;
 };
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
 
 void main(void) {
     // ... your logic, must write to fragColor
@@ -88,15 +88,14 @@ Install `glslangValidator` on PATH (`glslang` on Arch, `glslang-tools` on Ubuntu
 `checkShaders` and CI require it. CI installs the compiler before building.
 
 `ShaderCompatibilityTest` discovers every background `.fsh` and pairs it with the actual
-`minecraft:core/screenquad` vertex resource from the Minecraft dependency. It reads the compiled
-`*_SRC` constants for inline blur and trip programs without initializing Minecraft classes.
-Each complete program compiles and links under OpenGL GLSL and Vulkan 1.2 SPIR-V rules.
-Vulkan uses automatic bindings/locations and Minecraft's vertex/instance ID defines.
+`minecraft:core/screenquad` vertex resource from the Minecraft dependency. It also covers
+the blur, glass and trip programs in `shaders/post`. Minecraft 26.3 compiles GLSL to Vulkan 1.2
+SPIR-V for both backends, so every `in` and `out` needs an explicit `layout(location = ...)`.
+Only bindings are assigned automatically.
 The [glslang reference compiler](https://github.com/KhronosGroup/glslang) checks GLSL and stage linking.
 
-Negative cases verify that invalid GLSL and incompatible vertex/fragment types fail on both
-backends. Background SPIR-V is checked for unbound texture resources, including unused samplers
-that OpenGL may remove. Missing shader sources and compiler errors fail the checks.
+Negative cases verify that invalid GLSL, missing locations and incompatible vertex/fragment types fail. Background SPIR-V is checked for unbound texture resources,
+including unused samplers. Missing shader sources and compiler errors fail the checks.
 An unavailable compiler fails `checkShaders` and CI; local `test`/`build` skips the shader tests.
 Results: `build/reports/tests/checkShaders/index.html`, or `build/reports/tests/test/index.html`
 after `test`/`build`.

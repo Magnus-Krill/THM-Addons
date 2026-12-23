@@ -18,6 +18,7 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.gui.themes.bephax.widgets;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import meteordevelopment.meteorclient.MeteorClient;
 import meteordevelopment.meteorclient.gui.renderer.GuiRenderer;
 import meteordevelopment.meteorclient.gui.utils.AlignmentX;
@@ -85,9 +86,9 @@ public class WBepModule extends WPressable implements BepWidget {
 
     @Override
     protected void onPressed(int button) {
-        if (button == 0) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT) {
             this.module.toggle();
-        } else if (button == 1) {
+        } else if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
             MeteorClient.mc.gui.setScreen(this.theme.moduleScreen(this.module));
         }
     }

@@ -24,8 +24,8 @@ import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import net.minecraft.client.input.MouseButtonEvent;
 import xyz.thm.addon.mixin.accessor.WSectionAccessor;
 
-import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
-import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_RIGHT;
+import static com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT;
+import static com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT;
 
 public class InlineModuleWidget extends WSection {
     private static InlineModuleWidget currentlyExpanded;
@@ -127,11 +127,11 @@ public class InlineModuleWidget extends WSection {
             if (!mouseOver || doubled) return false;
 
             int button = click.button();
-            if (button == GLFW_MOUSE_BUTTON_LEFT) {
+            if (button == MOUSE_BUTTON_LEFT) {
                 module.toggle();
                 return true;
             }
-            if (button == GLFW_MOUSE_BUTTON_RIGHT) {
+            if (button == MOUSE_BUTTON_RIGHT) {
                 toggleExpandedState();
                 return true;
             }

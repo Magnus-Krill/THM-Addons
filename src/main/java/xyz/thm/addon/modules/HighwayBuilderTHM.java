@@ -117,9 +117,9 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.level.block.entity.HangingSignBlockEntity;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.entity.SignText;
+import net.minecraft.world.level.block.entity.SignTextSlot;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.*;
 import org.jetbrains.annotations.NotNull;
@@ -6073,14 +6073,14 @@ public class HighwayBuilderTHM extends Module {
         if (event.packet instanceof ServerboundUseItemOnPacket packet) {
             recordEnclosureInteractPacket(packet);
             if (restockDebugLog.get() && state == State.MineEnderChests) {
-                BlockHitResult hit = packet.getHitResult();
+                BlockHitResult hit = packet.hitResult();
                 eChestDebug(
                     "interact-packet cycle=%d hand=%s hitBlock=%s side=%s sequence=%d selectedSlot=%d mainHand=%s x%d offHand=%s x%d clientAge=%d sincePlaceMs=%d.",
                     eChestDebugCycle,
-                    packet.getHand(),
+                    packet.hand(),
                     formatBlockPos(hit.getBlockPos()),
                     hit.getDirection(),
-                    packet.getSequence(),
+                    packet.sequence(),
                     mc.player == null ? -1 : mc.player.getInventory().getSelectedSlot(),
                     mc.player == null ? Items.AIR : mc.player.getMainHandItem().getItem(),
                     mc.player == null ? 0 : mc.player.getMainHandItem().getCount(),
@@ -6950,11 +6950,8 @@ public class HighwayBuilderTHM extends Module {
         SignText frontText = null;
         SignText backText = null;
         if (blockEntity instanceof SignBlockEntity sign) {
-            frontText = sign.getFrontText();
-            backText = sign.getBackText();
-        } else if (blockEntity instanceof HangingSignBlockEntity sign) {
-            frontText = sign.getFrontText();
-            backText = sign.getBackText();
+            frontText = sign.getText(SignTextSlot.FRONT);
+            backText = sign.getText(SignTextSlot.BACK);
         }
 
         String text = extractSignText(frontText);
@@ -6966,7 +6963,7 @@ public class HighwayBuilderTHM extends Module {
     private String extractSignText(SignText signText) {
         if (signText == null) return "";
 
-        Component[] messages = signText.getMessages(false);
+        List<Component> messages = signText.getMessages(false);
         if (messages == null) return "";
 
         StringBuilder sb = new StringBuilder();
@@ -8356,7 +8353,7 @@ public class HighwayBuilderTHM extends Module {
         // Reserve the minimum per block up front. Slower blocks spend the extra packet at the mine call.
         boolean inlineMining = normalMining == null && packetMining == null;
         PacketBudget.Plan plan = inlineMining && usesPacketDig()
-            ? PacketBudget.split(minePacketsLeft, 0, packetCostsThisTick.dig(), packetCostsThisTick.use() + packetCostsThisTick.swing(),
+            ? PacketBudget.split(minePacketsLeft, 0, packetCostsThisTick.dig(), packetCostsThisTick.use(),
                 mineActionsThisTick, placeActionsThisTick)
             : packetCostsThisTick.plan(inlineMining, mineActionsThisTick, placeActionsThisTick);
         if (plan.mine() < mineActionsThisTick || plan.place() < placeActionsThisTick) sessionBudgetClipped++;
@@ -8369,7 +8366,7 @@ public class HighwayBuilderTHM extends Module {
                                                int mineActions, int placeActions,
                                                Predicate<PacketType<?>> alwaysBlocked) {
         if (!enabled) return null;
-        int swing = alwaysBlocked.test(GamePacketTypes.SERVERBOUND_SWING) ? 0 : 1;
+        int swing = alwaysBlocked.test(GamePacketTypes.SERVERBOUND_PUNCH) ? 0 : 1;
         int dig = alwaysBlocked.test(GamePacketTypes.SERVERBOUND_PLAYER_ACTION) ? 0 : 1;
         int place = alwaysBlocked.test(GamePacketTypes.SERVERBOUND_USE_ITEM_ON) ? 0 : 1;
         boolean movementBlocked = alwaysBlocked.test(GamePacketTypes.SERVERBOUND_MOVE_PLAYER_POS)
@@ -9092,7 +9089,7 @@ public class HighwayBuilderTHM extends Module {
             };
         }
         if (dispatchMiningAction(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, direction, true, prediction)) {
-            listener.send(new ServerboundSwingPacket(InteractionHand.MAIN_HAND));
+            listener.send(ServerboundPunchPacket.INSTANCE);
         }
     }
 
@@ -9655,14 +9652,14 @@ public class HighwayBuilderTHM extends Module {
                 || !PacketPlaceTracker.canSend(target)
                 || rotate && !forceAir && packetBuildSide(target) != side
                 || side == null && packetBuildAirPlace.get() == AirPlaceMode.Never
-                || !(mc.player.getItemInHand(packet.getHand()).getItem() instanceof BlockItem)) return false;
+                || !(mc.player.getItemInHand(packet.hand()).getItem() instanceof BlockItem)) return false;
             var mode = packetBuild.mode();
             boolean sent = experimental(packetBuildSequenced)
-                ? PlacementUtils.sendSequencedPlacement(packet.getHand(), hit, mode)
+                ? PlacementUtils.sendSequencedPlacement(packet.hand(), hit, mode)
                 : PlacementUtils.sendPlacementPacket(packet, mode);
             if (!sent) return false;
             // Without this, a nearly empty stack keeps receiving full bursts the server rejects.
-            if (packetBuildPredictItems.get() && !mc.player.getAbilities().instabuild) mc.player.getItemInHand(packet.getHand()).shrink(1);
+            if (packetBuildPredictItems.get() && !mc.player.getAbilities().instabuild) mc.player.getItemInHand(packet.hand()).shrink(1);
             if (side == null && experimental(packetBuildTimedAirRetry) && !experimental(chokeBuild)) {
                 PacketPlaceTracker.markSentForTimedRetry(target, packetBuildAirRetryTicks.get());
             } else if (trackPending) {
@@ -13539,7 +13536,7 @@ public class HighwayBuilderTHM extends Module {
 
     private void recordEnclosureInteractPacket(ServerboundUseItemOnPacket packet) {
         if (packet == null || pendingEnclosurePlacementConfirmPos == null || mc.player == null) return;
-        BlockHitResult hit = packet.getHitResult();
+        BlockHitResult hit = packet.hitResult();
         if (hit == null || !pendingEnclosurePlacementConfirmPos.equals(hit.getBlockPos())) return;
 
         if (pendingEnclosurePlacementPacketTarget == null || !pendingEnclosurePlacementPacketTarget.equals(hit.getBlockPos())) {
@@ -13563,9 +13560,9 @@ public class HighwayBuilderTHM extends Module {
                 pendingEnclosurePlacementAttempts,
                 ENCLOSURE_PLACEMENT_CONFIRM_MAX_ATTEMPTS,
                 pendingEnclosurePlacementLabel,
-                packet.getHand(),
+                packet.hand(),
                 hit.getDirection(),
-                packet.getSequence(),
+                packet.sequence(),
                 hit.getLocation().x,
                 hit.getLocation().y,
                 hit.getLocation().z,
@@ -14564,7 +14561,7 @@ public class HighwayBuilderTHM extends Module {
                 normalMining.stopDestroying();
             }
 
-            mc.player.swing(InteractionHand.MAIN_HAND);
+            SwingMode.Both.attackSwing(InteractionHand.MAIN_HAND);
             if (packetCostsThisTick != null) minePacketsLeft -= packetCostsThisTick.swing();
         }
 

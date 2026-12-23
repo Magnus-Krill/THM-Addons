@@ -23,6 +23,7 @@ import meteordevelopment.meteorclient.utils.player.FindItemResult;
 import meteordevelopment.meteorclient.utils.player.InvUtils;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
+import meteordevelopment.meteorclient.utils.player.SwingMode;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
@@ -177,7 +178,7 @@ public class AutoPortal extends Module {
                 if (!waitingForBreak.contains(pos)) {
                     if (mc.gameMode != null) {
                         mc.gameMode.startDestroyBlock(pos, Direction.UP);
-                        mc.player.swing(InteractionHand.MAIN_HAND);
+                        SwingMode.Both.attackSwing(InteractionHand.MAIN_HAND);
                         waitingForBreak.add(pos);
                     }
                 }

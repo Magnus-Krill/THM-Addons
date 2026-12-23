@@ -52,7 +52,7 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.ShulkerBoxMenu;
-import net.minecraft.world.item.AxeItem;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -800,7 +800,7 @@ public class BetterBaritoneBuild extends Module {
             if (hit == null) continue;
             int axe = -1;
             for (int slot = 0; slot < 9; slot++) {
-                if (mc.player.getInventory().getItem(slot).getItem() instanceof AxeItem) { axe = slot; break; }
+                if (mc.player.getInventory().getItem(slot).is(ItemTags.AXES)) { axe = slot; break; }
             }
             if (axe == -1) {
                 current.pause();

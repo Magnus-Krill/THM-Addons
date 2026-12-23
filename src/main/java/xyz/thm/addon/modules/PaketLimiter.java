@@ -94,7 +94,7 @@ public class PaketLimiter extends Module {
         .name("always-block")
         .description("C2S packets to cancel; hotbar slot changes are always allowed.")
         .defaultValue(new ObjectOpenHashSet<PacketType<? extends Packet<?>>>(Set.of(
-            net.minecraft.network.protocol.game.GamePacketTypes.SERVERBOUND_SWING,
+            net.minecraft.network.protocol.game.GamePacketTypes.SERVERBOUND_PUNCH,
             net.minecraft.network.protocol.game.GamePacketTypes.SERVERBOUND_CLIENT_TICK_END
         )))
         .filter(aClass -> PacketUtils.getServerboundPackets().contains(aClass))

@@ -448,21 +448,21 @@ public class PacketLoggerTHM extends Module {
         }
 
         if (packet instanceof ServerboundUseItemOnPacket p) {
-            BlockHitResult hit = p.getHitResult();
-            fields.addProperty("hand", p.getHand().name());
+            BlockHitResult hit = p.hitResult();
+            fields.addProperty("hand", p.hand().name());
             fields.add("block_pos", serializeBlockPos(hit.getBlockPos()));
             fields.addProperty("side", hit.getDirection().name());
             fields.add("hit_vec", serializeVec3d(hit.getLocation()));
             fields.addProperty("inside_block", hit.isInside());
-            fields.addProperty("sequence", p.getSequence());
+            fields.addProperty("sequence", p.sequence());
             return fields;
         }
 
         if (packet instanceof ServerboundUseItemPacket p) {
-            fields.addProperty("hand", p.getHand().name());
-            fields.addProperty("sequence", p.getSequence());
-            fields.addProperty("yaw", p.getYRot());
-            fields.addProperty("pitch", p.getXRot());
+            fields.addProperty("hand", p.hand().name());
+            fields.addProperty("sequence", p.sequence());
+            fields.addProperty("yaw", p.yRot());
+            fields.addProperty("pitch", p.xRot());
             return fields;
         }
 
@@ -479,11 +479,6 @@ public class PacketLoggerTHM extends Module {
             fields.addProperty("action_type", p.containerInput().name());
             fields.add("cursor", serializeItemStackHash(p.carriedItem()));
             fields.add("changed_stacks", serializeChangedStackHashes(p.changedSlots()));
-            return fields;
-        }
-
-        if (packet instanceof ServerboundSwingPacket p) {
-            fields.addProperty("hand", p.getHand().name());
             return fields;
         }
 

@@ -27,6 +27,7 @@ import meteordevelopment.meteorclient.utils.player.SlotUtils;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
 import meteordevelopment.orbit.EventPriority;
+import meteordevelopment.meteorclient.utils.player.SwingMode;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -501,7 +502,8 @@ public class Surround extends Module {
                 if (immediate && rotate.get()) {
                     float yaw = (float) Rotations.getYaw(actualHit.getLocation()), pitch = (float) Rotations.getPitch(actualHit.getLocation());
                     mc.getConnection().send(new ServerboundMovePlayerPacket.Rot(yaw, pitch, mc.player.onGround(), mc.player.horizontalCollision));
-                    Rotations.setCamRotation(yaw, pitch);
+                    Rotations.serverYaw = yaw;
+                    Rotations.serverPitch = pitch;
                 }
                 return sendPlacement(pos, actualHit, actualSlot);
             })) {
@@ -537,7 +539,7 @@ public class Surround extends Module {
                 if (entity instanceof EndCrystal crystal && crystal.isAlive()) {
                     if (!attackedThisTick) {
                         mc.getConnection().send(new ServerboundAttackPacket(crystal.getId()));
-                        mc.player.swing(InteractionHand.MAIN_HAND);
+                        SwingMode.Both.attackSwing(InteractionHand.MAIN_HAND);
                         attackedThisTick = true;
                     }
                     return false;

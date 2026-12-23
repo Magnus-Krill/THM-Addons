@@ -20,10 +20,10 @@ import meteordevelopment.meteorclient.utils.player.InvUtils;
 import meteordevelopment.meteorclient.utils.player.Rotations;
 import meteordevelopment.meteorclient.utils.player.SlotUtils;
 import meteordevelopment.meteorclient.utils.world.BlockUtils;
+import meteordevelopment.meteorclient.utils.player.SwingMode;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.Connection;
-import net.minecraft.network.protocol.game.ServerboundSwingPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.util.Mth;
@@ -106,7 +106,7 @@ public class PlacementUtils {
         if (listener == null) return false;
         var connection = listener.getConnection();
         return sendWithMode(connection, mode, () -> PacketPlaceTracker.trackUseOnSend(connection,
-            packet.getHand(), packet.getHitResult(), () -> listener.send(packet)));
+            packet.hand(), packet.hitResult(), () -> listener.send(packet)));
     }
 
     public static boolean sendPlacement(BlockPos target, BlockHitResult hit, InteractionHand hand, Mode mode) {
@@ -115,7 +115,7 @@ public class PlacementUtils {
         if (player == null || gameMode == null) return false;
         if (mode.isPacket()) {
             if (!sendSequencedPlacement(hand, hit, mode)) return false;
-            player.swing(hand);
+            SwingMode.Client.interactSwing(hand);
             return true;
         }
         boolean sneaking = player.isShiftKeyDown();
@@ -128,7 +128,7 @@ public class PlacementUtils {
         } finally {
             player.setShiftKeyDown(sneaking);
         }
-        if (sent && result[0].consumesAction()) player.swing(hand);
+        if (sent && result[0].consumesAction()) SwingMode.Client.interactSwing(hand);
         return sent;
     }
 
@@ -214,8 +214,7 @@ public class PlacementUtils {
         if (!mode.isPacket()) return interactPlacement(target, hit, hand, swing);
         if (!PacketPlaceTracker.canSend(target) || !sendSequencedPlacement(hand, hit, mode)) return false;
         PacketPlaceTracker.markSent(target, PacketPlaceTracker.DEFAULT_RESEND_TICKS);
-        if (swing) mc.player.swing(hand);
-        else mc.getConnection().send(new ServerboundSwingPacket(hand));
+        if (swing) SwingMode.Client.interactSwing(hand);
         return true;
     }
 
@@ -240,13 +239,7 @@ public class PlacementUtils {
         InteractionHand hand = block.getHand() != null ? block.getHand() : InteractionHand.MAIN_HAND;
         if (!mode.isPacket()) return interactPlacement(pos, hitResult, hand, swing);
         if (!sendPlacementPacket(new ServerboundUseItemOnPacket(hand, hitResult, 0), mode)) return false;
-        if (swing) {
-            if (hand == InteractionHand.MAIN_HAND) {
-                mc.player.swing(InteractionHand.MAIN_HAND);
-            } else {
-                mc.getConnection().send(new ServerboundSwingPacket(hand));
-            }
-        }
+        if (swing) SwingMode.Client.interactSwing(hand);
         return true;
     }
     public static boolean canPlace(BlockPos pos, boolean strictDirection) {
@@ -526,9 +519,7 @@ public class PlacementUtils {
             }
 
             try {
-                if (!send.test(new ServerboundUseItemOnPacket(hand, hit, 0))) return false;
-                player.connection.send(new ServerboundSwingPacket(hand));
-                return true;
+                return send.test(new ServerboundUseItemOnPacket(hand, hit, 0));
             } finally {
                 if (swapped) InvUtils.swapBack();
             }
@@ -577,7 +568,7 @@ public class PlacementUtils {
                     ((ClientPlayerInteractionManagerTHMAccessor) gameMode).thm$sendSequencedPacket(level,
                         sequence -> new ServerboundUseItemPacket(hand, sequence, yaw, pitch))))) return false;
         }
-        player.swing(hand);
+        SwingMode.Client.interactSwing(hand);
         return true;
     }
 }

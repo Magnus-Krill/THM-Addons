@@ -38,9 +38,9 @@ public abstract class DisconnectedScreenMixin {
     private void thm$verifyButton(CallbackInfo ci) {
         String reason = details.reason().getString();
         if (!reason.startsWith("6b6t Anti Bot Protection")) return;
-        Matcher m = Pattern.compile("https://verify\\.6b6t\\.org/[^\\s`)\\]]+").matcher(reason);
+        Matcher m = Pattern.compile("https://verify\\.6b6t\\.org/(?:[\\w./?=&~+:-]|%\\p{XDigit}{2})+").matcher(reason);
         if (!m.find()) return;
         layout.addChild(Button.builder(Component.literal("Open verification link"),
-            ConfirmLinkScreen.confirmLink((DisconnectedScreen) (Object) this, m.group(), false)).width(200).build());
+            ConfirmLinkScreen.confirmLink((DisconnectedScreen) (Object) this, java.net.URI.create(m.group()), false)).width(200).build());
     }
 }

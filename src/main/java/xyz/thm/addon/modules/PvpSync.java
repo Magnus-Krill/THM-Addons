@@ -118,7 +118,7 @@ public class PvpSync extends Module {
             pruneExtras(System.nanoTime());
         }
         if (event.packet instanceof ServerboundMovePlayerPacket move && move.hasRotation()) yaw = move.getYRot(0);
-        else if (event.packet instanceof ServerboundUseItemPacket use) yaw = use.getYRot();
+        else if (event.packet instanceof ServerboundUseItemPacket use) yaw = use.yRot();
         else return;
         if (!Float.isNaN(lastYaw)) turns.add(System.nanoTime(), Math.abs(Mth.wrapDegrees(yaw - lastYaw)));
         lastYaw = yaw;

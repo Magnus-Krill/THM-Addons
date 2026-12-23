@@ -24,12 +24,11 @@ public final class PacketBudget {
         }
 
         public int placements(int remaining) {
-            int cost = use + swing;
-            return cost == 0 ? Integer.MAX_VALUE : Math.max(0, remaining) / cost;
+            return use == 0 ? Integer.MAX_VALUE : Math.max(0, remaining) / use;
         }
 
         public Plan plan(boolean instant, int wantMine, int wantPlace) {
-            return split(available, 0, mine(instant), use + swing, wantMine, wantPlace);
+            return split(available, 0, mine(instant), use, wantMine, wantPlace);
         }
     }
 

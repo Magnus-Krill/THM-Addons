@@ -6,7 +6,7 @@ layout(std140) uniform ThmShaderData {
     vec2 resolution;
 };
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
 
 /*
  * Original shader from: https://www.shadertoy.com/view/XdXBDf

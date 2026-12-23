@@ -14,6 +14,7 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.mixin;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
@@ -124,13 +125,13 @@ public abstract class JoinMultiplayerScreenMixin extends Screen implements Serve
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (thm$sidebar != null) {
-            if (event.button() == 1 && (thm$sidebar.isMouseOver(event.x(), event.y())
+            if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && (thm$sidebar.isMouseOver(event.x(), event.y())
                 || serverSelectionList.isMouseOver(event.x(), event.y()))) {
                 String folder = thm$sidebar.folderAt(event.x(), event.y());
                 thm$editFolder(null, folder != null ? folder : thm$selectedFolder);
                 return true;
             }
-            if (event.button() == 0) {
+            if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
                 thm$clearDrag();
                 var entry = thm$serverAt(event.x(), event.y());
                 if (entry != null) {
@@ -148,7 +149,7 @@ public abstract class JoinMultiplayerScreenMixin extends Screen implements Serve
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
-        if (event.button() != 0 || thm$dragPress == null) return super.mouseDragged(event, dx, dy);
+        if (event.button() != InputConstants.MOUSE_BUTTON_LEFT || thm$dragPress == null) return super.mouseDragged(event, dx, dy);
         thm$dragStarted |= thm$movedFromPress(event);
         if (thm$dragStarted) thm$sidebar.setDropTarget(thm$dropTarget(event));
         return true;
@@ -156,7 +157,7 @@ public abstract class JoinMultiplayerScreenMixin extends Screen implements Serve
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
-        if (event.button() != 0 || thm$dragPress == null) return super.mouseReleased(event);
+        if (event.button() != InputConstants.MOUSE_BUTTON_LEFT || thm$dragPress == null) return super.mouseReleased(event);
         var entry = thm$dragEntry;
         var press = thm$dragPress;
         boolean dragged = thm$dragStarted || thm$movedFromPress(event);

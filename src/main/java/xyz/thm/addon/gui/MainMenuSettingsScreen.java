@@ -27,7 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_RIGHT;
+import static com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT;
 
 // Plain vanilla Screen - no Meteor GuiTheme/WidgetScreen dependency - styled with the same
 // BleachHack window chrome as the title screen (see MainMenuFx). Reads/writes THMSystem's
@@ -176,13 +176,13 @@ public class MainMenuSettingsScreen extends Screen {
             this.onClose();
             return true;
         }
-        if (shaderChoiceWidth > 0 && click.button() == GLFW_MOUSE_BUTTON_RIGHT
+        if (shaderChoiceWidth > 0 && click.button() == MOUSE_BUTTON_RIGHT
                 && click.x() >= shaderChoiceX && click.x() < shaderChoiceX + shaderChoiceWidth
                 && click.y() >= shaderChoiceY && click.y() < shaderChoiceY + shaderChoiceHeight) {
             cycleShaderChoice(-1);
             return true;
         }
-        if (click.button() == GLFW_MOUSE_BUTTON_RIGHT && styleButton != null && styleButton.isMouseOver(click.x(), click.y())) {
+        if (click.button() == MOUSE_BUTTON_RIGHT && styleButton != null && styleButton.isMouseOver(click.x(), click.y())) {
             cycleStyle(-1);
             return true;
         }

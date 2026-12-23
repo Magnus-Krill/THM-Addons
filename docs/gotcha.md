@@ -4,7 +4,7 @@
   By using this code you agree to the license terms and to keep your repo public.
 -->
 
-# 26.2 port gotchas
+# Port gotchas
 
 - Multiplayer list rows and `servers.dat` use different indices after filtering. Resolve both saved entries before reordering, and refresh the Vanilla footer after a filter hides the selected server. Dispatch a server-row click on release so Vanilla's mouse-down join action leaves room for dragging.
 
@@ -77,4 +77,12 @@
 
 - Minecraft 26.2 item holders need bound default components before constructing `ItemStack`s in standalone checks. After vanilla bootstrap/lookup creation, apply `BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(lookup)`; game startup already performs component loading. Use registry-aware `ItemStack.CODEC` for saved loadouts.
 - `GuiGraphicsExtractor.item` funnels through its private `(LivingEntity, Level, ItemStack, int, int, int)` overload in 26.2. Contents badges must prevent recursion and render through `RenderUtilsTHM`, without OpenGL calls.
-- Resource reloads (e.g. joining a world) call `GpuDevice.clearPipelineCache()`; `setPipeline` then recompiles from resource files. Pipelines with inline shader sources become invalid unless `precompilePipeline(pipeline, source)` runs again first. It is a cache lookup when already compiled.
+
+## 26.3
+
+- Replace raw key and mouse numbers with `InputConstants`: GLFW values compile but hit the wrong SDL key.
+- A pipeline's color target states must match the render pass attachments. Fullscreen pipelines need an explicit `ColorTargetState`.
+- `RenderPass` is an interface, so mixins cannot patch it. Ghost depth hooks `RenderSystem.getCompiledPipelineNullable`, which every draw resolves through.
+- `renderAllFeatures` needs its own render pass. `RenderUtilsTHM.renderFeatures` opens it without a depth attachment, so its pipelines must not test depth.
+- A punch packet resets the server's attack cooldown. Never send one for a placement.
+- `NativeImage.read(ByteBuffer)` is the overload that the others call; the `Format` parameter is gone.

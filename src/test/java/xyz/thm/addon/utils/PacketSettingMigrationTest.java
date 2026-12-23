@@ -35,11 +35,20 @@ class PacketSettingMigrationTest {
         tag.put("value", values);
 
         CompoundTag result = PacketSettingMigration.migrate(tag);
-        assertEquals(List.of("serverbound/minecraft:swing", "serverbound/minecraft:interact", "serverbound/minecraft:attack",
+        assertEquals(List.of("serverbound/minecraft:punch", "serverbound/minecraft:interact", "serverbound/minecraft:attack",
             "clientbound/minecraft:ping", "unknown"), result.getListOrEmpty("value").stream().map(t -> t.asString().orElseThrow()).toList());
         assertEquals("always-block", result.getStringOr("name", ""));
         assertEquals(4, tag.getListOrEmpty("value").size());
         assertSame(result, PacketSettingMigration.migrate(result));
+    }
+
+    @Test
+    void renamesTheSwingPacketSavedBy26_2() {
+        CompoundTag tag = new CompoundTag();
+        ListTag values = new ListTag();
+        values.add(StringTag.valueOf("serverbound/minecraft:swing"));
+        tag.put("value", values);
+        assertEquals("serverbound/minecraft:punch", PacketSettingMigration.migrate(tag).getListOrEmpty("value").getStringOr(0, ""));
     }
 
     @Test

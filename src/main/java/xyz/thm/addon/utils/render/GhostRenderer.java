@@ -14,7 +14,7 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.utils.render;
 
-import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.PoseStack;
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
 import meteordevelopment.meteorclient.mixininterface.IEntityRenderState;
@@ -25,12 +25,13 @@ import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 import xyz.thm.addon.mixin.accessor.RenderSetupAccessor;
 import xyz.thm.addon.mixin.accessor.RenderTypeAccessor;
+import xyz.thm.addon.utils.RenderUtilsTHM;
+import xyz.thm.addon.utils.RenderUtilsTHM.Pipelines;
 
 import java.util.*;
 
@@ -45,7 +46,6 @@ public final class GhostRenderer {
     private static boolean throughWalls;
     private static boolean submitting;
     private static final Map<RenderType, RenderType> CHAMS_TYPES = new IdentityHashMap<>();
-    private static final Map<RenderPipeline, RenderPipeline> THROUGH_WALL_PIPELINES = new IdentityHashMap<>();
 
     /** Opacity of the ghost currently being drawn; 1 while anything else renders. */
     private static float alpha = 1;
@@ -86,14 +86,14 @@ public final class GhostRenderer {
         draw(entity, scale, alpha, cape, event.offsetX, event.offsetY, event.offsetZ, event.matrices, QUEUE, event.tickDelta);
         throughWalls = true;
         try {
-            mc.gameRenderer.featureRenderDispatcher().renderAllFeatures(QUEUE);
+            RenderUtilsTHM.renderFeatures(QUEUE);
         } finally {
             throughWalls = false;
         }
     }
 
     public static RenderPipeline pipeline(RenderPipeline original) {
-        return throughWalls ? withoutDepth(original) : original;
+        return throughWalls ? Pipelines.withoutDepth(original) : original;
     }
 
     public static RenderType chamsRenderType(RenderType original, Object state) {
@@ -106,24 +106,10 @@ public final class GhostRenderer {
         if (CHAMS_TYPES.size() >= 1024) CHAMS_TYPES.clear();
         return CHAMS_TYPES.computeIfAbsent(original, type -> {
             var setup = (RenderSetupAccessor) (Object) ((RenderTypeAccessor) type).thm$getSetup();
-            return RenderType.create("thm_chams", RenderSetupAccessor.thm$create(withoutDepth(type.pipeline()),
-                setup.thm$getTextures(), setup.thm$usesLightmap(), setup.thm$usesOverlay(), setup.thm$getLayering(),
-                setup.thm$getOutput(), setup.thm$getTextureTransform(), setup.thm$getOutline(),
-                setup.thm$affectsCrumbling(), setup.thm$sortsOnUpload()));
-        });
-    }
-
-    public static RenderPipeline withoutDepth(RenderPipeline original) {
-        return THROUGH_WALL_PIPELINES.computeIfAbsent(original, source -> {
-            var snippet = new RenderPipeline.Snippet(
-                Optional.of(source.getVertexShader()), Optional.of(source.getFragmentShader()),
-                Optional.of(source.getShaderDefines()), Optional.of(source.getBindGroupLayouts()),
-                source.getColorTargetStates(), source.getColorTargetStates().length, Optional.empty(),
-                Optional.of(source.getPolygonMode()), Optional.of(source.isCull()),
-                source.getVertexFormatBindings(), Optional.of(source.getPrimitiveTopology()));
-            return RenderPipeline.builder(snippet)
-                .withLocation(Identifier.fromNamespaceAndPath("thm-addon", "ghost/" + source.getLocation().getNamespace() + "/" + source.getLocation().getPath()))
-                .withDepthStencilState(Optional.empty()).build();
+            return RenderType.create("thm_chams", RenderSetupAccessor.thm$create(Pipelines.withoutDepth(type.pipeline()),
+                Pipelines.withoutDepth(setup.thm$getOitPipelines()), setup.thm$getTextures(), setup.thm$usesLightmap(), setup.thm$usesOverlay(), setup.thm$getLayering(),
+                setup.thm$getTextureTransform(), setup.thm$getOutline(), setup.thm$getOutlineTexture(),
+                setup.thm$affectsCrumbling(), setup.thm$sortsOnUpload(), setup.thm$forcesSolidPhase()));
         });
     }
 

@@ -20,6 +20,7 @@ import meteordevelopment.meteorclient.settings.SettingGroup;
 import meteordevelopment.meteorclient.systems.friends.Friends;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.orbit.EventHandler;
+import meteordevelopment.meteorclient.utils.player.SwingMode;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
@@ -224,7 +225,7 @@ public class PearlOut extends Module {
                 InteractionHand hand = offhand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
                 ((ClientPlayerInteractionManagerTHMAccessor) mc.gameMode)
                     .thm$sendSequencedPacket(mc.level, sequence -> new ServerboundUseItemPacket(hand, sequence, yaw, pitch));
-                mc.player.swing(hand);
+                SwingMode.Both.interactSwing(hand);
             } finally {
                 rotations.setRotationSilentSync();
             }

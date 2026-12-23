@@ -6,7 +6,7 @@
 
 # Air Miner in Speedmine
 
-Public Minecraft 26.2 Speedmine includes an optional **Air Miner** group. `air-mine` defaults off. It removes the airborne mining speed penalty and sends ground claims around mining actions. It applies to Speedmine's packet progress and local vanilla block mining, without changing underwater or potion penalties.
+Speedmine on Minecraft 26.2 and newer includes an optional **Air Miner** group. `air-mine` defaults off. It removes the airborne mining speed penalty and sends ground claims around mining actions. It applies to Speedmine's packet progress and local vanilla block mining, without changing underwater or potion penalties.
 
 - `air-while-gliding`: allow claims during elytra flight; defaults off.
 - `air-max-speed`: maximum horizontal speed in blocks per client tick; defaults to 1.

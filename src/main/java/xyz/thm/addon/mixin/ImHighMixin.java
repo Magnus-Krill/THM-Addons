@@ -14,7 +14,6 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.mixin;
 
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -31,8 +30,8 @@ import xyz.thm.addon.shaders.ShaderBackground;
  */
 @Mixin(GameRenderer.class)
 public abstract class ImHighMixin {
-    @Inject(method = "render(Lnet/minecraft/client/DeltaTracker;Z)V", at = @At("TAIL"))
-    private void thm$imHigh(DeltaTracker tickCounter, boolean tick, CallbackInfo ci) {
+    @Inject(method = "render()V", at = @At("TAIL"))
+    private void thm$imHigh(CallbackInfo ci) {
         if (ThmTheme.isHigh()) ShaderBackground.renderTrip(1.0f);
     }
 }

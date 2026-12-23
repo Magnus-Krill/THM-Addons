@@ -78,10 +78,10 @@ public class CrystalMetrics extends HudElement {
         boolean action = false;
 
         if (event.packet instanceof ServerboundUseItemOnPacket p) {
-            if (mc.player.getItemInHand(p.getHand()).getItem() == Items.END_CRYSTAL) action = true;
+            if (mc.player.getItemInHand(p.hand()).getItem() == Items.END_CRYSTAL) action = true;
         }
         else if (event.packet instanceof ServerboundUseItemPacket p) {
-            if (mc.player.getItemInHand(p.getHand()).getItem() == Items.END_CRYSTAL) action = true;
+            if (mc.player.getItemInHand(p.hand()).getItem() == Items.END_CRYSTAL) action = true;
         }
         else if (event.packet instanceof ServerboundAttackPacket p) {
             action = mc.level.getEntity(p.entityId()) instanceof EndCrystal;

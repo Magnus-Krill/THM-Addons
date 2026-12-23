@@ -37,7 +37,8 @@ public class ShaderManager {
             List<String> names = new ArrayList<>();
             try {
                 Minecraft.getInstance().getResourceManager()
-                    .listResources(BASE_PATH, id -> id.getNamespace().equals(THMAddon.MOD_ID) && id.getPath().endsWith(".fsh"))
+                    .listResources(BASE_PATH, id -> id.getNamespace().equals(THMAddon.MOD_ID) && id.getPath().endsWith(".fsh")
+                        && id.getPath().indexOf('/', BASE_PATH.length() + 1) < 0)
                     .keySet()
                     .forEach(id -> names.add(id.getPath().substring(BASE_PATH.length() + 1, id.getPath().length() - ".fsh".length())));
             } catch (Exception e) {

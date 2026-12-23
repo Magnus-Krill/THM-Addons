@@ -141,7 +141,7 @@ tasks.register<JavaExec>("checkInventoryRules") {
 
 tasks.register<Test>("checkShaders") {
     group = "verification"
-    description = "Compile and link all THM shader programs for OpenGL and Vulkan."
+    description = "Compile and link all THM shader programs."
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
     useJUnitPlatform()
