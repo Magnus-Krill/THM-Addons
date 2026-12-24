@@ -29,6 +29,9 @@ import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.ParameterizedTest;
+import xyz.thm.addon.modules.HighwayBuilderTHM.ForwardRowSchedule;
+import xyz.thm.addon.modules.HighwayBuilderTHM.ForwardTask;
+import xyz.thm.addon.modules.HighwayBuilderTHM.ForwardTaskType;
 import xyz.thm.addon.modules.HighwayBuilderTHM.State;
 import xyz.thm.addon.system.THMSystem;
 
@@ -725,5 +728,26 @@ class HighwayBuilderTHMTest {
             assertEquals(State.Restock, HighwayBuilderTHM.restockRecoveryOwner(teardown, State.Restock, false));
             assertEquals(teardown, HighwayBuilderTHM.restockRecoveryOwner(teardown, State.Restock, true));
         }
+    }
+
+    @Test
+    void lookaheadRowsPlaceTheirFloorOnceItIsDug() {
+        var dug = new ForwardTask(new BlockPos(0, 119, 5), ForwardTaskType.FLOOR_PLACE);
+        var solid = new ForwardTask(new BlockPos(1, 119, 5), ForwardTaskType.FLOOR_PLACE);
+        var behind = new ForwardTask(new BlockPos(0, 119, 1), ForwardTaskType.BEHIND_FLOOR_PLACE);
+        var mineDug = new ForwardTask(new BlockPos(0, 119, 5), ForwardTaskType.FLOOR_MINE);
+        var mineSolid = new ForwardTask(new BlockPos(1, 119, 5), ForwardTaskType.FLOOR_MINE);
+        var mineQueue = new LinkedHashMap<BlockPos, ForwardTask>();
+        mineQueue.put(new BlockPos(0, 119, 5), mineDug);
+        mineQueue.put(new BlockPos(1, 119, 5), mineSolid);
+        // Solid ground takes no placement, so the queue starts empty.
+        var row = new ForwardRowSchedule(1, List.of(mineDug, mineSolid), List.of(dug, solid, behind),
+            mineQueue, new LinkedHashMap<>(), new LinkedHashMap<>(), 0);
+
+        row.requeueDugPlaceTasks(task -> task != mineDug);
+        assertEquals(Set.of(new BlockPos(0, 119, 5)), row.placeQueue.keySet());
+
+        row.requeueDugPlaceTasks(task -> false);
+        assertEquals(Set.of(new BlockPos(0, 119, 5), new BlockPos(1, 119, 5)), row.placeQueue.keySet());
     }
 }

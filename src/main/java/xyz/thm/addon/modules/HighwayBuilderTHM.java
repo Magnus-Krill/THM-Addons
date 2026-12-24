@@ -15513,6 +15513,7 @@ public class HighwayBuilderTHM extends Module {
                 List<ForwardRowSchedule> rows = new ArrayList<>(forwardSchedulerRuntime.rows);
                 for (int i = 1; i < rows.size(); i++) {
                     if (state != State.Forward || forwardSchedulerRuntime.rows.peekFirst() != rows.get(0)) break;
+                    rows.get(i).requeueDugPlaceTasks(this::shouldKeepForwardMineTask);
                     runForwardPlaceQueue(rows.get(i), rows.get(i).placeQueue, false, false);
                 }
             }
@@ -15561,8 +15562,8 @@ public class HighwayBuilderTHM extends Module {
         if (state != State.Forward) return;
 
         // Leftover mine actions go into the rows ahead; out-of-reach blocks are skipped there anyway.
-        // Double Mine scans the rows ahead itself.
-        if (mineLookahead.get() && !doubleMine.get()
+        // Double Mine only picks slow blocks there itself, so instant ones are left for this pass.
+        if (mineLookahead.get() && (!doubleMine.get() || normalMining == null && packetMining == null)
             && (activeRow == null || activeRow.mineQueue.isEmpty() || usesPacketDig()
                 && activeRow.mineQueue.keySet().stream().allMatch(pendingPacketDigs::contains))
             && forwardMineCount < currentMineActionsThisTick()) {
@@ -15806,7 +15807,7 @@ public class HighwayBuilderTHM extends Module {
         return changedWorld;
     }
 
-    private enum ForwardTaskType {
+    enum ForwardTaskType {
         FRONT_MINE(true, true, false, false),
         BEHIND_FRONT_MINE(true, true, false, true),
         FLOOR_MINE(true, false, false, false),
@@ -15852,11 +15853,11 @@ public class HighwayBuilderTHM extends Module {
         }
     }
 
-    private static final class ForwardTask {
+    static final class ForwardTask {
         private final BlockPos pos;
         private final ForwardTaskType type;
 
-        private ForwardTask(BlockPos pos, ForwardTaskType type) {
+        ForwardTask(BlockPos pos, ForwardTaskType type) {
             this.pos = pos;
             this.type = type;
         }
@@ -15866,16 +15867,16 @@ public class HighwayBuilderTHM extends Module {
         }
     }
 
-    private static final class ForwardRowSchedule {
+    static final class ForwardRowSchedule {
         private final int rowId;
         private final List<ForwardTask> mineTemplate;
         private final List<ForwardTask> placeTemplate;
         private final LinkedHashMap<BlockPos, ForwardTask> mineQueue;
-        private final LinkedHashMap<BlockPos, ForwardTask> placeQueue;
+        final LinkedHashMap<BlockPos, ForwardTask> placeQueue;
         private final LinkedHashMap<BlockPos, ForwardTask> conflictQueue;
         private double frontBoundaryProjection;
 
-        private ForwardRowSchedule(int rowId, List<ForwardTask> mineTemplate, List<ForwardTask> placeTemplate, LinkedHashMap<BlockPos, ForwardTask> mineQueue, LinkedHashMap<BlockPos, ForwardTask> placeQueue, LinkedHashMap<BlockPos, ForwardTask> conflictQueue, double frontBoundaryProjection) {
+        ForwardRowSchedule(int rowId, List<ForwardTask> mineTemplate, List<ForwardTask> placeTemplate, LinkedHashMap<BlockPos, ForwardTask> mineQueue, LinkedHashMap<BlockPos, ForwardTask> placeQueue, LinkedHashMap<BlockPos, ForwardTask> conflictQueue, double frontBoundaryProjection) {
             this.rowId = rowId;
             this.mineTemplate = Collections.unmodifiableList(new ArrayList<>(mineTemplate));
             this.placeTemplate = Collections.unmodifiableList(new ArrayList<>(placeTemplate));
@@ -15883,6 +15884,14 @@ public class HighwayBuilderTHM extends Module {
             this.placeQueue = placeQueue;
             this.conflictQueue = conflictQueue;
             this.frontBoundaryProjection = frontBoundaryProjection;
+        }
+
+        /** A row created on solid ground queues no placements, so bring them back once it is dug. */
+        void requeueDugPlaceTasks(Predicate<ForwardTask> mineable) {
+            mineQueue.values().removeIf(mineable.negate());
+            for (ForwardTask task : placeTemplate) {
+                if (!task.type.isBehind() && !mineQueue.containsKey(task.pos)) placeQueue.putIfAbsent(task.pos, task);
+            }
         }
 
         private boolean isComplete() {
@@ -19968,7 +19977,7 @@ public class HighwayBuilderTHM extends Module {
                 blockadeTeardownTouched = false;
                 if (b.lastState == this) {
                     stopTimerEnabled = true;
-                    stopTimer = 12;
+                    stopTimer = b.fastRestock.get() ? RestockTask.FAST_BLOCKADE_TEARDOWN_DELAY_TICKS : 12;
                     b.restockDebug("MineShulkerBlockade.start entering stop timer cleanup.");
                 }
             }

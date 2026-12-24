@@ -162,6 +162,8 @@ addon-specific settings screen — don't confuse the two when adding a new modul
 returns and initialize it before double mining. Fast Packet Build uses the allowance actually
 left after mining, independently of Experimental. Preserve pending-target duplicate protection.
 
+**Highway lookahead:** Rows ahead are created on solid ground, which drops their placements. `requeueDugPlaceTasks` restores them from the row template once the ground is dug. Instant blocks ahead are mined by the inline pass, also with Double Mine on while no slow break is running.
+
 **Highway packet digging:** The default-off `packet-dig` replaces `packet-borer` in saved settings
 and presets. Send one START for instant-break highway targets without client prediction. Wait for
 server block updates before crediting a dig and keep pending targets in the movement checks.

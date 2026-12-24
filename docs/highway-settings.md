@@ -327,7 +327,7 @@ Vanilla 26.2 clamps the client request to a server-side minimum of 2 and retains
 | `ignore-signs` | `false` | Always | Preserves signs by not mining them. |
 | `break-advertisement-signs` | `true` | `ignore-signs` is off | Only breaks signs that look like advertisements or invites. |
 | `packet-dig` | `false` | Always | Sends one start packet per instant-break attempt. The server confirms removal before the builder counts it. Slower blocks and rotated mining use the regular mining path. |
-| `mine-lookahead` | `true` | Always | Spends unused mine actions on reachable blocks in upcoming rows. |
+| `mine-lookahead` | `true` | Always | Spends unused mine actions on reachable blocks in upcoming rows, also with `double-mine` on. |
 
 ### THM-HighwayBuilder: Paving
 
@@ -365,7 +365,7 @@ Vanilla 26.2 clamps the client request to a server-side minimum of 2 and retains
 | `food-types` | Empty list, any number of items | `food-restock` is on or `food-management` is not `None` | Food items counted for restock and food module setup. Multiple can be selected; list order is priority (top = highest), used for the restock max-stack-size math. Picker screen has Up/Down/remove buttons per row instead of a plain checklist. |
 | `save-food` | `16`, range `1-32` | `food-restock` is on | Restock threshold for the configured food count. |
 | `keep-trash-block-stacks` | `1`, range `1-10` | Always | Total trash block stacks to keep across the hotbar and main inventory. |
-| `fast-restock` | `true` | Always | Drops all trash in one tick, continues once the thrown items have left the blockade area, and tears the blockade down after 4 ticks instead of 20. |
+| `fast-restock` | `true` | Always | Drops all trash in one tick, continues once the thrown items have left the blockade area, and tears the blockade down after 4 ticks instead of 20, and moves on 4 ticks later instead of 12. |
 | `inventory-delay` | `3`, minimum `0` | Always | Delay in ticks between inventory interactions. |
 | `eject-useless-shulkers` | `true` | Always | Drops shulkers that do not contain protected items, place blocks, pickaxes, or food. |
 | `search-ender-chest` | `false` | Always | Searches your ender chest for usable items. |
