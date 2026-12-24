@@ -242,7 +242,7 @@ With `fast-tab`, `GuiRenderStateMixin` finds an element's GUI layer through `uti
 
 **Meteor Offhand:** `OffhandMixin` adds `held-item-filter`: Off, Only when holding, or Only when not holding. `held-items` supplies the whitelist/blocklist. Filtering includes Offhand's totem swaps and releases its lock when blocked. `ModuleMixin` migrates the old toggle.
 
-**Meteor BlockESP:** `BlockESPMixin` keeps one `CachedMesh` per ESP chunk, keyed by block positions, neighbour masks, states and block configs. Chunk searches skip sections whose palette lacks every target block.
+**Meteor BlockESP:** `BlockESPMixin` keeps one `CachedMesh` per ESP chunk, keyed by `thm$versions`; bump it with `thm$touch` whenever a chunk changes. The worker searches, links (`utils/BlockSearch`) and flood-fills groups unlocked, and takes the `chunks` lock only to swap the result in. Merge the smaller group into the larger; growing groups block by block is quadratic.
 
 **Meteor AutoFish:** `AutoFishMixin` adds default-off `random-rotate` and `random-move` after fish reels.
 Wait for the bobber to disappear, step back and return, look away and back, then permit recasting.

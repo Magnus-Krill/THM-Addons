@@ -21,4 +21,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 public interface ESPBlockAccessor {
     @Accessor("state")
     BlockState thm$getState();
+
+    @Accessor("state")
+    void thm$setState(BlockState state);
 }
