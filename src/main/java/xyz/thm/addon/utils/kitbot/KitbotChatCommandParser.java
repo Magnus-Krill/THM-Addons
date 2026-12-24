@@ -47,7 +47,9 @@ public final class KitbotChatCommandParser {
         "1", "2", "3", "4", "5", "6", "7", "8",
         "9", "10", "11", "12", "13", "14", "15", "16"
     );
-    private static final String GOTO_USAGE = "Usage: $goto <direction> (e.g. dugN, N).";
+    /** KitBot picks the highway itself. */
+    private static final List<String> FREE_GOTOS = List.of("free", "dugfree");
+    private static final String GOTO_USAGE = "Usage: $goto <direction> (e.g. dugN, N, free, dugfree).";
     private static final String UPDATE_USAGE = "Usage: $update [direction or ring name] (e.g. dugN, dug1.25m).";
     private static final String KIT_USAGE = "Usage: $kit <kit> [amount].";
     private static final String SEND_USAGE = "Usage: $send <player> <kit> [amount].";
@@ -166,6 +168,7 @@ public final class KitbotChatCommandParser {
         if (tokens.length != 2) return new ParseResult(ParseStatus.INVALID, null, usage);
 
         String direction = KitbotKitCatalog.findHighway(highways, tokens[1]);
+        if (direction == null && type == CommandType.Goto) direction = KitbotKitCatalog.findHighway(FREE_GOTOS, tokens[1]);
         if (direction == null) return new ParseResult(ParseStatus.INVALID, null, usage);
 
         return new ParseResult(ParseStatus.VALID, new CommandRequest(type, mode, direction, null, null, 1), null);
@@ -257,7 +260,7 @@ public final class KitbotChatCommandParser {
 
         if (complete.size() == 1) {
             List<String> directions = matchIgnoreCasePrefix(highways, current);
-            if (command.equals("update")) directions.addAll(matchIgnoreCasePrefix(LOOP_UPDATES, current));
+            directions.addAll(matchIgnoreCasePrefix(command.equals("update") ? LOOP_UPDATES : FREE_GOTOS, current));
             return directions;
         }
 

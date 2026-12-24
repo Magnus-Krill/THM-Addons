@@ -28,7 +28,7 @@ import xyz.thm.addon.utils.server.ServerStatusHandler;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Asks KitBot for a free highway, travels to its real end and starts HighwayBuilder there. */
+/** Travels to the real end of the current or a free highway from KitBot and starts HighwayBuilder there. */
 public class HighwayCoordinator extends Module {
     private static final Pattern ASSIGNED = Pattern.compile("highway (dug)?([NS][EW]?|[EW]), (?:please wait|you may)");
     private static final int MAX_REQUESTS = 3;
@@ -113,6 +113,12 @@ public class HighwayCoordinator extends Module {
         switch (phase) {
             case Request -> {
                 if (builder().isUpdatingOnFinish() || KitbotFrontend.hasActiveWindow()) return;
+                if (isOnMainServerNether()) direction = heading(THMUtils.getCurrentHighway());
+                if (direction != null) {
+                    info("Already on %s. Traveling to its end.", THMUtils.highwayCode(direction));
+                    enter(Phase.Settle);
+                    return;
+                }
                 requests++;
                 if (KitbotFrontend.sendGotoFree(digging)) enter(Phase.Assigning);
                 else stop("Could not ask KitBot1 for a highway. Try again in a minute.");
@@ -171,16 +177,23 @@ public class HighwayCoordinator extends Module {
     /** The heading of the highway KitBot names, or null for other messages and the other kind of work. */
     static HorizontalDirection assignedDirection(String message, boolean digging) {
         Matcher matcher = ASSIGNED.matcher(message == null ? "" : message);
-        if (!matcher.find() || (matcher.group(1) != null) != digging) return null;
+        return matcher.find() && (matcher.group(1) != null) == digging ? heading(matcher.group(2)) : null;
+    }
+
+    static HorizontalDirection heading(String code) {
         for (HorizontalDirection candidate : HorizontalDirection.values()) {
-            if (THMUtils.highwayCode(candidate).equals(matcher.group(2))) return candidate;
+            if (THMUtils.highwayCode(candidate).equals(code)) return candidate;
         }
         return null;
     }
 
+    private boolean isOnMainServerNether() {
+        return mc.level.dimension() == Level.NETHER
+            && ServerStatusHandler.getInstance().getCommittedState() == ServerStatusHandler.ServerState.MAIN_SERVER;
+    }
+
     private boolean hasArrived() {
-        if (mc.level.dimension() != Level.NETHER
-            || ServerStatusHandler.getInstance().getCommittedState() != ServerStatusHandler.ServerState.MAIN_SERVER) return false;
+        if (!isOnMainServerNether()) return false;
         double x = mc.player.getX(), z = mc.player.getZ();
         if (!THMUtils.highwayCode(direction).equals(THMUtils.getCurrentHighway(x, z, true, direction))) return false;
         return Math.hypot(x - requestedFrom.x, z - requestedFrom.z) > TELEPORT_DISTANCE

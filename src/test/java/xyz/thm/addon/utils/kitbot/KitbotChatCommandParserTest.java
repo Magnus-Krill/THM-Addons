@@ -60,6 +60,8 @@ class KitbotChatCommandParserTest {
         "  $goto   dugsw  , dugSW",
         "$ goto W, W",
         "$goto BACKDUGne, backdugNE",
+        "$goto free, free",
+        "$goto DugFree, dugfree",
     })
     void parsesGotoDirections(String text, String expected) {
         ParseResult r = parse(text);

@@ -28,5 +28,7 @@ class HighwayCoordinatorTest {
         assertNull(HighwayCoordinator.assignedDirection(going.formatted("backE"), false));
         assertNull(HighwayCoordinator.assignedDirection("Cooldown 5s, you have been added to the queue (position 1)", false));
         assertNull(HighwayCoordinator.assignedDirection(null, false));
+        assertEquals(HorizontalDirection.SouthEast, HighwayCoordinator.heading("SE"));
+        assertNull(HighwayCoordinator.heading(null));
     }
 }

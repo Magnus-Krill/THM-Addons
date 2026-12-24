@@ -163,7 +163,7 @@ public class HighwayBuilderScreen extends WindowScreen {
             updateStatus();
         };
         coordinatorButton = controls.add(theme.button("Find free highway")).expandX().widget();
-        coordinatorButton.tooltip = "Teleports to a highway nobody works on, travels to its end and starts building.";
+        coordinatorButton.tooltip = "Travels to the end of your highway, or of a free one from KitBot, and starts building.";
         coordinatorButton.action = () -> {
             Modules.get().get(HighwayCoordinator.class).toggle();
             updateStatus();

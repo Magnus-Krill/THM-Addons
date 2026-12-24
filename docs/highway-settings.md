@@ -243,7 +243,7 @@ On main highways, rings and diamonds shown in Axis Viewer, HighwayBuilder always
 | --- | --- | --- |
 | `update-interval-minutes` | `30`, range `30-60` | Minutes between automatic updates (minimum 30 so KitBot1 is not flooded). Changing it restarts the countdown unless an update is pending. The countdown uses real time and survives relogs; it only starts fresh after the builder was inactive for more than 10 minutes. |
 
-**Find free highway** in the builder screen (or the `highway-coordinator` module) uses your THM profile: the paving profile finds a highway to pave, the digging profile one to dig. It stops a running builder and lets its update finish, asks KitBot1 for the least advanced main highway nobody works on, teleports, travels to the real end with Highway Traveler and starts building there. Press the button again to cancel.
+**Find free highway** in the builder screen (or the `highway-coordinator` module) uses your THM profile: the paving profile finds a highway to pave, the digging profile one to dig. It stops a running builder and lets its update finish. On a main Nether highway it stays there; elsewhere it asks KitBot1 for the least advanced one nobody works on and teleports. Then it travels to the real end with Highway Traveler and starts building there. Press the button again to cancel.
 
 Main-road updates share KitBot Frontend's request window with kit orders and require a main axis or diagonal. Building toward spawn updates the border-started home, such as `backE`.
 The add-on detects approved Nether rings and diamonds from your building position and direction.
