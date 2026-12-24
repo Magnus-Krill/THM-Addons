@@ -31,6 +31,7 @@ import meteordevelopment.orbit.EventPriority;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketType;
 import net.minecraft.network.protocol.game.GamePacketTypes;
+import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.ping.ClientboundPongResponsePacket;
 import net.minecraft.network.protocol.ping.ServerboundPingRequestPacket;
 import xyz.thm.addon.THMAddon;
@@ -310,6 +311,11 @@ public class PaketLimiter extends Module {
             return;
         }
         if (bypass.get().contains(event.packet.type())) return;
+        // A dropped click desyncs the slot, so the server could place the old item (e.g. crystals).
+        if (event.packet instanceof ServerboundContainerClickPacket) {
+            sentThisTick++;
+            return;
+        }
 
         if (sentThisTick >= max) {
             // ponytail: fixed 20-tick burst cooldown, make it a setting if someone asks

@@ -750,4 +750,30 @@ class HighwayBuilderTHMTest {
         row.requeueDugPlaceTasks(task -> false);
         assertEquals(Set.of(new BlockPos(0, 119, 5), new BlockPos(1, 119, 5)), row.placeQueue.keySet());
     }
+
+    @Test
+    void crossSectionMatchesTheBuiltColumnsForEvenWidthsAndDiagonals() {
+        BlockPos origin = new BlockPos(0, 120, 0);
+        // Building east, left is north: width 4 puts two columns left of the centre and one right.
+        assertEquals(List.of(new BlockPos(3, 120, -2), new BlockPos(3, 120, -1), new BlockPos(3, 120, 0), new BlockPos(3, 120, 1)),
+            HighwayBuilderTHM.crossSectionColumns(origin, HorizontalDirection.East, 3, 4, 2));
+
+        Set<BlockPos> diagonal = new HashSet<>();
+        for (int step = 1; step <= 4; step++) {
+            List<BlockPos> columns = HighwayBuilderTHM.crossSectionColumns(origin, HorizontalDirection.SouthEast, step, 3, 1);
+            assertEquals(5, columns.size());
+            diagonal.addAll(columns);
+        }
+        assertEquals(20, diagonal.size());
+        // The first staggered row starts beside the player, between the two full rows.
+        assertTrue(diagonal.containsAll(List.of(new BlockPos(1, 120, 0), new BlockPos(0, 120, 1), new BlockPos(1, 120, 1))));
+    }
+
+    @Test
+    void foodRestockPrefersPriorityBeforeStackSize() {
+        int[] rank = {1, -1, 0, 0}, count = {64, 64, 3, 9};
+        assertEquals(3, HighwayBuilderTHM.selectFoodSlot(4, i -> rank[i], i -> count[i]));
+        assertEquals(0, HighwayBuilderTHM.selectFoodSlot(2, i -> rank[i], i -> count[i]));
+        assertEquals(-1, HighwayBuilderTHM.selectFoodSlot(1, i -> -1, i -> 64));
+    }
 }

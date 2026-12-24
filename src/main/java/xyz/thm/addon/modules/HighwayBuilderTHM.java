@@ -3570,6 +3570,18 @@ public class HighwayBuilderTHM extends Module {
         if (mc.player != null && prevInput != null && mc.player.input == input) mc.player.input = prevInput;
         prevInput = null;
 
+        mc.options.keyUse.setDown(false);
+        if (perspectiveChanged) {
+            mc.options.setCameraType(previousPerspective);
+            perspectiveChanged = false;
+        }
+        restoreAntiHunger();
+        if (disabledAutoTotem) { // no-swap-loadout no longer owns the offhand; give AutoTotem back
+            AutoTotem autoTotem = Modules.get().get(AutoTotem.class);
+            if (autoTotem != null && !autoTotem.isActive()) autoTotem.toggle();
+            disabledAutoTotem = false;
+        }
+
         if (mc.player == null || mc.level == null || !Utils.canUpdate()) {
             if (hasActiveInMemoryStatsSession()) {
                 if (isMonitorPauseDeactivate || isTravelHandoffDeactivate) {
@@ -3583,18 +3595,6 @@ public class HighwayBuilderTHM extends Module {
                 statsCacheDebug("skipped deactivate persistence because no active in-memory stats session exists.");
             }
             return;
-        }
-
-        mc.options.keyUse.setDown(false);
-        if (perspectiveChanged) {
-            mc.options.setCameraType(previousPerspective);
-            perspectiveChanged = false;
-        }
-        restoreAntiHunger();
-        if (disabledAutoTotem) { // no-swap-loadout no longer owns the offhand; give AutoTotem back
-            AutoTotem autoTotem = Modules.get().get(AutoTotem.class);
-            if (autoTotem != null && !autoTotem.isActive()) autoTotem.toggle();
-            disabledAutoTotem = false;
         }
 
         if (!hasActiveInMemoryStatsSession()) {
@@ -3859,17 +3859,8 @@ public class HighwayBuilderTHM extends Module {
     public boolean isCrossSectionHealthy(BlockPos origin, HorizontalDirection travelDir, int step, boolean pavedProfile, boolean floorOnly) {
         if (mc.level == null) return false;
 
-        int cx = origin.getX() + travelDir.offsetX * step;
-        int cz = origin.getZ() + travelDir.offsetZ * step;
-        int floorY = origin.getY() - 1;
-        HorizontalDirection lateral = travelDir.rotateLeftSkipOne();
-        int half = width.get() / 2;
-
-        for (int w = -half; w < width.get() - half; w++) {
-            int x = cx + lateral.offsetX * w;
-            int z = cz + lateral.offsetZ * w;
-
-            BlockState floorState = mc.level.getBlockState(new BlockPos(x, floorY, z));
+        for (BlockPos column : crossSectionColumns(origin, travelDir, step, width.get(), getWidthLeft())) {
+            BlockState floorState = mc.level.getBlockState(column.below());
             boolean floorOk = pavedProfile
                 ? isObsidian(floorState) || blocksToPlace.get().contains(floorState.getBlock())
                 : (isNetherrack(floorState) || blocksToPlace.get().contains(floorState.getBlock()));
@@ -3877,7 +3868,7 @@ public class HighwayBuilderTHM extends Module {
             if (floorOnly) continue;
 
             for (int h = 0; h < height.get(); h++) {
-                BlockState interior = mc.level.getBlockState(new BlockPos(x, origin.getY() + h, z));
+                BlockState interior = mc.level.getBlockState(column.above(h));
                 if (!isExcavatedSpace(interior)) return false;
             }
         }
@@ -3888,15 +3879,28 @@ public class HighwayBuilderTHM extends Module {
     public boolean isCrossSectionLoaded(BlockPos origin, HorizontalDirection travelDir, int step) {
         if (mc.level == null) return false;
 
-        int cx = origin.getX() + travelDir.offsetX * step;
-        int cz = origin.getZ() + travelDir.offsetZ * step;
-        HorizontalDirection lateral = travelDir.rotateLeftSkipOne();
-        int half = width.get() / 2;
-
-        for (int w = -half; w < width.get() - half; w++) {
-            if (!mc.level.hasChunk((cx + lateral.offsetX * w) >> 4, (cz + lateral.offsetZ * w) >> 4)) return false;
+        for (BlockPos column : crossSectionColumns(origin, travelDir, step, width.get(), getWidthLeft())) {
+            if (!mc.level.hasChunk(column.getX() >> 4, column.getZ() >> 4)) return false;
         }
         return true;
+    }
+
+    /** The columns the block providers build for one step. Diagonals add the staggered row in between. */
+    static List<BlockPos> crossSectionColumns(BlockPos origin, HorizontalDirection travelDir, int step, int width, int widthLeft) {
+        HorizontalDirection left = travelDir.rotateLeftSkipOne();
+        BlockPos center = origin.offset(travelDir.offsetX * step, 0, travelDir.offsetZ * step);
+        List<BlockPos> columns = new ArrayList<>(width * 2);
+        for (int w = widthLeft; w > widthLeft - width; w--) {
+            columns.add(center.offset(left.offsetX * w, 0, left.offsetZ * w));
+        }
+        if (travelDir.diagonal) {
+            HorizontalDirection side = travelDir.rotateLeft();
+            BlockPos staggered = center.offset(side.offsetX - travelDir.offsetX, 0, side.offsetZ - travelDir.offsetZ);
+            for (int w = widthLeft - 1; w > widthLeft - width; w--) {
+                columns.add(staggered.offset(left.offsetX * w, 0, left.offsetZ * w));
+            }
+        }
+        return columns;
     }
 
     /** True if every cross-section from 1 up to {@code maxSteps} ahead of the player is healthy. */
@@ -5792,8 +5796,7 @@ public class HighwayBuilderTHM extends Module {
         }
         if (kitbotCenteringActive
             && state == State.KitbotOrder
-            && kitbotCenteringDistance <= KITBOT_ORDER_CENTER_SLOWDOWN_DISTANCE
-            && kitbotCenteringDistance > KITBOT_ORDER_CENTER_RADIUS) {
+            && kitbotCenteringDistance <= KITBOT_ORDER_CENTER_SLOWDOWN_DISTANCE) {
             speed = Math.min(speed, KITBOT_ORDER_CENTER_SPEED_CAP);
         }
         return speed / 20.0;
@@ -9007,7 +9010,8 @@ public class HighwayBuilderTHM extends Module {
             restockOffhandBlocksIfLow();
         }
 
-        if (!ownsRestockInventory() || wantsEnderChestOffhand()) ensurePickaxeInMainHand();
+        // Swapping slots cancels the bow draw on the server.
+        if (state != State.DefuseCrystalTraps && (!ownsRestockInventory() || wantsEnderChestOffhand())) ensurePickaxeInMainHand();
     }
 
     private int findOffhandSupplySlot(Predicate<ItemStack> predicate) {
@@ -12266,7 +12270,7 @@ public class HighwayBuilderTHM extends Module {
                             report.blocksBroken(),
                             report.blocksPlaced()
                         );
-                        if (webhookContent.get() == WebhookContent.Text) {
+                        if (webhookContent.get() == WebhookContent.Text || !printStatistics.get()) {
                             APIUtils.sendToWebhook(webhookUrl, statsMessage);
                         } else {
                             // Park it — the screenshot doesn't exist yet (it's taken after the chat
@@ -12291,6 +12295,8 @@ public class HighwayBuilderTHM extends Module {
 
         if (sendStatisticsapi.get() && !working.apiSendCommitted()) {
             Vec3 start = report.startPos();
+            // A recovered session may have built in another direction than the one starting now.
+            HorizontalDirection builtDir = Objects.requireNonNullElse(parseWorkingDirectionName(snapshot.workingDirectionName()), dir);
             StatsContinuity continuity = snapshot.continuity();
             Vec3 end = manualPause != null ? manualPause.position()
                 : continuity != null ? continuity.position() : mc.player.position();
@@ -12325,15 +12331,15 @@ public class HighwayBuilderTHM extends Module {
                             String server = mc.getCurrentServer() != null ? ServerAddress.parseString(mc.getCurrentServer().ip).getHost() : "singleplayer"; // ":port" would shift the report fields
                             String dimension = manualPause != null ? manualPause.dimension()
                                 : continuity != null ? continuity.dimension() : mc.level.dimension().identifier().toString();
-                            String route = AxisViewer.reportRoute(AxisViewer.highwayRoute(start, end, dimension.equals("minecraft:the_nether"), dir),
-                                start.x, start.z, dir);
+                            String route = AxisViewer.reportRoute(AxisViewer.highwayRoute(start, end, dimension.equals("minecraft:the_nether"), builtDir),
+                                start.x, start.z, builtDir);
                             String statsMessageapi = String.format(Locale.ROOT, "%s:%s:%.0f:%s:%s:%s:%s%s:route=%s",
                                 playerName,
                                 server,
                                 distance,
                                 report.blocksBroken(),
                                 report.blocksPlaced(),
-                                dir,
+                                builtDir,
                                 generateTimestamp(),
                                 apiModeSuffix(THMSystem.get().getMode()),
                                 route
@@ -12357,7 +12363,7 @@ public class HighwayBuilderTHM extends Module {
     }
 
     private long beginStatsProofScreenshotCaptureIfEnabled(String sessionId) {
-        if (!autoScreenshotStatistics.get()) return 0L;
+        if (!autoScreenshotStatistics.get() && pendingWebhookStats == null) return 0L;
         if (sessionId == null || sessionId.isBlank()) return 0L;
         try {
             return StatsScreenshotChatGuard.getInstance().beginCapture();
@@ -13921,20 +13927,27 @@ public class HighwayBuilderTHM extends Module {
     }
 
     private int findPreferredConfiguredFoodSlot(Container inventory) {
-        int fullestMatch = -1;
-        int fullestCount = -1;
+        List<Item> priority = foodTypes.get().selected();
+        return selectFoodSlot(inventory.getContainerSize(),
+            i -> fitsInInventory(inventory.getItem(i)) ? priority.indexOf(inventory.getItem(i).getItem()) : -1,
+            i -> inventory.getItem(i).getCount());
+    }
 
-        for (int i = 0; i < inventory.getContainerSize(); i++) {
-            ItemStack stack = inventory.getItem(i);
-            if (!isConfiguredFoodStack(stack)) continue;
+    private boolean fitsInInventory(ItemStack stack) {
+        return mc.player.getInventory().getNonEquipmentItems().stream().anyMatch(held -> held.isEmpty()
+            || held.getCount() < held.getMaxStackSize() && ItemStack.isSameItemSameComponents(held, stack));
+    }
 
-            if (stack.getCount() > fullestCount) {
-                fullestCount = stack.getCount();
-                fullestMatch = i;
-            }
+    /** Lowest rank wins, then the fullest stack. A negative rank is skipped. */
+    static int selectFoodSlot(int size, IntUnaryOperator rank, IntUnaryOperator count) {
+        int best = -1;
+        for (int i = 0; i < size; i++) {
+            int slotRank = rank.applyAsInt(i);
+            if (slotRank < 0) continue;
+            int bestRank = best == -1 ? Integer.MAX_VALUE : rank.applyAsInt(best);
+            if (slotRank < bestRank || slotRank == bestRank && count.applyAsInt(i) > count.applyAsInt(best)) best = i;
         }
-
-        return fullestMatch;
+        return best;
     }
 
     private int findPreferredLooseEnderChestSlot(Container inventory) {
@@ -20487,18 +20500,10 @@ public class HighwayBuilderTHM extends Module {
                     );
                 }
                 boolean isObsidianShortage = b.blocksToPlace.get().contains(Blocks.OBSIDIAN);
-                if (isObsidianShortage) {
-                    if (
-                        (b.searchEnderChest.get() || b.searchShulkers.get())
-                        || (b.mineEnderChests.get() && countItem(b, stack -> stack.getItem().equals(Items.ENDER_CHEST)) > b.saveEchests.get())
-                    ) {
-                        b.restockTask.setMaterials();
-                    } else if (b.kitbotRestock.get()) {
-                        b.restockTask.setMaterials();
-                    } else {
-                        b.notifyDesktop(b.notifyOutOfBlocks, "THM Highway Builder", "Out of blocks to place.");
-                        b.error("Out of blocks to place.");
-                    }
+                if (b.searchEnderChest.get() || b.searchShulkers.get()
+                    || isObsidianShortage && (b.kitbotRestock.get()
+                        || b.mineEnderChests.get() && countItem(b, stack -> stack.getItem().equals(Items.ENDER_CHEST)) > b.saveEchests.get())) {
+                    b.restockTask.setMaterials();
                 } else {
                     b.notifyDesktop(b.notifyOutOfBlocks, "THM Highway Builder", "Out of blocks to place.");
                     b.error("Out of blocks to place.");
