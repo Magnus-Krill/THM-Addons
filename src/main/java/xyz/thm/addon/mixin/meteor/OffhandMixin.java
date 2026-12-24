@@ -31,7 +31,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import xyz.thm.addon.modules.HighwayBuilderTHM;
-import xyz.thm.addon.settings.DescribedOption;
+import xyz.thm.addon.settings.HeldItemFilter;
 import xyz.thm.addon.utils.InventoryManager;
 
 import java.util.List;
@@ -94,29 +94,5 @@ public class OffhandMixin {
         // Cursor was empty above, so anything on it now is the swap's own leftover. Never ours to drop:
         // a failed park just leaves it for the next tick's HEAD to retry.
         if (!MeteorClient.mc.player.containerMenu.getCarried().isEmpty()) InventoryManager.parkCursor();
-    }
-
-    public enum HeldItemFilter implements DescribedOption {
-        Off("Off", "Allows swaps with any main-hand item."),
-        OnlyWhenHolding("Only when holding", "Allows swaps only while holding a listed item."),
-        OnlyWhenNotHolding("Only when not holding", "Blocks swaps while holding a listed item.");
-
-        private final String label, description;
-
-        HeldItemFilter(String label, String description) {
-            this.label = label;
-            this.description = description;
-        }
-
-        public boolean allows(boolean listed) {
-            return switch (this) {
-                case Off -> true;
-                case OnlyWhenHolding -> listed;
-                case OnlyWhenNotHolding -> !listed;
-            };
-        }
-
-        @Override public String toString() { return label; }
-        @Override public String description() { return description; }
     }
 }

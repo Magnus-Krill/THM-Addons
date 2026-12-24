@@ -67,7 +67,6 @@
     "meteor.AutoToolMixin",
     "meteor.AutoWebMixin",
     "meteor.BetterTabMixin",
-    "meteor.BetterTooltipsMixin",
     "meteor.ChamsDepthMixin",
     "meteor.ChamsShaderImageMixin",
     "meteor.CrystalAuraMixin",

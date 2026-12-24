@@ -415,6 +415,7 @@ public class Speedmine extends Module {
     // The server counts whole ticks, so a START sent late in a tick still counts from its start.
     private long tickNs = System.nanoTime();
     private ItemStack attributeItem = ItemStack.EMPTY;
+    private static final BlockPos NO_TARGET = new BlockPos(0, Integer.MIN_VALUE, 0);
     // Bridge diagnostics.
     private static final boolean DIAG = Boolean.getBoolean("thm.localClientBridge");
     private int diagClicks, diagQueued, diagStarts, diagStops, diagAirUpdates;
@@ -685,6 +686,17 @@ public class Speedmine extends Module {
         handleBlockClick(target, state);
     }
 
+    /** Vanilla fires no start event while it keeps mining the same block, so one started out of range would never reach us. */
+    private void takeOverVanillaBreak() {
+        if (mc.gameMode == null) return;
+        var gameMode = (ClientPlayerInteractionManagerTHMAccessor) mc.gameMode;
+        BlockPos pos = gameMode.thm$getDestroyBlockPos();
+        if (!interceptsManualBreak(pos) || !BlockUtils.canBreak(pos, mc.level.getBlockState(pos))) return;
+        mc.gameMode.stopDestroyBlock();
+        // Vanilla resumes a matching target even after stopping.
+        gameMode.thm$setDestroyBlockPos(NO_TARGET);
+    }
+
     @EventHandler
     private void onTick(TickEvent.Pre event) {
         if (mc.level == null || mc.player == null) return;
@@ -692,6 +704,7 @@ public class Speedmine extends Module {
         clientTick++;
         attributeItem = InventoryManager.getInstance().getServerItem();
         tickAutoMineBind();
+        takeOverVanillaBreak();
         if (!mc.options.keyAttack.isDown()) queueClickConsumed = false;
         if (toolLatencyCheck.get()) toolLatency.record(System.nanoTime(),
             efficiency(InventoryManager.getInstance().getServerItem()), toolLatencyWindow());

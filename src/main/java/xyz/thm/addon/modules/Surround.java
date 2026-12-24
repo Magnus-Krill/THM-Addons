@@ -368,7 +368,7 @@ public class Surround extends Module {
         if (held || antiMineHeld) initialY = mc.player.getY();
         antiMineHeld = held;
         if (shouldDisable()) { toggle(); return; }
-        if (centerMode.get() == CenterMode.NCP && !held && !PvpSync.keepsJitter()) center();
+        if (centerMode.get() == CenterMode.NCP && !held && !PvpSync.keepsJitter() && !Warp.steering()) center();
         rebuildTargets();
         if (!canAct()) return;
         predictBreaks();

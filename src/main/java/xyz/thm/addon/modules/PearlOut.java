@@ -343,7 +343,7 @@ public class PearlOut extends Module {
         return t.level.getBlockStatesIfLoaded(box).anyMatch(PearlOut::dangerous);
     }
 
-    private static boolean dangerous(BlockState state) {
+    static boolean dangerous(BlockState state) {
         return state.getFluidState().is(FluidTags.LAVA) || state.is(BlockTags.FIRE) || state.is(Blocks.CACTUS)
             || state.is(Blocks.MAGMA_BLOCK) || state.is(Blocks.SWEET_BERRY_BUSH) || state.is(Blocks.COBWEB)
             || state.is(Blocks.POWDER_SNOW) || state.is(Blocks.WITHER_ROSE);

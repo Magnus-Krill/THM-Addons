@@ -337,6 +337,8 @@ Only Advanced starts collapsed; later layout changes remain saved.
 
 **Pearl Out:** `modules/PearlOut` stays on until it throws. Searches run off-thread in a pool of half the cores, on a client-thread snapshot, and finish on the client thread through `mc.execute` instead of waiting for a tick; failed searches retry after 250 ms. A 2° sweep simulates angles whose first three blocks from the pearl spawn are open, then refines the best landings at 0.5°. The pearl inherits the server's known movement: the last movement packet's delta, zero after a tick without one, and its on-ground flag. Vanilla teleports to the pearl's position from the tick before impact, so that point must be free, hazard-free and within `max-fall` of ground. The farthest landing from the nearest enemy wins if eight spread-shifted throws land within 4 blocks; the client thread re-simulates it before throwing.
 
+**Warp:** `modules/Warp` raises Meteor's Timer while charge lasts and holds outgoing packets in `ClientConnectionChokeMixin`, below the send events, then replays them in order. Hold `ServerboundClientTickEndPacket` with the moves: 26.3 servers disconnect on two positions without one in between. A server correction drops held moves but still sends the rest. Aggro searches whole blocks with tick costs and steers through `PlayerMoveEvent`; modules that move the player must check `Warp.steering()`.
+
 **AutoTrap and Self Trap:** AutoTrap plans around the target's current footprint and can build vertical supports for the roof.
 Air Place prioritizes head-height walls, then the roof.
 Logout traps use Meteor's recorded logout spots and share the live-trap placement budget. Surround's Self Trap adds head-height walls and an optional roof.

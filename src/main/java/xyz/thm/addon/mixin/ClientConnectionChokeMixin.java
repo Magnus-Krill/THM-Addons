@@ -23,6 +23,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import xyz.thm.addon.modules.HighwayBuilderTHM;
+import xyz.thm.addon.modules.Warp;
 
 @Mixin(Connection.class)
 public abstract class ClientConnectionChokeMixin {
@@ -31,5 +32,7 @@ public abstract class ClientConnectionChokeMixin {
         Modules modules = Modules.get();
         HighwayBuilderTHM builder = modules == null ? null : modules.get(HighwayBuilderTHM.class);
         if (builder != null && builder.holdOutgoingPacket((Connection) (Object) this, packet, listener, flush)) ci.cancel();
+        Warp warp = modules == null ? null : modules.get(Warp.class);
+        if (!ci.isCancelled() && warp != null && warp.holdOutgoingPacket((Connection) (Object) this, packet)) ci.cancel();
     }
 }

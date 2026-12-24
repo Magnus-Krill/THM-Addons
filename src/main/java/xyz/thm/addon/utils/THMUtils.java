@@ -572,32 +572,6 @@ public class THMUtils {
         if (mc.level.dimension() != Level.NETHER) return false;
         return isOnMainHighway();
     }
-    public static String GetVerbatim(String text)
-    {
-        int idx = 0;
-        var data = new char[text.length()];
-
-        for ( int i = 0; i < text.length(); i++ )
-            if ( text.charAt(i) != '§' &&  text.charAt(i) != '&')
-                data[idx++] = text.charAt(i);
-            else
-                i++;
-
-        return new String(data, 0, idx);
-    }
-    public static String GetVerbatimAll(String text)
-    {
-        int idx = 0;
-        var data = new char[text.length()];
-
-        for ( int i = 0; i < text.length(); i++ )
-            if ( text.charAt(i) != '§' && text.charAt(i) != '&' )
-                data[idx++] = text.charAt(i);
-            else
-                i++;
-
-        return new String(data, 0, idx);
-    }
     public static void startFly() {
         if (mc.player != null && mc.player.connection != null) {
             mc.player.connection.send(new ServerboundPlayerCommandPacket(mc.player, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
