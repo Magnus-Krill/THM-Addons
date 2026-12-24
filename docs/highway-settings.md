@@ -235,7 +235,9 @@ migrate in module configs, Highway Profiles and custom presets.
 | `use-break-speed-multiplier` | `true`; shown when `mine-ender-chests` is on | Temporarily boosts Timer while mining ender chests. |
 | `break-speed-multiplier` | `1.5`, range `1-3`; shown when the boost is on | How much Timer is boosted. |
 
-### KitBot Updates
+### Highway Updates
+
+On main highways, rings and diamonds shown in Axis Viewer, HighwayBuilder always updates the highway (or its border-started home toward spawn) or saves loop progress, while building and when it stops. Elsewhere it requests no updates. This applies to every rank and cannot be switched off. Stay online after stopping until KitBot1 confirms; an automatic stop disconnects after that, even when the update waits in KitBot1's queue. A failed periodic teleport is tried again after five minutes.
 
 | Setting | Default / Options | What to change it for |
 | --- | --- | --- |
@@ -393,13 +395,11 @@ Vanilla 26.2 clamps the client request to a server-side minimum of 2 and retains
 | `use-break-speed-multiplier` | `true` | `mine-ender-chests` is on | Temporarily boosts Timer while mining ender chests, then restores the previous Timer state. |
 | `break-speed-multiplier` | `1.5`, range `1-3` | `mine-ender-chests` and `use-break-speed-multiplier` are on | Timer multiplier used during ender chest mining. |
 
-### THM-HighwayBuilder: KitBot Updates
+### THM-HighwayBuilder: Highway Updates
 
 | Setting | Default / Range / Options | Visible when | Behavior |
 | --- | --- | --- | --- |
-| `kitbot-update-on-finish` | `true` | Always | Updates the main highway (or its border-started home toward spawn) or saves official loop progress when building stops. |
-| `kitbot-periodic-update` | `true` | Always | Updates the main highway (or its border-started home toward spawn) or checkpoints official loop progress. |
-| `kitbot-update-interval-minutes` | `30`, range `30-60` | `kitbot-periodic-update` is on | Minutes between automatic updates; real-time countdown that survives relogs. |
+| `update-interval-minutes` | `30`, range `30-60` | Always | Minutes between automatic updates; real-time countdown that survives relogs. |
 
 ### THM-HighwayBuilder: Experimental
 

@@ -10,6 +10,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 
 ## Highway and Travel
 - `THM-HighwayBuilder` — Builds highways with mapped-road alignment, optional catch-up pacing, and item-drop protection.
+- `highway-coordinator`: Finds a free main highway through KitBot, travels to its real end and starts HighwayBuilder. Also a button in the builder screen.
 - `THM Highway Monitor` — Monitors alignment and recovers HighwayBuilder from drift, with reconnect or chunk-refresh recovery. Requires Baritone.
 - `Highway-Tools` — Highway utilities: axis walker, highway teleporter, boundary finder, and highway checker. Requires Baritone.
 - `hub-cleaner` — Detects a Nether hub (center, floor Y, radius/shape, the 8 highways and where their railings start) and highlights valid floor/railings, repairs and junk to clear. Clean mode auto-detects the hub if needed, then in one pass (core, highways, and between them) with Baritone movement mines junk and fire, fills liquids, and repairs the floor and railings with packet-placed obsidian, asking the server about ghost blocks; it keeps mining when obsidian runs out and can disconnect when done. Requires Baritone. Guide: [hub-cleaner/README.md](hub-cleaner/README.md).

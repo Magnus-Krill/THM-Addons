@@ -408,6 +408,12 @@ public class HighwayTraveler extends Module {
     private int     baseFeetY           = Integer.MIN_VALUE;
     private boolean handoffToBuilder    = true;
 
+    private record TripSettings(TravelDirection direction, StopAtEnd stopAtEnd, boolean repair) {}
+
+    // The user's settings while a coordinated trip replaces them.
+    private TripSettings tripSettings;
+    private boolean reachedEnd;
+
     private static final int END_MAX_SCAN = 12;
     private static final int END_LANDING_TICKS = 40;
 
@@ -463,8 +469,31 @@ public class HighwayTraveler extends Module {
             "Travels along anarchy highways with smart BFS obstacle avoidance.");
     }
 
+    /** Travels along the player's yaw to the end of the highway, repairing pave on the way. {@link #endTrip} restores the settings. */
+    public void startTrip(boolean dug) {
+        if (tripSettings == null) tripSettings = new TripSettings(dirSetting.get(), stopAtEnd.get(), autoRepairSwap.get());
+        dirSetting.set(TravelDirection.AUTO);
+        stopAtEnd.set(dug ? StopAtEnd.DUG : StopAtEnd.PAVE);
+        if (!dug) autoRepairSwap.set(true);
+        if (isActive()) toggle();
+        toggle();
+    }
+
+    public void endTrip() {
+        if (tripSettings == null) return;
+        dirSetting.set(tripSettings.direction());
+        stopAtEnd.set(tripSettings.stopAtEnd());
+        autoRepairSwap.set(tripSettings.repair());
+        tripSettings = null;
+    }
+
+    public boolean reachedEnd() {
+        return reachedEnd;
+    }
+
     @Override
     public void onActivate() {
+        reachedEnd = false;
         if (mc.player == null) return;
 
         applyDirectionSetting();
@@ -1059,6 +1088,7 @@ public class HighwayTraveler extends Module {
             case STOP -> {
                 gapWaitTicks = -1;
                 warning("No pave ahead in the lane. Stopping.");
+                reachedEnd = waitRepairScan == RepairScan.NONE;
                 handoffToBuilder = false;
                 beginHandoffWait(p);
                 handoffTicks = 0;
@@ -1275,6 +1305,7 @@ public class HighwayTraveler extends Module {
     }
 
     private void reachEnd(LocalPlayer p, BlockPos end) {
+        reachedEnd = true;
         String part = stopAtEnd.get() == StopAtEnd.PAVE ? "paved" : "dug";
         info("Reached the end of the %s highway at %d %d %d.", part, end.getX(), end.getY(), end.getZ());
         handoffToBuilder = false;

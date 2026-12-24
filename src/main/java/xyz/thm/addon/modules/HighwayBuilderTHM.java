@@ -22,7 +22,6 @@ import meteordevelopment.meteorclient.MeteorClient;
 import meteordevelopment.meteorclient.events.entity.DropItemsEvent;
 import meteordevelopment.meteorclient.events.entity.player.PlayerMoveEvent;
 import meteordevelopment.meteorclient.events.game.GameLeftEvent;
-import meteordevelopment.meteorclient.events.game.ReceiveMessageEvent;
 import meteordevelopment.meteorclient.events.packets.PacketEvent;
 import meteordevelopment.meteorclient.events.render.Render2DEvent;
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
@@ -266,21 +265,11 @@ public class HighwayBuilderTHM extends Module {
     private static final long TPS_THROTTLE_PAUSE_REASON_LOG_INTERVAL_MS = 5_000L;
     private static final int FORWARD_BREAK_CREDIT_TTL_TICKS = 60;
     private static final int HIGHWAY_FLOOR_Y = 120;
-    private static final int HIGHWAY_RAILING_Y = 121;
     private static final double FALL_SAVE_PAVING_OPERATING_Y = 120.0;
     private static final double FALL_SAVE_DIGGING_OPERATING_Y = 119.0;
     private static final double FALL_SAVE_TRIGGER_DEPTH = 0.25;
     private static final double FALL_SAVE_SETBACK_RISE = 0.5;
     private static final int FALL_SAVE_SETBACK_GRACE_TICKS = 10;
-    private static final int HIGHWAY_END_SCAN_DISTANCE = 24;
-    private static final int HIGHWAY_END_NEAR_THRESHOLD = 10;
-    private static final int PAVED_END_REQUIRED_CONSECUTIVE_MISSES = 2;
-    private static final int DUG_END_SCAN_STEPS = 20;
-    private static final int DUG_END_NETHERRACK_THRESHOLD = 20;
-    private static final double PAVED_FLOOR_OBSIDIAN_RATIO = 0.95;
-    private static final double PAVED_RAILING_RATIO = 0.95;
-    private static final double DUG_EXCAVATED_RATIO = 1.0;
-    private static final double DUG_OBSIDIAN_FLOOR_MAX_RATIO = 0.05;
     private static final DateTimeFormatter STATS_SCREENSHOT_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH.mm.ss").withZone(ZoneId.systemDefault());
     private static final String THM_DEBUG_SESSION_DIR_NAME = STATS_SCREENSHOT_TIME_FORMAT.format(Instant.now());
     private static final SecureRandom STATS_RANDOM = new SecureRandom();
@@ -903,27 +892,12 @@ public class HighwayBuilderTHM extends Module {
         .build()
     );
 
-    private final Setting<Boolean> kitbotUpdateOnFinish = sgKitBotIntegration.add(new BoolSetting.Builder()
-        .name("kitbot-update-on-finish")
-        .description("Updates the main highway or saves mapped loop progress when building stops.")
-        .defaultValue(true)
-        .build()
-    );
-
-    private final Setting<Boolean> kitbotPeriodicUpdate = sgKitBotIntegration.add(new BoolSetting.Builder()
-        .name("kitbot-periodic-update")
-        .description("Periodically updates the main highway or saves mapped loop progress.")
-        .defaultValue(true)
-        .build()
-    );
-
-    private final Setting<Integer> kitbotUpdateIntervalMinutes = sgKitBotIntegration.add(new IntSetting.Builder()
-        .name("kitbot-update-interval-minutes")
+    private final Setting<Integer> kitbotUpdateIntervalMinutes = sgStatistics.add(new IntSetting.Builder()
+        .name("update-interval-minutes")
         .description("Minutes between automatic KitBot1 updates.")
         .defaultValue(30)
         .range(30, 60)
         .sliderRange(30, 60)
-        .visible(kitbotPeriodicUpdate::get)
         .onChanged(value -> {
             // Restart the countdown so a changed interval takes effect right away.
             if (isActive() && !this.kitbotPeriodicUpdatePending) {
@@ -2176,9 +2150,10 @@ public class HighwayBuilderTHM extends Module {
     private int invalidRestockRecoveryRetries;
     private boolean invalidRestockRecoveryPending;
     private int hotbarSortTicks;
-    private boolean kitbotUpdateOnFinishActive;
-    private long kitbotUpdateOnFinishStartTick;
-    private boolean kitbotUpdateOnFinishTpAccepted;
+    private static final long FINISH_UPDATE_TIMEOUT_MS = 5 * 60_000L;
+    private static final double FINISH_UPDATE_MAX_DISTANCE = 100;
+    private static final long UPDATE_RETRY_MS = 5 * 60_000L;
+    private FinishUpdate finishUpdate;
     private boolean kitbotPeriodicUpdateActive;
     private boolean kitbotPeriodicUpdatePending;
     private long kitbotPeriodicUpdateNextAtMs;
@@ -2969,7 +2944,7 @@ public class HighwayBuilderTHM extends Module {
     private boolean customStatusUsesDugFloor() {
         // Keep the fallback stable as a custom run moves between paved and dug floor.
         if (customStatusMode == null) {
-            customStatusMode = inferDugModeForUpdate(false, false) ? THMSystem.Mode.HighwayDigging : THMSystem.Mode.HighwayBuilding;
+            customStatusMode = standsOnDugFloor() ? THMSystem.Mode.HighwayDigging : THMSystem.Mode.HighwayBuilding;
         }
         return customStatusMode == THMSystem.Mode.HighwayDigging;
     }
@@ -3269,8 +3244,6 @@ public class HighwayBuilderTHM extends Module {
                 sendStatisticsWebhhok.set(true);
                 sendStatisticsapi.set(true);
                 restockSecondarySourceOrder.set(RestockSecondarySourceOrder.KitBotThenEnderChest);
-                kitbotUpdateOnFinish.set(true);
-                kitbotPeriodicUpdate.set(true);
                 packetBudget.set(true);
                 useBreakSpeedMultiplier.set(false);
                 breakSpeedMultiplier.set(1.465);
@@ -3433,8 +3406,7 @@ public class HighwayBuilderTHM extends Module {
         statusLogTimer = 6000;
         nextAdvertisementIndex = 0;
         nextAdvertisementAtTick = 0L;
-        kitbotUpdateOnFinishActive = false;
-        kitbotUpdateOnFinishTpAccepted = false;
+        cancelFinishUpdate();
         kitbotPeriodicUpdateActive = false;
         kitbotPeriodicUpdatePending = false;
         // Keep the countdown across relogs (backup-server kicks re-run onActivate); only a long break starts it fresh.
@@ -3442,7 +3414,7 @@ public class HighwayBuilderTHM extends Module {
         if (kitbotPeriodicUpdateNextAtMs == 0L || nowMs - kitbotLastActiveAtMs > KITBOT_PERIODIC_UPDATE_FRESH_AFTER_MS) {
             kitbotPeriodicUpdateNextAtMs = nowMs + kitbotPeriodicUpdateIntervalMs();
         }
-        if (kitbotPeriodicUpdate.get()) {
+        if (canRequestDetectedUpdate()) {
             info("Next KitBot1 $update in %d min.", Math.max(0L, (kitbotPeriodicUpdateNextAtMs - nowMs) / 60_000L));
         }
         forwardSchedulerDebugFileErrorLogged = false;
@@ -3508,7 +3480,6 @@ public class HighwayBuilderTHM extends Module {
     public void onDeactivate() {
         catchUpTickPacer.clear();
         renderMesh.close();
-        boolean restockingAtStop = kitbotRestockBusy();
         initialAlignmentTarget = null;
         initialAlignmentLevel = null;
         pendingBlockPlacements.clear();
@@ -3637,37 +3608,75 @@ public class HighwayBuilderTHM extends Module {
             return;
         }
 
-        if (kitbotUpdateOnFinish.get() && !isReconnectFailureDeactivate && terminalReason == null) {
-            if (!restockingAtStop && !currentLoopRoute().isEmpty()) {
+        if (!isReconnectFailureDeactivate && terminalReason == null) {
+            if (!currentLoopRoute().isEmpty()) {
                 if (sendStatusLog(true)) info("Sent final map progress to KitBot1.");
-            } else if (restockingAtStop || KitbotFrontend.hasActiveWindow()) {
-                info("Skipping finish $update while restock or another KitBot request is active.");
-            } else if (!isOnKitbotUpdateHighway()) {
-                info("Skipping finish $update outside a main highway.");
-            } else if (isAtHighwayEnd()) {
-                String kitbotDir = directionToKitbotCommand(dir);
-                if (kitbotDir != null && mc.player != null && mc.level != null) {
-                    double distFromOrigin = Math.hypot(mc.player.getX(), mc.player.getZ());
-                    if (distFromOrigin < 10000) {
-                        info("Too close to origin (%.0f blocks) - skipping KitBot $update.", distFromOrigin);
-                    } else {
-                        buildKitbotUpdateEnclosure();
-                        if (KitbotFrontend.sendUpdate(kitbotDir)) {
-                            info("Sent $update %s to KitBot1. Waiting for KitBot...", kitbotDir);
-                            kitbotUpdateOnFinishActive = true;
-                            kitbotUpdateOnFinishStartTick = mc.level.getGameTime();
-                            kitbotUpdateOnFinishTpAccepted = false;
-                        } else {
-                            info("Skipping finish $update because another KitBot request is active.");
-                        }
-                    }
-                }
-            } else {
-                info("Not at highway end - skipping KitBot $update.");
+            } else if (blocksPlaced + blocksBroken > 0 && isOnKitbotUpdateHighway()) {
+                startFinishUpdate();
             }
         }
 
         finalizeStoppedStats(terminalReason == null ? "deactivate" : terminalReason);
+    }
+
+    private void startFinishUpdate() {
+        String home = directionToKitbotCommand(dir);
+        if (home == null || Math.hypot(mc.player.getX(), mc.player.getZ()) < 10_000) return;
+        buildKitbotUpdateEnclosure();
+        finishUpdate = new FinishUpdate(home);
+        MeteorClient.EVENT_BUS.subscribe(finishUpdate);
+        info("Updating %s. Stay online until KitBot1 confirms it.", home);
+    }
+
+    public boolean isUpdatingOnFinish() {
+        return finishUpdate != null;
+    }
+
+    private void cancelFinishUpdate() {
+        if (finishUpdate == null) return;
+        MeteorClient.EVENT_BUS.unsubscribe(finishUpdate);
+        finishUpdate = null;
+    }
+
+    /** Outlives the module: updates the highway once KitBot is free, then runs the disconnect of an automatic stop. */
+    private final class FinishUpdate {
+        private final String home;
+        private final Vec3 stoppedAt = mc.player.position();
+        private final long endsAtMs = System.currentTimeMillis() + FINISH_UPDATE_TIMEOUT_MS;
+        private boolean sent;
+        private Runnable disconnect;
+
+        private FinishUpdate(String home) {
+            this.home = home;
+        }
+
+        @EventHandler
+        private void onTick(TickEvent.Post event) {
+            if (mc.player == null || mc.level == null || !isDone()) return;
+            cancelFinishUpdate();
+            if (disconnect != null) disconnect.run();
+        }
+
+        @EventHandler
+        private void onGameLeft(GameLeftEvent event) {
+            cancelFinishUpdate();
+        }
+
+        private boolean isDone() {
+            if (sent) {
+                return switch (KitbotFrontend.getCurrentLifecycleState()) {
+                    case Succeeded, Failed, NoCurrentOrder -> true;
+                    default -> false;
+                };
+            }
+            // KitBot saves the player's position, so an update from elsewhere would move the end.
+            if (mc.player.position().distanceTo(stoppedAt) > FINISH_UPDATE_MAX_DISTANCE) return true;
+            // Once sent, KitBot answers or the request times out, however long its queue is.
+            if (System.currentTimeMillis() >= endsAtMs) return true;
+            if (KitbotFrontend.hasActiveWindow()) return false;
+            sent = KitbotFrontend.sendUpdate(home);
+            return !sent;
+        }
     }
 
     private void finalizeStoppedStats(String reason) {
@@ -3822,209 +3831,8 @@ public class HighwayBuilderTHM extends Module {
         return parseWorkingDirectionName(statsCacheSnapshot.workingDirectionName());
     }
 
-    private boolean isAtHighwayEnd() {
-        if (mc.player == null || mc.level == null || dir == null || blockPosProvider == null) {
-            if (debugLog.get()) highwayDebug("HB $update debug: missing context player/world/dir/provider -> atEnd=false");
-            return false;
-        }
-
-        List<BlockPos> floorAhead = snapshotTemplate(blockPosProvider.getFloor());
-        List<BlockPos> floorBehind = snapshotTemplate(blockPosProvider.getBehindFloor());
-        List<BlockPos> frontAhead = snapshotTemplate(blockPosProvider.getFront());
-        List<BlockPos> frontBehind = snapshotTemplate(blockPosProvider.getBehindFront());
-        List<BlockPos> railingsAhead = snapshotTemplate(blockPosProvider.getRailings(0));
-        List<BlockPos> railingsBehind = snapshotTemplate(blockPosProvider.getBehindRailings(0));
-
-        if (floorAhead.isEmpty()) {
-            if (debugLog.get()) highwayDebug("HB $update debug: floorAhead empty -> atEnd=false");
-            return false;
-        }
-
-        boolean hasDugContext = !frontAhead.isEmpty()
-            && (isDugSegment(frontBehind, floorBehind, 0) || isDugSegment(frontAhead, floorAhead, 0));
-        boolean hasPavedContext = !railingsAhead.isEmpty()
-            && (isPavedSegment(floorBehind, railingsBehind, 0) || isPavedSegment(floorAhead, railingsAhead, 0));
-        boolean digging = inferDugModeForUpdate(hasDugContext, hasPavedContext);
-
-        boolean officialHighway = isOnKitbotUpdateHighway();
-        String axis = directionToKitbotCommand(dir);
-        if (debugLog.get()) {
-            info(
-                "HB $update debug: playerY=%d isDug=%s axis=%s officialHighway=%s dugContext=%s pavedContext=%s",
-                mc.player.getBlockY(),
-                digging,
-                axis != null ? axis : dir.name(),
-                officialHighway,
-                hasDugContext,
-                hasPavedContext
-            );
-        }
-
-        if (digging) {
-            if (frontAhead.isEmpty()) {
-                if (debugLog.get()) highwayDebug("HB $update debug: dug frontAhead empty -> atEnd=false");
-                return false;
-            }
-            if (!hasDugContext) {
-                if (debugLog.get()) highwayDebug("HB $update debug: dug context missing -> atEnd=false");
-                return false;
-            }
-            DugEndScanResult dugScan = scanDugEnd(frontAhead, floorAhead);
-            boolean atEnd = dugScan == DugEndScanResult.DUG_END;
-            if (debugLog.get()) highwayDebug("HB $update debug: dug scan result=%s -> atEnd=%s", dugScan, atEnd);
-            return atEnd;
-        }
-
-        if (railingsAhead.isEmpty()) {
-            if (debugLog.get()) highwayDebug("HB $update debug: paved railingsAhead empty -> atEnd=false");
-            return false;
-        }
-
-        if (!hasPavedContext) {
-            if (debugLog.get()) highwayDebug("HB $update debug: paved context missing -> atEnd=false");
-            return false;
-        }
-
-        int runLength = findForwardRunLength(railingsAhead, null, floorAhead, false, PAVED_END_REQUIRED_CONSECUTIVE_MISSES);
-        boolean atEnd = runLength <= HIGHWAY_END_NEAR_THRESHOLD;
-        if (debugLog.get()) {
-            info(
-                "HB $update debug: paved runLength=%d threshold=%d -> atEnd=%s",
-                runLength,
-                HIGHWAY_END_NEAR_THRESHOLD,
-                atEnd
-            );
-        }
-        return atEnd;
-    }
-
-    private int findForwardRunLength(
-        List<BlockPos> railingsTemplate,
-        List<BlockPos> frontTemplate,
-        List<BlockPos> floorTemplate,
-        boolean digging,
-        int requiredConsecutiveMisses
-    ) {
-        int run = 0;
-        int consecutiveMisses = 0;
-
-        for (int step = 0; step < HIGHWAY_END_SCAN_DISTANCE; step++) {
-            boolean matches = digging
-                ? isDugSegment(frontTemplate, floorTemplate, step)
-                : isPavedSegment(floorTemplate, railingsTemplate, step);
-
-            if (matches) {
-                run++;
-                consecutiveMisses = 0;
-            } else {
-                consecutiveMisses++;
-                if (consecutiveMisses >= requiredConsecutiveMisses) break;
-            }
-        }
-
-        return run;
-    }
-
-    private boolean isPavedSegment(List<BlockPos> floorTemplate, List<BlockPos> railingTemplate, int stepOffset) {
-        Ratio floorObsidian = countTemplateMatches(floorTemplate, stepOffset, HIGHWAY_FLOOR_Y, this::isObsidian);
-        Ratio railingBlocks = countTemplateMatches(railingTemplate, stepOffset, HIGHWAY_RAILING_Y, this::isRailingBlock);
-        if (floorObsidian.total == 0 || railingBlocks.total == 0) return false;
-
-        return floorObsidian.value() >= PAVED_FLOOR_OBSIDIAN_RATIO
-            && railingBlocks.value() >= PAVED_RAILING_RATIO;
-    }
-
-    private boolean isDugSegment(List<BlockPos> frontTemplate, List<BlockPos> floorTemplate, int stepOffset) {
-        Ratio excavated = countTemplateMatches(frontTemplate, stepOffset, Integer.MIN_VALUE, this::isExcavatedSpace);
-        Ratio floorObsidian = countTemplateMatches(floorTemplate, stepOffset, HIGHWAY_FLOOR_Y, this::isObsidian);
-        if (excavated.total == 0 || floorObsidian.total == 0) return false;
-
-        return excavated.value() >= DUG_EXCAVATED_RATIO
-            && floorObsidian.value() <= DUG_OBSIDIAN_FLOOR_MAX_RATIO;
-    }
-
-    private DugEndScanResult scanDugEnd(List<BlockPos> frontTemplate, List<BlockPos> floorTemplate) {
-        int netherrackCount = 0;
-        boolean sawAnyObsidian = false;
-
-        for (int step = 0; step < DUG_END_SCAN_STEPS; step++) {
-            Ratio frontObsidian = countTemplateMatches(frontTemplate, step, Integer.MIN_VALUE, this::isObsidian);
-            if (frontObsidian.matches > 0) {
-                sawAnyObsidian = true;
-                if (debugLog.get()) {
-                    info("HB $update debug: dug scan step=%d front obsidian matches=%d -> PAVED_AHEAD", step, frontObsidian.matches);
-                }
-                return DugEndScanResult.PAVED_AHEAD;
-            }
-
-            Ratio floorObsidian = countTemplateMatches(floorTemplate, step, HIGHWAY_FLOOR_Y, this::isObsidian);
-            if (floorObsidian.matches > 0) {
-                sawAnyObsidian = true;
-                if (debugLog.get()) {
-                    info("HB $update debug: dug scan step=%d floor obsidian matches=%d -> PAVED_AHEAD", step, floorObsidian.matches);
-                }
-                return DugEndScanResult.PAVED_AHEAD;
-            }
-
-            Ratio frontNetherrack = countTemplateMatches(frontTemplate, step, Integer.MIN_VALUE, this::isNetherrack);
-            netherrackCount += frontNetherrack.matches;
-        }
-
-        DugEndScanResult result;
-        if (!sawAnyObsidian) {
-            result = DugEndScanResult.DUG_END;
-        } else {
-            result = netherrackCount >= DUG_END_NETHERRACK_THRESHOLD
-                ? DugEndScanResult.DUG_END
-                : DugEndScanResult.CONTINUES_DUG;
-        }
-        if (debugLog.get()) {
-            info(
-                "HB $update debug: dug scan netherrackCount=%d threshold=%d sawAnyObsidian=%s -> %s",
-                netherrackCount,
-                DUG_END_NETHERRACK_THRESHOLD,
-                sawAnyObsidian,
-                result
-            );
-        }
-        return result;
-    }
-
-    private Ratio countTemplateMatches(List<BlockPos> template, int stepOffset, int expectedY, Predicate<BlockState> matcher) {
-        if (template == null || template.isEmpty()) return Ratio.EMPTY;
-
-        int dx = dir.offsetX * stepOffset;
-        int dz = dir.offsetZ * stepOffset;
-
-        int preferredMatches = 0;
-        int preferredTotal = 0;
-        int allMatches = 0;
-        int allTotal = 0;
-
-        for (BlockPos basePos : template) {
-            BlockPos pos = basePos.offset(dx, 0, dz);
-            BlockState state = mc.level.getBlockState(pos);
-            boolean matches = matcher.test(state);
-
-            allTotal++;
-            if (matches) allMatches++;
-
-            if (expectedY == Integer.MIN_VALUE || pos.getY() == expectedY) {
-                preferredTotal++;
-                if (matches) preferredMatches++;
-            }
-        }
-
-        if (expectedY != Integer.MIN_VALUE && preferredTotal > 0) return new Ratio(preferredMatches, preferredTotal);
-        return new Ratio(allMatches, allTotal);
-    }
-
     private boolean isObsidian(BlockState state) {
         return state.is(Blocks.OBSIDIAN);
-    }
-
-    private boolean isRailingBlock(BlockState state) {
-        return !state.isAir() && !state.canBeReplaced();
     }
 
     private boolean isExcavatedSpace(BlockState state) {
@@ -4180,24 +3988,10 @@ public class HighwayBuilderTHM extends Module {
         return positions;
     }
 
-    private record Ratio(int matches, int total) {
-        private static final Ratio EMPTY = new Ratio(0, 0);
-
-        private double value() {
-            return total <= 0 ? 0.0 : (double) matches / total;
-        }
-    }
-
-    private enum DugEndScanResult {
-        CONTINUES_DUG,
-        DUG_END,
-        PAVED_AHEAD
-    }
-
     private String directionToKitbotCommand(HorizontalDirection dir) {
         if (dir == null) return null;
 
-        boolean digging = inferDugModeForUpdate(false, false);
+        boolean digging = standsOnDugFloor();
         String base = THMUtils.highwayCode(dir);
         String axis = mc.player == null ? null : THMUtils.getCurrentHighway(mc.player.getX(), mc.player.getZ(), true, dir);
         // Work toward spawn updates the axis's border-started home.
@@ -4205,29 +3999,13 @@ public class HighwayBuilderTHM extends Module {
         return digging ? "dug" + base : base;
     }
 
-    private boolean inferDugModeForUpdate(boolean hasDugContext, boolean hasPavedContext) {
-        if (mc.player == null || mc.level == null) return hasDugContext && !hasPavedContext;
-
-        BlockState floorUnderPlayer = mc.level.getBlockState(mc.player.blockPosition().below());
-        if (isObsidian(floorUnderPlayer)) return false;
-
-        if (hasDugContext && !hasPavedContext) return true;
-        if (hasPavedContext && !hasDugContext) return false;
-
-        int playerY = mc.player.getBlockY();
-        if (playerY == HIGHWAY_FLOOR_Y) return true;
-        if (playerY == HIGHWAY_RAILING_Y) return false;
-
-        if (hasDugContext && hasPavedContext) {
-            if (isObsidian(floorUnderPlayer)) return false;
-            if (isNetherrack(floorUnderPlayer)) return true;
-        }
-
-        return playerY <= HIGHWAY_FLOOR_Y;
+    private boolean standsOnDugFloor() {
+        return mc.player != null && mc.level != null && mc.player.getBlockY() <= HIGHWAY_FLOOR_Y
+            && !HighwayMaterials.PAVING.contains(mc.level.getBlockState(mc.player.blockPosition().below()).getBlock());
     }
 
     private void tickKitbotPeriodicUpdate() {
-        if (!kitbotPeriodicUpdate.get() || mc.level == null || dir == null) return;
+        if (mc.level == null || dir == null) return;
 
         if (kitbotPeriodicUpdateActive) return;
 
@@ -5638,7 +5416,16 @@ public class HighwayBuilderTHM extends Module {
         toggle();
 
         if (disconnectOnToggle.get()) {
-            disconnect(message, args);
+            if (finishUpdate == null) {
+                disconnect(message, args);
+                return;
+            }
+            // Taken now: the distance would grow while the player waits for KitBot.
+            RetiredStatsReportSnapshot report = retiredStatsReportSnapshot;
+            StatsDisplaySnapshot stats = report == null ? null
+                : createStatsDisplaySnapshot(report.startPos(), report.blocksBroken(), report.blocksPlaced());
+            String sessionId = report == null ? null : report.sessionId();
+            finishUpdate.disconnect = () -> disconnect(stats, sessionId, message, args);
         }
     }
 
@@ -5764,21 +5551,6 @@ public class HighwayBuilderTHM extends Module {
 
         checkStatsContinuity();
         maybeCheckpointStatsSession();
-
-        if (kitbotUpdateOnFinishActive) {
-            long elapsed = mc.level.getGameTime() - kitbotUpdateOnFinishStartTick;
-            if (elapsed >= 1200) {
-                if (kitbotUpdateOnFinishTpAccepted) {
-                    info("KitBot1 TPA accepted but 60s elapsed without arrival. Disconnecting.");
-                } else {
-                    info("No response from KitBot1 after 60 seconds. Disconnecting.");
-                }
-                kitbotUpdateOnFinishActive = false;
-                disconnect("KitBot update timeout");
-            }
-            tickDebug("idle: waiting for kitbot update-on-finish (tpAccepted=%s)", kitbotUpdateOnFinishTpAccepted);
-            return;
-        }
 
         if (!isNot6B6T()) {
             ServerState committedState = getCommittedServerState();
@@ -6205,27 +5977,6 @@ public class HighwayBuilderTHM extends Module {
         }
     }
 
-    @EventHandler
-    private void onMessageReceive(ReceiveMessageEvent event) {
-        if (!kitbotUpdateOnFinishActive || !isExecutionAllowedOnCurrentServer(getCommittedServerState())) return;
-
-        String msg = event.getMessage().getString();
-
-        if (msg.contains(KITBOT_NAME + " wants to teleport to you")) {
-            ChatUtils.sendPlayerMsg("/tpy " + KITBOT_NAME);
-            kitbotUpdateOnFinishTpAccepted = true;
-            info("Accepted " + KITBOT_NAME + " teleport request.");
-        }
-
-        boolean youMayTeleport = msg.contains(KITBOT_NAME + " whispers: Bot has arrived at highway")
-            || msg.contains("you may teleport");
-        if (youMayTeleport) {
-            info("KitBot1 has arrived. Disconnecting.");
-            kitbotUpdateOnFinishActive = false;
-            disconnect("KitBot update complete");
-        }
-    }
-
     private void onKitbotRestockLifecycle(KitbotFrontend.LifecycleEvent event) {
         if (event != null && event.origin() == KitbotFrontend.RequestOrigin.API
             && event.mode() == KitbotFrontend.Mode.Update && kitbotPeriodicUpdateActive) {
@@ -6234,6 +5985,10 @@ public class HighwayBuilderTHM extends Module {
                 info("Periodic KitBot update completed.");
             } else if (event.state() == KitbotFrontend.LifecycleState.Failed) {
                 kitbotPeriodicUpdateActive = false;
+                if (event.failureReason() == KitbotFrontend.FailureReason.TransportFailure
+                    || event.failureReason() == KitbotFrontend.FailureReason.TimedOut) {
+                    kitbotPeriodicUpdateNextAtMs = System.currentTimeMillis() + UPDATE_RETRY_MS;
+                }
                 warning("Periodic KitBot update failed: %s. Continuing build.", event.detail());
             }
             return;
@@ -7278,7 +7033,7 @@ public class HighwayBuilderTHM extends Module {
             restockWatchdog.markProgress("state:" + stateName(previousState) + "->" + stateName(state));
         }
 
-        if (state == State.Forward && isRestockState(previousState) && kitbotPeriodicUpdatePending && kitbotPeriodicUpdate.get()) {
+        if (state == State.Forward && isRestockState(previousState) && kitbotPeriodicUpdatePending) {
             kitbotPeriodicUpdateNextAtMs = System.currentTimeMillis() + 30_000L; // 30s after returning to Forward
         }
 
@@ -7385,9 +7140,6 @@ public class HighwayBuilderTHM extends Module {
         clearKitbotEnclosureState(reason);
         kitbotOrderResumeAfterCenter = false;
         clearEnclosurePlacementConfirmation();
-        kitbotUpdateOnFinishActive = false;
-        kitbotUpdateOnFinishStartTick = 0;
-        kitbotUpdateOnFinishTpAccepted = false;
     }
 
     private void clearKitbotCenteringRuntime(String reason) {

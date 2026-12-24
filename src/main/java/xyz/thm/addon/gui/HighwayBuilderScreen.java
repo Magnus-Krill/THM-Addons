@@ -35,6 +35,7 @@ import net.minecraft.client.gui.screens.Screen;
 import org.lwjgl.sdl.SDLMouse;
 import xyz.thm.addon.hud.HighwayHud;
 import xyz.thm.addon.modules.HighwayBuilderTHM;
+import xyz.thm.addon.modules.HighwayCoordinator;
 import xyz.thm.addon.settings.DropdownDescriptions;
 import xyz.thm.addon.system.THMSystem;
 import xyz.thm.addon.utils.HighwayPresetManager;
@@ -65,7 +66,7 @@ public class HighwayBuilderScreen extends WindowScreen {
     private final HighwayBuilderTHM module;
     private final Map<String, Settings> tabs = new LinkedHashMap<>();
     private WLabel statusLabel, statsLabel, rateLabel;
-    private WButton toggleButton, pauseButton;
+    private WButton toggleButton, pauseButton, coordinatorButton;
     private WVerticalList content;
     private String search = "";
     private int shownAdaptiveWrites;
@@ -159,6 +160,12 @@ public class HighwayBuilderScreen extends WindowScreen {
             if (module.isReturningFromPause()) module.cancelPauseReturn();
             else if (module.isManuallyPaused()) module.continuePausedBuilder();
             else module.pauseBuilder();
+            updateStatus();
+        };
+        coordinatorButton = controls.add(theme.button("Find free highway")).expandX().widget();
+        coordinatorButton.tooltip = "Teleports to a highway nobody works on, travels to its end and starts building.";
+        coordinatorButton.action = () -> {
+            Modules.get().get(HighwayCoordinator.class).toggle();
             updateStatus();
         };
 //        WButton rates = controls.add(theme.button("Toggle block rate debug")).expandX().widget();
@@ -312,7 +319,9 @@ public class HighwayBuilderScreen extends WindowScreen {
                 : module.isManuallyPaused() ? "Return to the saved position and resume building."
                 : "Save statistics and the return position, then release movement controls.";
         }
-        statusLabel.set(module.isManuallyPaused()
+        HighwayCoordinator coordinator = Modules.get().get(HighwayCoordinator.class);
+        if (coordinatorButton != null) coordinatorButton.set(coordinator.isActive() ? "Cancel search" : "Find free highway");
+        statusLabel.set(coordinator.isActive() ? coordinator.status() : module.isManuallyPaused()
             ? module.isReturningFromPause() ? "Returning to paused position" : "Paused"
             : module.isActive()
             ? String.format(Locale.ROOT, "%s  -  heading %s", module.currentStateName(), module.dir == null ? "?" : module.dir.toString())

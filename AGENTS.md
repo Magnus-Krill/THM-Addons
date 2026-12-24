@@ -208,6 +208,13 @@ to share the request window with restock orders. Defer during queued/active rest
 update outcomes must not finish or fail a kit order. Main-road updates require outbound building.
 Official Nether rings and diamonds use authenticated status checkpoints, without teleport or home handling. The None profile reports its mode from placement materials, with a stable floor and height fallback.
 
+**Highway finish update:** `FinishUpdate` outlives the module on the event bus: it waits for the
+KitBot window, sends the update, then runs the disconnect of an automatic stop. Finish and
+periodic updates have no off switch; keep the interval outside `sgKitBotIntegration`, which Novices lose. Automatic updates send `$update <home> auto`.
+
+**Highway Coordinator:** KitBot picks and reserves the road (`$goto free`/`dugfree`); the addon only
+reads the home from its reply. `HighwayTraveler.startTrip`/`endTrip` borrow and restore the user's settings.
+
 **Highway autosetup:** HighwayBuilder configures and enables Speed Mine, Reach, Velocity, and KillAura on startup and resume. It also enables Criticals with its existing settings. KillAura setup leaves addon settings such as Smart Timing alone.
 
 **THMScaffold:** Replaces the legacy `scaffold-THM` module. `modules/THMScaffold` owns settings and
