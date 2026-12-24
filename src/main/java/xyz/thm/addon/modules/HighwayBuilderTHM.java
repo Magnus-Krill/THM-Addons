@@ -10,6 +10,7 @@
 
 package xyz.thm.addon.modules;
 
+import com.google.gson.JsonObject;
 import baritone.api.BaritoneAPI;
 import baritone.api.IBaritone;
 import baritone.api.pathing.goals.GoalBlock;
@@ -1470,6 +1471,10 @@ public class HighwayBuilderTHM extends Module {
         .build()
     );
 
+    private BuildProfile buildProfile = new BuildProfile();
+    private THMSystem.Mode buildProfileMode;
+    /** What this tick was spent on; null falls back to the state. */
+    private String profilePhase;
     private long sessionStartMs;
     private int sessionRestocks, sessionEChestRefills, sessionAdaptiveDrops, sessionGhostBlocks, sessionBudgetClipped;
     private final AtomicInteger sessionRubberbands = new AtomicInteger();
@@ -1906,6 +1911,13 @@ public class HighwayBuilderTHM extends Module {
         .name("sends-statistics(API)")
         .description("Submits proof of work when HighwayBuilder stops.")
         .defaultValue(false)
+        .build()
+    );
+
+    private final Setting<Boolean> sendBuildProfile = sgStatistics.add(new BoolSetting.Builder()
+        .name("send-build-profile")
+        .description("Sends time per build phase and the addon version to help speed up the builder.")
+        .defaultValue(true)
         .build()
     );
 
@@ -3008,6 +3020,47 @@ public class HighwayBuilderTHM extends Module {
         return true;
     }
 
+    private void step(String step) {
+        profilePhase = stateName(state) + "." + step;
+    }
+
+    /** Counts the phase the previous tick ended in. */
+    private void tickBuildProfile(long now) {
+        String phase = profilePhase != null ? profilePhase : state == State.Forward ? "Idle" : stateName(state);
+        profilePhase = null;
+        if (!sendBuildProfile.get() || dir == null || suspended || executionPausedByServerState || mc.player.isCreative() || isNot6B6T()) return;
+
+        THMSystem.Mode mode = currentStatusMode();
+        if (mode != buildProfileMode || buildProfile.seconds() >= 3600) {
+            submitBuildProfile();
+            buildProfile = new BuildProfile();
+            buildProfileMode = mode;
+        }
+        buildProfile.tick(phase, now, mc.player.getX(), mc.player.getZ(), dir.offsetX, dir.offsetZ, blocksPlaced, blocksBroken,
+            sessionRubberbands.get(), PlacementUtils.pacedSends(), PlayerUtils.getPing(), TickRate.INSTANCE.getTickRate(), mc.getFps());
+    }
+
+    /** Short or unsendable profiles stay and continue with the next activation. */
+    private void submitBuildProfile() {
+        if (!sendBuildProfile.get() || buildProfile.seconds() < 60 || !APIUtils.canRequest()) return;
+        APIUtils.sendBuildProfile(buildProfile, apiModeSuffix(buildProfileMode).substring(1), changedSpeedSettings());
+        buildProfile = new BuildProfile();
+    }
+
+    /** Speed-relevant settings that differ from their default, plus the active placement and ender chest modes. */
+    private JsonObject changedSpeedSettings() {
+        JsonObject changed = new JsonObject();
+        changed.addProperty("place-mode", packetBuild.mode().name());
+        changed.addProperty("echest-mode", effectiveEChestBreakMode().name());
+        for (Setting<?> setting : List.of(width, height, floor, rotation, doubleMine, mineLookahead, packetBuildLookahead, fastBreak, packetDig,
+            coopMining, checkBehind, cornerBlock, noSwapLoadout, fastRestock, enclosurePlacement, useThmSpeed, highwaySpeed,
+            blocksPerTick, placementsPerTick, adaptiveMining, adaptivePlacements, placeRange, packetBudget, packetBudgetLimit)) {
+            Object value = setting.get();
+            if (!value.equals(setting.getDefaultValue())) changed.addProperty(setting.name, value instanceof Enum<?> option ? option.name() : value.toString());
+        }
+        return changed;
+    }
+
     static String apiModeSuffix(THMSystem.Mode mode) {
         return switch (mode) {
             case HighwayBuilding -> ":pave";
@@ -3464,6 +3517,7 @@ public class HighwayBuilderTHM extends Module {
         packetChoke.clear();
         chokeEnabledLastTick = false;
         if (sessionSummary.get()) printSessionSummary();
+        submitBuildProfile();
         restoreRestockEnclosureOffhand();
         clearRestockPlacementTracking();
         restoreSpeedmineAutoRebreak();
@@ -5699,6 +5753,7 @@ public class HighwayBuilderTHM extends Module {
             blockRateSample = previous.sample(rateNow, mc.player.tickCount, blocksBroken, blocksPlaced);
             if (blockRateSample != previous && blockRateDebug.get()) printBlockRates();
         }
+        tickBuildProfile(rateNow);
         kitbotLastActiveAtMs = System.currentTimeMillis();
         safetyPlacedThisTick = false;
 
@@ -5833,6 +5888,7 @@ public class HighwayBuilderTHM extends Module {
             }
 
             input.stop();
+            profilePhase = shouldPauseForEatingWatchdog ? "Pause.Eat" : "Pause.KillAura";
             tickDebug("idle: paused for eating=%s killAura=%s", shouldPauseForEatingWatchdog, killAuraPauseActive);
             return;
         }
@@ -5852,8 +5908,12 @@ public class HighwayBuilderTHM extends Module {
         refreshCountedForwardStatPositions();
 
         if (mc.player.getY() < start.y - 0.5) setState(State.ReLevel); // don't let the current state keep ticking, switch to re-levelling straight away
-        if (tickKitbotRestockPause()) return;
+        if (tickKitbotRestockPause()) {
+            profilePhase = "Pause.Kitbot";
+            return;
+        }
         if (tickDesyncWiggleProbe()) {
+            profilePhase = "Pause.Desync";
             tickDebug("idle: desync wiggle probe running");
             if (breakTimer > 0) breakTimer--;
             if (placeTimer > 0) placeTimer--;
@@ -5897,6 +5957,7 @@ public class HighwayBuilderTHM extends Module {
             if (count > 0) lastRepairWorkPos = mc.player.blockPosition();
             restockWatchdog.tickAfterState();
         } else {
+            profilePhase = "Pause.Watchdog";
             if (debugLog.get()) tickDebug("idle: restock watchdog owns the tick (restock=%s)", restockTask.activeSummary());
         }
         pruneStalePlaceTrailBehindPlayer();
@@ -6070,7 +6131,7 @@ public class HighwayBuilderTHM extends Module {
             );
         }
 
-        if (sessionSummary.get() && event.packet instanceof ClientboundPlayerPositionPacket) sessionRubberbands.incrementAndGet();
+        if ((sessionSummary.get() || sendBuildProfile.get()) && event.packet instanceof ClientboundPlayerPositionPacket) sessionRubberbands.incrementAndGet();
 
         if (adaptivePlacements.get()) {
             if (event.packet instanceof ClientboundPlayerPositionPacket) pendingRubberbands.incrementAndGet();
@@ -7163,6 +7224,9 @@ public class HighwayBuilderTHM extends Module {
         if (state != previousState) {
             if (state == State.Restock) sessionRestocks++;
             else if (state == State.MineEnderChests) sessionEChestRefills++;
+            if (state == State.Restock && previousState == State.Forward) {
+                buildProfile.count(restockTask.pickaxes ? "RestockPickaxes" : restockTask.food ? "RestockFood" : restockTask.enderChests ? "RestockEChests" : "RestockMaterials");
+            }
         }
         if (previousState == State.MineEnderChests && state != State.MineEnderChests) {
             restoreEChestBreakSpeedIfOwned("echest-exit:" + stateName(state));
@@ -7995,6 +8059,7 @@ public class HighwayBuilderTHM extends Module {
     }
 
     private void handleTpsThrottlePauseTick(boolean stopInput) {
+        profilePhase = "Pause.Tps";
         if (stopInput && input != null) input.stop();
         releaseActiveDoubleMineRuntime(true);
         count = 0;
@@ -10313,6 +10378,7 @@ public class HighwayBuilderTHM extends Module {
             }
 
             retryCount++;
+            b.buildProfile.count("WatchdogRetry");
             recoveryPending = true;
             recoveryStartedAge = b.mc.player.tickCount;
             recoveryReadyAge = 0;
@@ -15201,6 +15267,7 @@ public class HighwayBuilderTHM extends Module {
             // The server's update already turned the ghost into air client-side, so check-behind re-places it.
             case GHOST -> {
                 sessionGhostBlocks++;
+                buildProfile.count("GhostBlock");
                 info("Ghost block behind you, re-placing before moving on.");
             }
             case TIMEOUT -> PacketPlaceTracker.sendProbes(ghostProbe.unanswered(now));
@@ -15387,6 +15454,7 @@ public class HighwayBuilderTHM extends Module {
     }
 
     private void handleForwardSchedulerRecovery() {
+        profilePhase = "Recover";
         mc.player.setXRot(20);
         mc.player.setYRot(dir.yaw);
         input.setState(false, true, false, false, false, false, false);
@@ -15470,19 +15538,43 @@ public class HighwayBuilderTHM extends Module {
         return !repairingBehind && projection < boundary;
     }
 
+    /** Why the active row is still open. */
+    private String forwardWait(ForwardRowSchedule row) {
+        if (!row.mineQueue.isEmpty()) {
+            if (normalMining != null || packetMining != null) return "WaitMine.Break";
+            Set<BlockPos> blocks = row.mineQueue.keySet();
+            if (blocks.stream().anyMatch(pos -> !pendingPacketDigs.contains(pos) && !minedByPartner(pos) && isWithinMineRange(pos))) return "WaitMine.Rate";
+            if (blocks.stream().anyMatch(pendingPacketDigs::contains)) return "WaitMine.Confirm";
+            return blocks.stream().anyMatch(this::minedByPartner) ? "WaitMine.Partner" : "WaitMine.Reach";
+        }
+        boolean confirming = false;
+        for (var queue : List.of(row.placeQueue, row.conflictQueue)) {
+            for (ForwardTask task : queue.values()) {
+                if (packetBuild.enabled() && !PacketPlaceTracker.canSend(task.pos)) confirming = true;
+                else if (canReachForwardPlaceTask(row, task)) {
+                    return PlacementUtils.remainingPlacementPackets(packetBuild.mode()) <= 0 ? "WaitPlace.Budget" : "WaitPlace.Rate";
+                }
+            }
+        }
+        return confirming ? "WaitPlace.Confirm" : "WaitPlace.Reach";
+    }
+
     private void applyForwardSchedulerMovement(ForwardRowSchedule activeRow, boolean repairingBehind) {
         mc.player.setXRot(20);
         mc.player.setYRot(dir.yaw);
 
         if (ghostBlockCheckHold()) {
+            profilePhase = "WaitConfirm";
             input.stop();
             logForwardSchedulerStatus("hold", activeRow, "waiting for server to confirm the row behind", false);
         } else if (canAdvanceForward(repairingBehind, currentForwardProjection(),
             activeRow == null || activeRow.isComplete() ? Double.POSITIVE_INFINITY : activeRow.frontBoundaryProjection)) {
+            profilePhase = "Move";
             logForwardSchedulerStatus("move", activeRow, activeRow == null ? "no active row" : "moving toward boundary", true);
             input.setState(true, false, false, false, false, false, false);
             applyForwardDriftCorrection();
         } else {
+            profilePhase = repairingBehind ? "RepairBehind" : forwardWait(activeRow);
             input.stop();
             logForwardSchedulerStatus("hold", activeRow,
                 repairingBehind ? "repairing reachable blocks behind" : "holding at boundary waiting for row completion", false);
@@ -16104,6 +16196,7 @@ public class HighwayBuilderTHM extends Module {
                     b.mc.player.setXRot(20);
                     if (b.state == Forward) {
                         b.mc.player.setYRot(b.dir.yaw);
+                        b.profilePhase = "Move";
                         b.input.forward(true); // Move
                         b.applyForwardDriftCorrection();
                     }
@@ -16539,6 +16632,7 @@ public class HighwayBuilderTHM extends Module {
                 b.input.stop();
 
                 boolean waiting = timer > 0;
+                b.step(completionDelayStarted ? "Clear" : "Drop");
                 if (waiting) timer--;
                 // The wait lets thrown items clear the blockade spot; fast-restock stops once they visibly have.
                 if (waiting && completionDelayStarted && b.fastRestock.get() && thrownTrashClear(b)) waiting = false;
@@ -16548,6 +16642,7 @@ public class HighwayBuilderTHM extends Module {
                         b.error("Trash routine is stuck holding %s; free an inventory slot.", carried.getHoverName().getString());
                         return;
                     }
+                    b.buildProfile.count("TrashStall");
                     b.warning("Trash routine made no progress; continuing restock.");
                     b.setState(b.lastState);
                     return;
@@ -17005,6 +17100,7 @@ public class HighwayBuilderTHM extends Module {
             @Override
             protected void tick(HighwayBuilderTHM b) {
                 if (stopReason != null) {
+                    b.step("Collect");
                     b.restockTask.refreshSessionProgress();
                     if (b.restockTask.isTargetSatisfied()) {
                         completeAndReturnToAnchor(b, stopReason);
@@ -17017,6 +17113,7 @@ public class HighwayBuilderTHM extends Module {
                             b.restockDebug("MineEnderChests stop timer expired without reaching the session target; ignoring ground obsidian and continuing (remaining=%d).",
                                 b.restockTask.getSession().getRemainingObsidianItems());
                             ignoreGroundObsidian = true;
+                            b.buildProfile.count("ObsidianLost");
                             obsidianAtGroundIgnore = -1;
                             noObsidianSinceAge = -1;
                             stopReason = null;
@@ -17048,6 +17145,7 @@ public class HighwayBuilderTHM extends Module {
 
                 // Move
                 if (moveTimer > 0) {
+                    b.step("Settle");
                     b.mc.player.setYRot(dir.yaw);
                     b.input.stop();
 
@@ -17157,6 +17255,7 @@ public class HighwayBuilderTHM extends Module {
                 }
 
                 if (chestVisible) {
+                    b.step("Break");
                     if (b.mc.gui.screen() instanceof ContainerScreen screen) {
                         // wait for the screen to be properly loaded
                         if (screen.getMenu().containerId != b.syncId) return;
@@ -17175,6 +17274,7 @@ public class HighwayBuilderTHM extends Module {
 
                     // if we don't know what's in your echest, open it quickly while we have one available to check
                     if (!b.skipsEnderChestBankForActiveRestock() && !EChestMemory.isKnown()) {
+                        b.step("Open");
                         b.openRestockContainer(bp);
                         return;
                     }
@@ -17222,6 +17322,7 @@ public class HighwayBuilderTHM extends Module {
                         if ((breakMode == EChestBreakMode.InstantRebreak || breakMode == EChestBreakMode.OnPlace) && primed) {
                             timeout++;
                             if (timeout > 60) {
+                                b.buildProfile.count("EChestTimeout");
                                 b.eChestDebug(
                                     "rebreak-timeout cycle=%d target=%s attempts=%d clientAge=%d sincePlaceMs=%d; clearing prime.",
                                     b.eChestDebugCycle,
@@ -17292,6 +17393,7 @@ public class HighwayBuilderTHM extends Module {
                     }
                 }
                 else if (!blockState.canBeReplaced()) {
+                    b.step("Clear");
                     // Another block took the chest's spot (seen: obsidian); clear it now instead of waiting for the watchdog.
                     boolean keepSign = b.shouldSkipSignBreak(bp, blockState);
                     if (!bp.equals(foreignBlockPos)) {
@@ -17320,6 +17422,7 @@ public class HighwayBuilderTHM extends Module {
                 }
                 else {
                     foreignBlockPos = null;
+                    b.step("Place");
                     // Place ender chest. With offhand-build they sit in the offhand, which the inventory
                     // search never looks at: without this the phase sees none and ends without placing.
                     boolean fromOffhand = b.offhandHoldsEnderChest();
@@ -18615,6 +18718,7 @@ public class HighwayBuilderTHM extends Module {
                 }
 
                 if (delayTimer > 0) {
+                    b.step("Delay");
                     delayTimer--;
                     return;
                 }
@@ -18632,6 +18736,7 @@ public class HighwayBuilderTHM extends Module {
 
                 BlockPos blockPos = pos.getBlockPos();
                 if (b.invalidRestockRecoveryPending) {
+                    b.step("Clear");
                     BlockState obstruction = b.mc.level.getBlockState(blockPos);
                     if (obstruction.canBeReplaced()) {
                         b.setState(MineShulkerBlockade, this);
@@ -18645,10 +18750,12 @@ public class HighwayBuilderTHM extends Module {
                     }
                     return;
                 }
+                if (foodShulkerReturnPending || enderChestShulkerReturnPending) b.step("Return");
                 if (foodShulkerReturnPending && handleFoodShulkerReturn(b, blockPos)) return;
                 if (enderChestShulkerReturnPending && handleEnderChestShulkerReturn(b, blockPos)) return;
 
                 if (indicateStopping && !breakContainer) {
+                    b.step("Stop");
                     if (stopTimer > 0) stopTimer--;
                     else if (transitionToMineEnderChests) b.setState(MineEnderChests);
                     else b.completeRestockTaskAndContinue();
@@ -18721,6 +18828,7 @@ public class HighwayBuilderTHM extends Module {
                     minimumSlots
                 );
 
+                b.step(blockState.canBeReplaced() ? "Place" : b.mc.gui.screen() != null ? "Take" : breakContainer ? "Break" : "Open");
                 switch (blockState.canBeReplaced() ? Blocks.AIR : blockState.getBlock()) {
                     // if we have placed a shulker box there should be items inside we want
                     case ShulkerBoxBlock ignored -> {
@@ -19995,6 +20103,7 @@ public class HighwayBuilderTHM extends Module {
                     mine(b, b.blockPosProvider.getBlockade(true, b.getEffectiveBlockadeType()), true, this, this);
                 }
                 else {
+                    b.step("Wait");
                     stopTimer--;
                     if (stopTimer <= 0) {
                         if (b.invalidRestockRecoveryPending) {

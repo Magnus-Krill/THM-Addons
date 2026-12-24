@@ -32,6 +32,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
+import java.util.zip.GZIPOutputStream;
 
 /**
  * Outbound HTTP that cannot be turned into a backdoor by a compromised API host or a
@@ -105,6 +106,25 @@ public final class TrustedHttp {
             return false;
         }
         return send("POST", url, kind, "application/json", body, MAX_JSON_BYTES, bearerToken) != null;
+    }
+
+    /** Same guarantees as {@link #postJson}, sent gzip-compressed. */
+    public static boolean postGzip(String url, String json, Kind kind, String bearerToken) {
+        byte[] body = json.getBytes(StandardCharsets.UTF_8);
+        // Scan before compressing hides the text.
+        if (!allowOutboundPost(kind, body)) return false;
+        if (body.length > MAX_JSON_BYTES) {
+            LOG.warn("Refusing oversized JSON POST ({} bytes)", body.length);
+            return false;
+        }
+        var packed = new ByteArrayOutputStream();
+        try (var gzip = new GZIPOutputStream(packed)) {
+            gzip.write(body);
+        } catch (IOException e) {
+            LOG.warn("Could not compress a POST body: {}", e.getMessage());
+            return false;
+        }
+        return send("POST", url, kind, "application/gzip", packed.toByteArray(), MAX_JSON_BYTES, bearerToken) != null;
     }
 
     /** Same guarantees as {@link #postJson}, for a body that isn't JSON (multipart uploads). */

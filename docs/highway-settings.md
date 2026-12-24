@@ -239,9 +239,9 @@ migrate in module configs, Highway Profiles and custom presets.
 
 | Setting | Default / Options | What to change it for |
 | --- | --- | --- |
-| `kitbot-update-on-finish` | `true` | Updates the main highway (or its border-started home toward spawn) or saves official loop progress when building stops. |
-| `kitbot-periodic-update` | `true` | Updates the main highway (or its border-started home toward spawn) or checkpoints official loop progress while building. |
-| `kitbot-update-interval-minutes` | `30`, range `30-60` | Minutes between automatic updates (minimum 30 so KitBot1 is not flooded). Changing it restarts the countdown unless an update is pending. The countdown uses real time and survives relogs; it only starts fresh after the builder was inactive for more than 10 minutes. |
+| `update-interval-minutes` | `30`, range `30-60` | Minutes between automatic updates (minimum 30 so KitBot1 is not flooded). Changing it restarts the countdown unless an update is pending. The countdown uses real time and survives relogs; it only starts fresh after the builder was inactive for more than 10 minutes. |
+
+**Find free highway** in the builder screen (or the `highway-coordinator` module) uses your THM profile: the paving profile finds a highway to pave, the digging profile one to dig. It stops a running builder and lets its update finish, asks KitBot1 for the least advanced main highway nobody works on, teleports, travels to the real end with Highway Traveler and starts building there. Press the button again to cancel.
 
 Main-road updates share KitBot Frontend's request window with kit orders and require a main axis or diagonal. Building toward spawn updates the border-started home, such as `backE`.
 The add-on detects approved Nether rings and diamonds from your building position and direction.
@@ -447,8 +447,25 @@ The **API Token** field sits above **Send Status** and the proof-of-work toggle.
 | `auto-screenshot-statistics` | `false` | `print-statistics` is on | Captures chat or disconnect statistics after rendering. |
 | `Send-Status` | `true` | Always | Sends build mode, direction, and measured official loop progress every five minutes. |
 | `sends-statistics(API)` | `false` | Always | Submits proof of work when HighwayBuilder stops. |
+| `send-build-profile` | `true` | Always | Sends a time breakdown to the THM API when the builder stops, and hourly while it runs. |
 | `sends-statistics(Webhook)` | `false` | `print-statistics` is on | Sends HighwayBuilder statistics to a webhook when the module disables. |
 | `webhook` | `MyWebhookInHere` | `print-statistics` and `sends-statistics(Webhook)` are on | Webhook URL used for statistics delivery. |
+
+`send-build-profile` helps find what slows the builder down. A compressed report of about half a kilobyte holds:
+
+- Addon version, commit, Minecraft version and pave or dig mode.
+- Build seconds, distance, blocks placed and broken, placement packets sent, and rubberbands.
+- Average ping, TPS and FPS.
+- Per phase: the share of time in permille, how often it ran, and its longest run in tenths of a second.
+- Setbacks such as ender chest timeouts, and restocks by kind.
+- Speed-relevant settings changed from their default.
+
+`Move` is unhindered walking. `WaitMine` and `WaitPlace` are holds at an unfinished row, split by cause: `Confirm` waits for
+the server, `Budget` for the packet limit, `Reach` for range, `Break` for a slow block, `Partner` for a co-op partner and `Rate` for the configured rate.
+Restock phases are split into steps such as `Restock.Take`.
+
+Reports contain no name, road or coordinates; your API token only authorizes the upload. Builds under a minute are not sent,
+and only survival builds on 6b6t count.
 
 Proof screenshots wait for two completed visible frames. Disconnect captures wait up to 30 seconds
 for the matching reason and statistics screen, with loading overlays cleared. Chat captures wait

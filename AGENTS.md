@@ -158,6 +158,8 @@ addon-specific settings screen — don't confuse the two when adding a new modul
 
 **Highway restock placement:** Use normal placement for containers. Inventory's `enclosure-placement` defaults to Pace and uses the remaining shared packet budget. Normal places one block per tick. Confirm each target separately and retry in the selected mode. OnPlace's default-on `predict-rebreak` predicts air inside the sent STOP's sequence while server air updates stay fresh.
 
+**Highway build profile:** Default-on `send-build-profile` posts a gzip `BuildProfile` to `/build-profiles` on stop and hourly. `tickBuildProfile` credits real time to `profilePhase`, which the previous tick set through `step`, `forwardWait` or a pause, and falls back to the state name. `BuildProfile.count` records setbacks. Name new steps so a slow phase explains itself without debug logs. Keep names, roads and coordinates out; labels allow only letters, digits, `.`, `-` and `_`, up to 32 characters, since the API rejects others. `changedSpeedSettings` is an allowlist; never add text settings such as the webhook.
+
 **Highway packet budget:** The General toggle alone controls budgeting. Reset it before tick early
 returns and initialize it before double mining. Fast Packet Build uses the allowance actually
 left after mining, independently of Experimental. Preserve pending-target duplicate protection.

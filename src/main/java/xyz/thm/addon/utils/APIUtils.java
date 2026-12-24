@@ -19,6 +19,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import meteordevelopment.meteorclient.MeteorClient;
+import net.minecraft.SharedConstants;
 import xyz.thm.addon.THMAddon;
 import xyz.thm.addon.system.THMSystem;
 
@@ -35,6 +36,7 @@ public class APIUtils {
     private static final String API_ORIGIN = "https://api.highwaymen.cc";
     private static final String MEMBERS_URL = API_ORIGIN + "/users";
     private static final String HIGHWAY_REPORT_URL = API_ORIGIN + "/";
+    private static final String BUILD_PROFILE_URL = API_ORIGIN + "/build-profiles";
     private static final String HIGHWAY_STATUS_URL = API_ORIGIN + "/status";
     private static final String HIGHWAY_LENGTHS_URL = API_ORIGIN + "/highway-lengths";
     private static final String CAPE_LIST_URL = API_ORIGIN + "/cape/";
@@ -192,6 +194,11 @@ public class APIUtils {
 
     public static void sendStatistics(String message) {
         apiPost("statistics", HIGHWAY_REPORT_URL, jsonMessage("report", message + ":v" + THMAddon.VERSION));
+    }
+
+    public static void sendBuildProfile(BuildProfile profile, String mode, JsonObject settings) {
+        String json = profile.toJson(THMAddon.VERSION, AddonUpdater.currentCommit(), SharedConstants.getCurrentVersion().name(), mode, settings).toString();
+        if (canRequest()) THMUtils.async("build-profile", () -> TrustedHttp.postGzip(BUILD_PROFILE_URL, json, TrustedHttp.Kind.API, apiToken()));
     }
 
     // Discord webhook URL, supplied by the player at runtime - never attach our API token to it.

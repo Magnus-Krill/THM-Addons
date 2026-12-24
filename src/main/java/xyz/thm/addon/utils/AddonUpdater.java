@@ -351,7 +351,7 @@ public final class AddonUpdater {
         return value;
     }
 
-    private static String currentCommit() {
+    static String currentCommit() {
         return FabricLoader.getInstance().getModContainer(THMAddon.MOD_ID).orElseThrow()
             .getMetadata().getCustomValue("github:sha").getAsString().trim();
     }
