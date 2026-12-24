@@ -17,6 +17,7 @@ package xyz.thm.addon;
 import com.google.gson.JsonParser;
 import net.minecraft.DetectedVersion;
 import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -48,7 +49,7 @@ class MinecraftStartupTest {
     @Execution(ExecutionMode.CONCURRENT)
     @ParameterizedTest(name = "{0}, Patchy present: {1}")
     @CsvSource({"OpenGL, true", "OpenGL, false", "Vulkan, true", "Vulkan, false"})
-    void reachesTheMainMenuAndClosesAfterOneSecond(String backend, boolean withPatchy) throws Exception {
+    void reachesTheMainMenuAndClosesAfterOneSecond(String backend, boolean withPatchy, @TempDir Path natives) throws Exception {
         Path launch = Path.of(System.getProperty("thm.startup.command"));
         Path run = Files.createTempDirectory(launch.getParent(), "run-");
         Path log = run.resolve("console.log");
@@ -61,6 +62,8 @@ class MinecraftStartupTest {
             preferredGraphicsBackend:"%s"
             """.formatted(OPTIONS_VERSION, backend.toLowerCase(Locale.ROOT)));
         var command = new ArrayList<>(Files.readAllLines(launch));
+        // In LWJGL's shared default folder, parallel clients overwrite libraries another one has loaded.
+        command.add(1, "-Dorg.lwjgl.system.SharedLibraryExtractPath=" + natives);
         String catppuccin = System.getenv("THM_TEST_CATPPUCCIN_JAR");
         if (catppuccin != null && !catppuccin.isBlank()) {
             Path addon = Path.of(catppuccin).toAbsolutePath();
