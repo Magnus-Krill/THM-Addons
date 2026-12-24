@@ -20,8 +20,25 @@ import xyz.thm.addon.modules.KitbotFrontend;
 import xyz.thm.addon.utils.server.OnlinePlayers;
 
 import java.util.*;
+import java.util.regex.Pattern;
 
 public final class KitbotChatCommandParser {
+    private static final Pattern QUEUED_REPLY = Pattern.compile("you have been added to the queue|Queued (?:your order|send to \\w+) \\(position \\d+\\)");
+
+    private static final Pattern WHISPER_SENDER = Pattern.compile("^(?:\\[[^\\]»]*\\]\\s*)*(\\w+) whispers: ");
+
+    /** True for public chat and for whispers from anyone but KitBot, which could copy its replies. */
+    public static boolean isFromOtherPlayer(String message) {
+        if (message.contains("»")) return true;
+        var sender = WHISPER_SENDER.matcher(message);
+        return sender.find() && !sender.group(1).equals(KitbotFrontend.KITBOT_NAME);
+    }
+
+    /** True when KitBot will run the request later because other work comes first. */
+    public static boolean isQueuedReply(String message) {
+        return QUEUED_REPLY.matcher(message).find();
+    }
+
     private static final List<String> COMMANDS = List.of("goto", "update", "kit", "send", "token", "claim");
     private static final List<String> LOOP_UPDATES = List.of(
         "ringroad", "diamond", "dug/ringroad", "dug/diamond", "pave/ringroad", "pave/diamond");

@@ -38,6 +38,9 @@ import java.util.regex.Pattern;
 public class KitbotFrontend extends Module {
     public static final String KITBOT_NAME = "KitBot1";
     private static final long REQUEST_WINDOW_MS = 100_000L;
+    private static final long QUEUED_WINDOW_MS = 15 * 60_000L;
+    // KitBot takes the next order from a player after ten seconds.
+    private static final long FINISHED_WINDOW_MS = 10_000L;
     private static final long GOTO_TPA_DELAY_MS = 500L;
     private static final int KITBOT_NEARBY_TICKS_REQUIRED = 20;
     private static final double KITBOT_NEARBY_DISTANCE = 30.0;
@@ -168,13 +171,24 @@ public class KitbotFrontend extends Module {
     public static boolean sendUpdate(String highway) {
         String home = KitbotKitCatalog.findHighway(highway);
         if (home == null) return false;
-        return RUNTIME.submit(ManagedRequest.directional(KitbotChatCommandParser.CommandType.Update, Mode.Update, home, true), RequestOrigin.API, false);
+        // "auto" keeps KitBot from moving a home back when staff repair behind it.
+        return RUNTIME.submit(ManagedRequest.directional(KitbotChatCommandParser.CommandType.Update, Mode.Update, home + " auto", true), RequestOrigin.API, false);
     }
 
     public static boolean sendGoto(String highway) {
         String home = KitbotKitCatalog.findHighway(highway);
         if (home == null) return false;
         return RUNTIME.submit(ManagedRequest.directional(KitbotChatCommandParser.CommandType.Goto, Mode.Goto, home, true), RequestOrigin.API, false);
+    }
+
+    /** Asks KitBot to pick a main highway nobody works on and teleport there. */
+    public static boolean sendGotoFree(boolean digging) {
+        return RUNTIME.submit(ManagedRequest.directional(KitbotChatCommandParser.CommandType.Goto, Mode.Goto, digging ? "dugfree" : "free", true), RequestOrigin.API, false);
+    }
+
+    /** Drops a pending teleport request, so a late arrival no longer sends /tpa. */
+    public static void cancelGoto() {
+        RUNTIME.cancelGoto();
     }
 
     public static boolean kitOrder(KitName kit, int amount) {
@@ -424,7 +438,6 @@ public class KitbotFrontend extends Module {
         private static final Pattern UPDATE_REQUESTED_PATTERN = Pattern.compile("You have requested an update for .* sending tpa", Pattern.CASE_INSENSITIVE);
         private static final Pattern UPDATE_HIGHWAY_REQUESTED_PATTERN = Pattern.compile("You have requested an update for highway .* sending tpa", Pattern.CASE_INSENSITIVE);
         private static final Pattern UPDATE_WRONG_DIRECTION_PATTERN = Pattern.compile("Update rejected! You are at .* doesn't match your request for .*", Pattern.CASE_INSENSITIVE);
-        private static final Pattern UPDATE_DISTANCE_PATTERN = Pattern.compile("Update rejected! New position is .* Max jump is 100k\\.", Pattern.CASE_INSENSITIVE);
         private static final Pattern UPDATE_SUCCESS_PATTERN = Pattern.compile("Highway .* updated");
         private static final Pattern GOTO_GOING_PATTERN = Pattern.compile("Going to highway .* please wait to teleport", Pattern.CASE_INSENSITIVE);
         // The event has no sender, so the whole line must be KitBot's whisper; only bracketed head/timestamp tags may precede it.
@@ -586,7 +599,7 @@ public class KitbotFrontend extends Module {
         @EventHandler
         private void onMessage(ReceiveMessageEvent event) {
             String message = event.getMessage().getString();
-            if (message == null || message.isBlank()) return;
+            if (message == null || message.isBlank() || KitbotChatCommandParser.isFromOtherPlayer(message)) return;
 
             PendingActions actions = null;
             synchronized (lock) {
@@ -598,7 +611,9 @@ public class KitbotFrontend extends Module {
                     // The bot drops the request; keep the window until the cooldown ends so the retry is not rejected again.
                     windowEndsAtMs = now + Long.parseLong(cooldown.group(1)) * 1000L;
                     actions = failureActionsLocked(FailureReason.Cooldown, message, "KitBot is on cooldown for " + cooldown.group(1) + "s.", now);
-                } else if (message.contains("Bot is busy, you have been added to the queue")) {
+                } else if (KitbotChatCommandParser.isQueuedReply(message)) {
+                    // Every message that shows KitBot started the request puts the normal window back.
+                    windowEndsAtMs = now + QUEUED_WINDOW_MS;
                     actions = new PendingActions(progressLocked(message, now), null, null, null);
                 } else {
                     actions = switch (activeRequest.mode) {
@@ -617,6 +632,7 @@ public class KitbotFrontend extends Module {
 
         private PendingActions handleKitMessageLocked(String message, long now) {
             if (message.contains(KITBOT_NAME + " wants to teleport to you")) {
+                windowEndsAtMs = now + REQUEST_WINDOW_MS;
                 LifecycleEvent progressEvent = progressLocked("Accepted KitBot teleport request for kit order.", now);
                 String command = activeRequest.autoTransport ? "/tpy " + KITBOT_NAME : null;
                 String info = activeRequest.autoTransport ? "Accepted KitBot1 teleport request." : null;
@@ -630,6 +646,7 @@ public class KitbotFrontend extends Module {
                 return failureActionsLocked(FailureReason.UnableToFulfill, message, "KitBot could not fulfill that kit request.", now);
             }
             if (message.contains("Bot has your kits, sending a teleport")) {
+                windowEndsAtMs = now + REQUEST_WINDOW_MS;
                 return new PendingActions(progressLocked(message, now), null, null, null);
             }
             if (message.contains("Oops, looks like you didnt accept your teleport in time. Report issues at")) {
@@ -662,6 +679,7 @@ public class KitbotFrontend extends Module {
 
         private PendingActions handleUpdateMessageLocked(String message, long now) {
             if (message.contains(KITBOT_NAME + " wants to teleport to you")) {
+                windowEndsAtMs = now + REQUEST_WINDOW_MS;
                 LifecycleEvent progressEvent = progressLocked("Accepted KitBot teleport request for update.", now);
                 String command = activeRequest.autoTransport ? "/tpy " + KITBOT_NAME : null;
                 String info = activeRequest.autoTransport ? "Accepted KitBot1 teleport request." : null;
@@ -676,6 +694,7 @@ public class KitbotFrontend extends Module {
             }
             if (UPDATE_REQUESTED_PATTERN.matcher(message).find() || UPDATE_HIGHWAY_REQUESTED_PATTERN.matcher(message).find()
                 || message.contains("You have requested a highway update, sending tpa")) {
+                windowEndsAtMs = now + REQUEST_WINDOW_MS;
                 return new PendingActions(progressLocked(message, now), null, null, null);
             }
             if (message.contains("Teleport failed or timed out")) {
@@ -690,8 +709,9 @@ public class KitbotFrontend extends Module {
             if (UPDATE_WRONG_DIRECTION_PATTERN.matcher(message).find()) {
                 return failureActionsLocked(FailureReason.GenericError, message, "You are trying to update the wrong highway direction.", now);
             }
-            if (UPDATE_DISTANCE_PATTERN.matcher(message).find()) {
-                return failureActionsLocked(FailureReason.PermissionDenied, message, "That update is too far from the last point. Contact Highwayman or above.", now);
+            if (message.contains("Update rejected!") || message.contains("rank or above to update")
+                || message.contains("This location is locked to staff.")) {
+                return failureActionsLocked(FailureReason.PermissionDenied, message, "KitBot rejected the highway update.", now);
             }
             if (activeRequest.direction == null) {
                 if (message.contains("This progress is already on the map.")
@@ -715,7 +735,14 @@ public class KitbotFrontend extends Module {
 
         private PendingActions handleGotoMessageLocked(String message, long now) {
             if (GOTO_GOING_PATTERN.matcher(message).find()) {
+                windowEndsAtMs = now + REQUEST_WINDOW_MS;
                 return new PendingActions(progressLocked(message, now), null, null, null);
+            }
+            if (message.contains("No free highway to ")) {
+                return failureActionsLocked(FailureReason.GenericError, message, "KitBot found no free highway for your profile.", now);
+            }
+            if (message.contains("Bot returned to the stash.") || message.contains("the bot ended up somewhere else")) {
+                return failureActionsLocked(FailureReason.TransportFailure, message, "KitBot did not reach that highway.", now);
             }
             if (message.contains("Failed to teleport to highway")) {
                 return failureActionsLocked(FailureReason.TransportFailure, message, "KitBot failed to teleport to that highway.", now);
@@ -740,6 +767,15 @@ public class KitbotFrontend extends Module {
         }
 
         private PendingActions handleSendMessageLocked(String message, long now) {
+            if (message.contains("Successfully sent kits to ")) {
+                return new PendingActions(succeedLocked(message, now), null, null, null);
+            }
+            if (message.contains(" didnt accept the teleport in time")) {
+                return failureActionsLocked(FailureReason.TransportFailure, message, "The player did not accept KitBot's teleport.", now);
+            }
+            if (message.contains("Unable to fulfill send order")) {
+                return failureActionsLocked(FailureReason.UnableToFulfill, message, "KitBot could not fulfill that send request.", now);
+            }
             if (message.contains("Order cancelled: Insufficient tokens.")) {
                 return failureActionsLocked(FailureReason.InsufficientTokens, message, "KitBot cancelled the send order because you do not have enough tokens.", now);
             }
@@ -785,6 +821,15 @@ public class KitbotFrontend extends Module {
             return null;
         }
 
+        private void cancelGoto() {
+            synchronized (lock) {
+                if (activeRequest == null || activeRequest.mode != Mode.Goto) return;
+                // The window stays, so a new request cannot take the late reply for its own.
+                clearAttemptLocalLocked();
+                windowEndsAtMs = Math.min(windowEndsAtMs, System.currentTimeMillis() + REQUEST_WINDOW_MS);
+            }
+        }
+
         private void expireWindowIfNeeded(long now) {
             LifecycleEvent firstEvent = null;
             LifecycleEvent secondEvent = null;
@@ -823,11 +868,13 @@ public class KitbotFrontend extends Module {
 
         private LifecycleEvent succeedLocked(String detail, long now) {
             clearAttemptLocalLocked();
+            windowEndsAtMs = Math.min(windowEndsAtMs, now + FINISHED_WINDOW_MS);
             return setStateLocked(LifecycleState.Succeeded, null, detail, now);
         }
 
         private LifecycleEvent failLocked(FailureReason reason, String detail, long now) {
             clearAttemptLocalLocked();
+            if (reason != FailureReason.Cooldown) windowEndsAtMs = Math.min(windowEndsAtMs, now + FINISHED_WINDOW_MS);
             return setStateLocked(LifecycleState.Failed, reason, detail, now);
         }
 
