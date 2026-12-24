@@ -38,6 +38,7 @@ import java.util.regex.Pattern;
 public class KitbotFrontend extends Module {
     public static final String KITBOT_NAME = "KitBot1";
     private static final long REQUEST_WINDOW_MS = 100_000L;
+    private static final long ACCEPT_RETRY_MS = 3_000L;
     private static final long QUEUED_WINDOW_MS = 15 * 60_000L;
     // KitBot takes the next order from a player after ten seconds.
     private static final long FINISHED_WINDOW_MS = 10_000L;
@@ -457,6 +458,9 @@ public class KitbotFrontend extends Module {
         // KitBot still runs a cancelled goto; a new one would take its reply.
         private long cancelledGotoUntilMs;
         private long pendingGotoTpaAtMs;
+        // The server silently drops a /tpy sent right after another command.
+        private long acceptRetryAtMs;
+        private int acceptRetries;
         private boolean manualDisplayAttached;
         private boolean kitMustLeaveBeforeProof;
         private int kitNearbyTicks;
@@ -542,6 +546,7 @@ public class KitbotFrontend extends Module {
                     windowStartedAtMs = now;
                     windowEndsAtMs = now + REQUEST_WINDOW_MS;
                     pendingGotoTpaAtMs = 0L;
+                    acceptRetryAtMs = 0L;
                     manualDisplayAttached = origin == RequestOrigin.MANUAL && attachManualDisplay;
                     initializeKitProofLocked();
                     sentEvent = setStateLocked(LifecycleState.OrderSent, null, request.commandString(), now);
@@ -573,7 +578,10 @@ public class KitbotFrontend extends Module {
             synchronized (lock) {
                 if (activeRequest == null) return;
 
-                if (pendingGotoTpaAtMs > 0L && now >= pendingGotoTpaAtMs && activeRequest.mode == Mode.Goto) {
+                if (acceptRetryAtMs > 0L && now >= acceptRetryAtMs) {
+                    acceptRetryAtMs = --acceptRetries > 0 ? now + ACCEPT_RETRY_MS : 0L;
+                    actions = new PendingActions(null, "/tpy " + KITBOT_NAME, null, null);
+                } else if (pendingGotoTpaAtMs > 0L && now >= pendingGotoTpaAtMs && activeRequest.mode == Mode.Goto) {
                     pendingGotoTpaAtMs = 0L;
                     LifecycleEvent successEvent = succeedLocked("Bot has arrived at highway and TPA was sent.", now);
                     actions = new PendingActions(successEvent, "/tpa " + KITBOT_NAME, "TPA has been sent to KitBot1.", null);
@@ -607,6 +615,7 @@ public class KitbotFrontend extends Module {
             synchronized (lock) {
                 if (activeRequest == null) return;
                 long now = System.currentTimeMillis();
+                if (message.startsWith("Request from ") && message.contains(KITBOT_NAME + " accepted")) acceptRetryAtMs = 0L;
 
                 Matcher cooldown = COOLDOWN_PATTERN.matcher(message);
                 if (cooldown.matches()) {
@@ -632,11 +641,18 @@ public class KitbotFrontend extends Module {
             runPendingActions(actions);
         }
 
+        private void scheduleAcceptRetryLocked(long now) {
+            if (!activeRequest.autoTransport) return;
+            acceptRetries = 3;
+            acceptRetryAtMs = now + ACCEPT_RETRY_MS;
+        }
+
         private PendingActions handleKitMessageLocked(String message, long now) {
             if (message.contains(KITBOT_NAME + " wants to teleport to you")) {
                 windowEndsAtMs = now + REQUEST_WINDOW_MS;
                 LifecycleEvent progressEvent = progressLocked("Accepted KitBot teleport request for kit order.", now);
                 String command = activeRequest.autoTransport ? "/tpy " + KITBOT_NAME : null;
+                scheduleAcceptRetryLocked(now);
                 String info = activeRequest.autoTransport ? "Accepted KitBot1 teleport request." : null;
                 return new PendingActions(progressEvent, command, info, null);
             }
@@ -684,6 +700,7 @@ public class KitbotFrontend extends Module {
                 windowEndsAtMs = now + REQUEST_WINDOW_MS;
                 LifecycleEvent progressEvent = progressLocked("Accepted KitBot teleport request for update.", now);
                 String command = activeRequest.autoTransport ? "/tpy " + KITBOT_NAME : null;
+                scheduleAcceptRetryLocked(now);
                 String info = activeRequest.autoTransport ? "Accepted KitBot1 teleport request." : null;
                 return new PendingActions(progressEvent, command, info, null);
             }
