@@ -379,7 +379,11 @@ The title window's `window-style` defaults to THM, picks any registered GUI them
   them for any multi-block render instead of a box-per-position loop. `renderBlockFaded` and
   `renderBackground2D` reuse a scratch `Color` — never allocate a `Color`/`SettingColor` per block
   per frame in a render handler. For sets of hundreds of blocks, keep a `CachedMesh`: it holds the
-  mesh in GPU buffers and rebuilds only when its content key changes. Close it on deactivate.
+  mesh in GPU buffers and rebuilds only when its content key changes. `renderTicked` rebuilds once per
+  client tick, for renders that check block states. Close it on deactivate.
+  THM renders collect in one frame batch that `drawFrame` draws in a single pass after every render handler.
+  `utils/render/WorldRenderer` emits lines as instances for `Pipelines.LINES` (`shaders/world`), which
+  anti-aliases them on both backends; `line-width` in the THM tab sets the thickness. Block sets join their edges into long lines.
 - `RenderUtilsTHM.Pipelines` — the only place that builds a `RenderPipeline`. `drawFullscreen` runs the
   fullscreen passes and `withoutDepth` derives the see-through entity variants.
 - `utils/render/GhostRenderer` — entities with their real model and skin. `submit()` draws them in

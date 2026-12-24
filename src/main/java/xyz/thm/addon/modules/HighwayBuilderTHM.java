@@ -1480,7 +1480,7 @@ public class HighwayBuilderTHM extends Module {
     private final LongOpenHashSet reachBehindRender = new LongOpenHashSet();
     private static final Color REACH_ALL_SIDE = new Color(255, 255, 255, 12), REACH_ALL_LINE = new Color(255, 255, 255, 90);
     private final LongOpenHashSet reachAllRender = new LongOpenHashSet();
-    private final RenderUtilsTHM.CachedMesh reachAllMesh = new RenderUtilsTHM.CachedMesh();
+    private final RenderUtilsTHM.CachedMesh renderMesh = new RenderUtilsTHM.CachedMesh();
 
     private final Setting<Boolean> forwardSchedulerDebugLog = sgDebugging.add(new BoolSetting.Builder()
         .name("forward-scheduler-debug")
@@ -3454,7 +3454,7 @@ public class HighwayBuilderTHM extends Module {
     @Override
     public void onDeactivate() {
         catchUpTickPacer.clear();
-        reachAllMesh.close();
+        renderMesh.close();
         boolean restockingAtStop = kitbotRestockBusy();
         initialAlignmentTarget = null;
         initialAlignmentLevel = null;
@@ -6542,7 +6542,7 @@ public class HighwayBuilderTHM extends Module {
         return !task.type.isBehind() && mc.level.hasChunk(task.pos.getX() >> 4, task.pos.getZ() >> 4);
     }
 
-    private void renderFuturePath(Render3DEvent event) {
+    private void renderFuturePathLine(Render3DEvent event) {
         Vec3 start = mc.player.getPosition(event.tickDelta);
         double projection = projectedForwardCoordinate(start.x, start.z);
         if (Double.isFinite(futurePathEnd) && projection < futurePathEnd) {
@@ -6551,19 +6551,28 @@ public class HighwayBuilderTHM extends Module {
             RenderUtilsTHM.renderLine(event, start.x, y, start.z,
                 start.x + dir.offsetX * steps, y, start.z + dir.offsetZ * steps, FUTURE_PATH_LINE);
         }
-        RenderUtilsTHM.renderBlockSet(event, futurePlaceRender, renderPlaceSideColor.get(), renderPlaceLineColor.get(), ShapeMode.Sides);
-        RenderUtilsTHM.renderBlockSet(event, futureMineRender, renderMineSideColor.get(), renderMineLineColor.get(), ShapeMode.Lines);
+    }
+
+    private boolean showsFuturePath() {
+        return renderFuturePath.get() && isForwardSchedulerTick() && !forwardSchedulerRuntime.backstepping
+            && futurePathLevel == mc.level;
     }
 
     @EventHandler
     private void onRender3D(Render3DEvent event) {
         if (suspended || blockPosProvider == null || mc.player == null || mc.level == null) return;
 
+        renderMesh.renderTicked(event, this::renderBlocks);
+        // Follows the player between ticks, so it can't live in the mesh.
+        if (showsFuturePath()) renderFuturePathLine(event);
+    }
+
+    private void renderBlocks(Render3DEvent event) {
         if (renderReachDebug.get() && dir != null) renderReachDebug(event);
 
-        if (renderFuturePath.get() && isForwardSchedulerTick() && !forwardSchedulerRuntime.backstepping
-            && futurePathLevel == mc.level) {
-            renderFuturePath(event);
+        if (showsFuturePath()) {
+            RenderUtilsTHM.renderBlockSet(event, futurePlaceRender, renderPlaceSideColor.get(), renderPlaceLineColor.get(), ShapeMode.Sides);
+            RenderUtilsTHM.renderBlockSet(event, futureMineRender, renderMineSideColor.get(), renderMineLineColor.get(), ShapeMode.Lines);
             return;
         }
 
@@ -14983,7 +14992,7 @@ public class HighwayBuilderTHM extends Module {
             }
         }
 
-        reachAllMesh.renderBlockSet(event, reachAllRender, REACH_ALL_SIDE, REACH_ALL_LINE, ShapeMode.Both);
+        RenderUtilsTHM.renderBlockSet(event, reachAllRender, REACH_ALL_SIDE, REACH_ALL_LINE, ShapeMode.Both);
         RenderUtilsTHM.renderBlockSet(event, reachAheadRender, REACH_AHEAD_SIDE, REACH_AHEAD_LINE, ShapeMode.Both);
         RenderUtilsTHM.renderBlockSet(event, reachBehindRender, REACH_BEHIND_SIDE, REACH_BEHIND_LINE, ShapeMode.Both);
     }

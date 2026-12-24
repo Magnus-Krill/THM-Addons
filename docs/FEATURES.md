@@ -91,6 +91,8 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - `totem-pop-hud` — Shows how many totems of undying you've popped, like an item count.
 - `player-list-hud` — Lists players in render distance, with configurable ping/distance/hp/armor/totem columns.
 - `packets-hud` — Sent, received and total packets per second or per tick, with separate sent/received packet filters.
+- `fps-hud` — FPS timed from every single frame, without smoothing. `average` counts the last second instead; `update-delay` limits updates in milliseconds.
+- Meteor's HUD settings have `update-delay`, which sets the update delay of all text elements at once.
 
 ## Keybinds
 - `B` — Emote wheel. Hold it, point at an emote and release, or tap it and click. Scroll for more pages. Rebind it under Options → Controls → THM Addons.
@@ -110,6 +112,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - **Join 6b6t** below Options and Quit Game uses the first saved 6b6t address or falls back to `6b6t.org`. Toggle it in **THM Menu → Join 6b6t Button**.
 - **Anti-bot verification**: the 6b6t anti-bot disconnect screen gets an always-on "Open verification link" button (adapted from Powie69's 6Bees).
 - THM capes use Minecraft's normal cape renderer.
+- THM world lines are anti-aliased; set their thickness with `line-width` in the THM tab under THM Rendering.
 - The THM tab shows the cracked-account password only for offline UUIDs; hiding it preserves its saved value.
 - Custom THM categories: `THM Highway` and `THM PVP`.
 - Disconnect button on the vanilla "Loading terrain" screen, which otherwise has no way out when it hangs.

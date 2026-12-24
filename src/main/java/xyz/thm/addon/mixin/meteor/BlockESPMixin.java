@@ -17,7 +17,6 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
-import meteordevelopment.meteorclient.renderer.Renderer3D;
 import meteordevelopment.meteorclient.settings.Setting;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.systems.modules.render.blockesp.BlockESP;
@@ -133,18 +132,9 @@ public abstract class BlockESPMixin {
                 if (chunk.size() == 0) continue;
 
                 RenderUtilsTHM.CachedMesh mesh = thm$meshes.computeIfAbsent(entry.getLongKey(), _ -> new RenderUtilsTHM.CachedMesh());
-                long key = thm$chunkKey(chunk) ^ configKey;
-                if (!mesh.isCurrent(key)) {
-                    // ESPBlock draws into event.renderer, so point it at the mesh while rebuilding.
-                    Renderer3D renderer = event.renderer;
-                    event.renderer = mesh.rebuild(event, key);
-                    try {
-                        for (ESPBlock block : chunk.blocks.values()) block.render(event);
-                    } finally {
-                        event.renderer = renderer;
-                    }
-                }
-                mesh.draw(event);
+                mesh.render(event, thm$chunkKey(chunk) ^ configKey, e -> {
+                    for (ESPBlock block : chunk.blocks.values()) block.render(e);
+                });
             }
 
             thm$meshes.long2ObjectEntrySet().removeIf(entry -> {

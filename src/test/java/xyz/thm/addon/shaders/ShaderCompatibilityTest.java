@@ -143,6 +143,8 @@ class ShaderCompatibilityTest {
             }
             assertTrue(programs.size() > before, "No shaders discovered in shaders/" + folder);
         }
+        programs.add(new Program("world/lines", resource("/assets/thm-addon/shaders/world/lines.vsh"),
+            resource("/assets/thm-addon/shaders/world/lines.fsh")));
         return programs;
     }
 

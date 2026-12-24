@@ -14,33 +14,44 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.utils;
 
+import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
+import com.mojang.renderpearl.api.pipeline.IndexType;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import it.unimi.dsi.fastutil.HashCommon;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
-import meteordevelopment.meteorclient.renderer.MeshRenderer;
+import meteordevelopment.meteorclient.renderer.MeshUniforms;
 import meteordevelopment.meteorclient.renderer.MeteorRenderPipelines;
 import meteordevelopment.meteorclient.renderer.Renderer2D;
 import meteordevelopment.meteorclient.renderer.Renderer3D;
 import meteordevelopment.meteorclient.renderer.ShapeMode;
 import meteordevelopment.meteorclient.systems.modules.render.blockesp.ESPBlockData;
+import meteordevelopment.meteorclient.utils.render.RenderUtils;
 import meteordevelopment.meteorclient.utils.render.color.Color;
 import meteordevelopment.meteorclient.utils.world.Dir;
+import meteordevelopment.orbit.EventHandler;
+import meteordevelopment.orbit.EventPriority;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.oit.OitPipelineSet;
 import net.minecraft.core.BlockPos;
@@ -54,10 +65,17 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.NotNull;
 import org.joml.Matrix4f;
+import org.lwjgl.system.MemoryStack;
+import xyz.thm.addon.system.THMSystem;
+import xyz.thm.addon.utils.render.WorldRenderer;
 
+import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 import static meteordevelopment.meteorclient.MeteorClient.mc;
@@ -81,6 +99,7 @@ public class RenderUtilsTHM {
 
     // Direction.values() hands out a fresh array on every call.
     private static final Direction[] DIRECTIONS = Direction.values();
+    private static final Direction.Axis[] AXES = Direction.Axis.values();
 
     private RenderUtilsTHM() {}
 
@@ -98,6 +117,30 @@ public class RenderUtilsTHM {
         public static final RenderPipeline GLASS = fullscreen("post/glass", new ColorTargetState(BlendFunction.TRANSLUCENT), "BlitRect", true);
         public static final RenderPipeline COPY = fullscreen("post/copy", ColorTargetState.DEFAULT, null, true);
         public static final RenderPipeline TRIP = fullscreen("post/trip", ColorTargetState.DEFAULT, "TripParams", true);
+
+        /** One instance per line: both ends with their colors. */
+        private static final VertexFormat LINE_FORMAT = VertexFormat.builder(1)
+            .addAttribute("Start", GpuFormat.RGB32_FLOAT)
+            .addAttribute("StartColor", GpuFormat.RGBA8_UNORM)
+            .addAttribute("End", GpuFormat.RGB32_FLOAT)
+            .addAttribute("EndColor", GpuFormat.RGBA8_UNORM)
+            .build();
+
+        /** Anti-aliased world lines with a pixel width. The depth state matches Meteor's WORLD_COLORED so both share a pass. */
+        public static final RenderPipeline LINES = RenderPipeline.builder()
+            .withLocation(Identifier.fromNamespaceAndPath("thm-addon", "world/lines"))
+            .withVertexShader(Identifier.fromNamespaceAndPath("thm-addon", "world/lines"))
+            .withFragmentShader(Identifier.fromNamespaceAndPath("thm-addon", "world/lines"))
+            .withBindGroupLayout(BindGroupLayout.builder()
+                .withUniform("MeshData", UniformType.UNIFORM_BUFFER)
+                .withUniform("LineData", UniformType.UNIFORM_BUFFER)
+                .build())
+            .withVertexBinding(0, LINE_FORMAT)
+            .withPrimitiveTopology(PrimitiveTopology.TRIANGLE_STRIP)
+            .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, false))
+            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+            .withCull(false)
+            .build();
 
         private Pipelines() {}
 
@@ -172,7 +215,98 @@ public class RenderUtilsTHM {
     }
 
     // =========================================================
-    // Block sets — optimized, merges shared faces between adjacent blocks
+    // Frame batch: every THM world render shares one pass
+    // =========================================================
+
+    private record Draw(GpuBufferSlice transform, GpuBufferSlice vertices, GpuBufferSlice indices, int count) {}
+
+    private static final List<CachedMesh> QUEUED_MESHES = new ArrayList<>();
+    private static final List<Draw> TRIANGLE_DRAWS = new ArrayList<>();
+    private static final List<Draw> LINE_DRAWS = new ArrayList<>();
+    private static final Matrix4f VIEW = new Matrix4f();
+    private static final Matrix4f TRANSFORM = new Matrix4f();
+    private static WorldRenderer batch;
+    private static GpuBuffer lineData;
+    private static float lineDataWidth, lineDataHeight, lineDataThickness;
+
+    /** The mesh being recorded, or the batch drawn after every render handler ran. */
+    private static WorldRenderer target(Render3DEvent event) {
+        if (event.renderer instanceof WorldRenderer mesh) return mesh;
+        if (batch == null) batch = new WorldRenderer();
+        if (!batch.lines.isBuilding()) batch.begin();
+        return batch;
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST - 1)
+    private static void drawFrame(Render3DEvent event) {
+        boolean batched = batch != null && batch.lines.isBuilding();
+        if (!batched && QUEUED_MESHES.isEmpty()) return;
+
+        // Uploads and uniform writes must happen before the pass opens.
+        CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
+        VIEW.set(RenderSystem.getModelViewStack()).mul(event.matrices.last().pose()).translate(0, (float) -event.offsetY, 0);
+        if (batched) {
+            batch.end();
+            int indices = batch.triangles.getIndicesCount();
+            if (indices > 0 || batch.lineCount() > 0) {
+                GpuBufferSlice transform = MeshUniforms.write(RenderUtils.projection, VIEW);
+                if (indices > 0) TRIANGLE_DRAWS.add(new Draw(transform, batch.triangles.uploadVertexBuffer(encoder), batch.triangles.uploadIndexBuffer(encoder), indices));
+                if (batch.lineCount() > 0) LINE_DRAWS.add(new Draw(transform, batch.lines.uploadVertexBuffer(encoder), null, batch.lineCount()));
+            }
+        }
+        Frustum frustum = mc.gameRenderer.mainCamera().getCullFrustum();
+        for (CachedMesh mesh : QUEUED_MESHES) mesh.addDraws(event, frustum);
+        QUEUED_MESHES.clear();
+
+        if (!LINE_DRAWS.isEmpty()) {
+            if (Pipelines.compile(Pipelines.LINES)) writeLineData(encoder);
+            else LINE_DRAWS.clear();
+        }
+        if (!TRIANGLE_DRAWS.isEmpty() || !LINE_DRAWS.isEmpty()) {
+            var target = mc.gameRenderer.mainRenderTarget();
+            try (RenderPass pass = encoder.createRenderPass(() -> "THM world", target.getColorTextureView(), Optional.empty(),
+                target.getDepthTextureView(), OptionalDouble.empty())) {
+                if (!TRIANGLE_DRAWS.isEmpty()) {
+                    pass.setPipeline(RenderSystem.getCompiledPipeline(MeteorRenderPipelines.WORLD_COLORED));
+                    for (Draw draw : TRIANGLE_DRAWS) {
+                        pass.setUniform("MeshData", draw.transform);
+                        pass.setVertexBuffer(0, draw.vertices);
+                        pass.setIndexBuffer(draw.indices.buffer(), IndexType.INT);
+                        pass.drawIndexed(draw.count, 1, (int) (draw.indices.offset() / IndexType.INT.bytes), 0, 0);
+                    }
+                }
+                if (!LINE_DRAWS.isEmpty()) {
+                    pass.setPipeline(RenderSystem.getCompiledPipeline(Pipelines.LINES));
+                    pass.setUniform("LineData", lineData);
+                    for (Draw draw : LINE_DRAWS) {
+                        pass.setUniform("MeshData", draw.transform);
+                        pass.setVertexBuffer(0, draw.vertices);
+                        pass.draw(4, draw.count, 0, 0);
+                    }
+                }
+            }
+        }
+        TRIANGLE_DRAWS.clear();
+        LINE_DRAWS.clear();
+    }
+
+    private static void writeLineData(CommandEncoder encoder) {
+        var target = mc.gameRenderer.mainRenderTarget();
+        float thickness = THMSystem.get().lineWidth.get().floatValue();
+        if (lineData == null) {
+            lineData = RenderSystem.getDevice().createBuffer(() -> "THM line data", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, 16);
+        } else if (lineDataWidth == target.width && lineDataHeight == target.height && lineDataThickness == thickness) return;
+        lineDataWidth = target.width;
+        lineDataHeight = target.height;
+        lineDataThickness = thickness;
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            encoder.writeToBuffer(lineData.slice(), stack.calloc(16)
+                .putFloat(0, lineDataWidth).putFloat(4, lineDataHeight).putFloat(8, thickness));
+        }
+    }
+
+    // =========================================================
+    // Block sets: merges shared faces and edges between adjacent blocks
     // =========================================================
 
     /**
@@ -181,98 +315,140 @@ public class RenderUtilsTHM {
      */
     public static void renderBlockSet(Render3DEvent event, LongOpenHashSet set,
                                       Color sideColor, Color lineColor, ShapeMode shapeMode) {
-        emitBlockSet(event.renderer, set, sideColor, lineColor, shapeMode);
+        emitBlockSet(target(event), set, sideColor, lineColor, shapeMode);
     }
 
     private static void emitBlockSet(Renderer3D renderer, LongOpenHashSet set,
                                      Color sideColor, Color lineColor, ShapeMode shapeMode) {
         if (set.isEmpty()) return;
-        var iter = set.longIterator();
-        while (iter.hasNext()) {
-            long encoded = iter.nextLong();
-            int x = BlockPos.getX(encoded);
-            int y = BlockPos.getY(encoded);
-            int z = BlockPos.getZ(encoded);
-
-            int excludeDir = 0;
-            for (Direction side : DIRECTIONS) {
-                if (set.contains(BlockPos.asLong(
-                        x + side.getStepX(),
-                        y + side.getStepY(),
-                        z + side.getStepZ()))) {
-                    excludeDir |= Dir.get(side);
+        if (shapeMode.sides()) {
+            var iter = set.longIterator();
+            while (iter.hasNext()) {
+                long block = iter.nextLong();
+                int excludeDir = 0;
+                int hidden = 0;
+                for (Direction side : DIRECTIONS) {
+                    if (set.contains(BlockPos.offset(block, side))) {
+                        excludeDir |= Dir.get(side);
+                        hidden++;
+                    }
+                }
+                if (hidden == DIRECTIONS.length) continue;
+                int x = BlockPos.getX(block), y = BlockPos.getY(block), z = BlockPos.getZ(block);
+                renderer.boxSides(x, y, z, x + 1, y + 1, z + 1, sideColor, excludeDir);
+            }
+        }
+        if (shapeMode.lines()) {
+            for (Direction.Axis axis : AXES) {
+                for (var run : edgeRuns(set, axis).long2IntEntrySet()) {
+                    int x = BlockPos.getX(run.getLongKey()), y = BlockPos.getY(run.getLongKey()), z = BlockPos.getZ(run.getLongKey());
+                    int length = run.getIntValue();
+                    renderer.line(x, y, z, x + axis.choose(length, 0, 0), y + axis.choose(0, length, 0), z + axis.choose(0, 0, length), lineColor);
                 }
             }
-            renderer.box(x, y, z, x + 1, y + 1, z + 1, sideColor, lineColor, shapeMode, excludeDir);
         }
+    }
+
+    /** Hull edges along {@code axis}, joined into start corner -> length. Joined lines don't overlap where blocks meet. */
+    static Long2IntOpenHashMap edgeRuns(LongOpenHashSet blocks, Direction.Axis axis) {
+        // The two directions across the edge.
+        int ux = axis.choose(0, 1, 1), uy = axis.choose(1, 0, 0);
+        int vy = axis.choose(0, 0, 1), vz = axis.choose(1, 1, 0);
+
+        LongOpenHashSet edges = new LongOpenHashSet();
+        var iter = blocks.longIterator();
+        while (iter.hasNext()) {
+            long block = iter.nextLong();
+            for (int u = 0; u < 2; u++) {
+                int du = u * 2 - 1;
+                if (blocks.contains(BlockPos.offset(block, ux * du, uy * du, 0))) continue;
+                for (int v = 0; v < 2; v++) {
+                    int dv = v * 2 - 1;
+                    if (blocks.contains(BlockPos.offset(block, 0, vy * dv, vz * dv))) continue;
+                    edges.add(BlockPos.offset(block, ux * u, uy * u + vy * v, vz * v));
+                }
+            }
+        }
+
+        Long2IntOpenHashMap runs = new Long2IntOpenHashMap();
+        int ax = axis.choose(1, 0, 0), ay = axis.choose(0, 1, 0), az = axis.choose(0, 0, 1);
+        iter = edges.longIterator();
+        while (iter.hasNext()) {
+            long start = iter.nextLong();
+            if (edges.contains(BlockPos.offset(start, -ax, -ay, -az))) continue;
+            int length = 1;
+            while (edges.contains(BlockPos.offset(start, ax * length, ay * length, az * length))) length++;
+            runs.put(start, length);
+        }
+        return runs;
     }
 
     /**
      * Geometry kept in GPU buffers and rebuilt only when the caller's content key changes.
-     * Use for large, mostly static renders; small or per-frame changing ones are cheaper drawn directly.
+     * Use for large or expensive renders that don't move between frames.
      */
     public static final class CachedMesh implements AutoCloseable {
-        private final Renderer3D builder = new Renderer3D(MeteorRenderPipelines.WORLD_COLORED_LINES, MeteorRenderPipelines.WORLD_COLORED);
-        private final Matrix4f transform = new Matrix4f();
-        private GpuBuffer lineVertices, lineIndices, triangleVertices, triangleIndices;
+        private WorldRenderer builder;
+        private GpuBuffer lineVertices, triangleVertices, triangleIndices;
+        private int lineCount, indexCount;
+        private AABB bounds;
         private long key;
-        private boolean built, building;
+        private boolean built;
         // Vertex X/Z are stored relative to the camera at build time.
         private double originX, originZ;
 
-        public boolean isCurrent(long key) {
-            return built && this.key == key;
+        /** Draws the mesh, running {@code emitter} first when {@code key} changed. Everything it renders lands in the mesh. */
+        public void render(Render3DEvent event, long key, Consumer<Render3DEvent> emitter) {
+            if (!built || this.key != key) {
+                close();
+                if (builder == null) builder = new WorldRenderer();
+                Renderer3D renderer = event.renderer;
+                event.renderer = builder;
+                builder.begin();
+                try {
+                    emitter.accept(event);
+                } finally {
+                    event.renderer = renderer;
+                    builder.end();
+                }
+                originX = event.offsetX;
+                originZ = event.offsetZ;
+                this.key = key;
+                upload();
+            }
+            if (lineCount > 0 || indexCount > 0) QUEUED_MESHES.add(this);
         }
 
-        /** Starts a rebuild; emit into the returned renderer, then call {@link #draw}. */
-        public Renderer3D rebuild(Render3DEvent event, long key) {
-            close();
-            builder.begin();
-            originX = event.offsetX;
-            originZ = event.offsetZ;
-            this.key = key;
-            building = true;
-            return builder;
-        }
-
-        public void draw(Render3DEvent event) {
-            if (building) upload();
-            if (!built) return;
-            transform.set(event.matrices.last().pose()).translate((float) (originX - event.offsetX), 0, (float) (originZ - event.offsetZ));
-            draw(MeteorRenderPipelines.WORLD_COLORED_LINES, lineVertices, lineIndices);
-            draw(MeteorRenderPipelines.WORLD_COLORED, triangleVertices, triangleIndices);
+        /** Runs {@code emitter} once per client tick, so its block checks don't repeat every frame. */
+        public void renderTicked(Render3DEvent event, Consumer<Render3DEvent> emitter) {
+            render(event, mc.player.tickCount, emitter);
         }
 
         public void renderBlockSet(Render3DEvent event, LongOpenHashSet set, Color sideColor, Color lineColor, ShapeMode shapeMode) {
             if (set.isEmpty()) return;
-            long k = blockSetKey(set, sideColor, lineColor, shapeMode);
-            if (!isCurrent(k)) emitBlockSet(rebuild(event, k), set, sideColor, lineColor, shapeMode);
-            draw(event);
+            render(event, blockSetKey(set, sideColor, lineColor, shapeMode),
+                e -> RenderUtilsTHM.renderBlockSet(e, set, sideColor, lineColor, shapeMode));
         }
 
         private void upload() {
-            builder.lines.end();
-            builder.triangles.end();
-            if (builder.lines.getIndicesCount() > 0) {
-                lineVertices = builder.lines.getVertexBuffer();
-                lineIndices = builder.lines.getIndexBuffer();
-            }
-            if (builder.triangles.getIndicesCount() > 0) {
+            lineCount = builder.lineCount();
+            indexCount = builder.triangles.getIndicesCount();
+            if (lineCount > 0) lineVertices = builder.lines.getVertexBuffer();
+            if (indexCount > 0) {
                 triangleVertices = builder.triangles.getVertexBuffer();
                 triangleIndices = builder.triangles.getIndexBuffer();
             }
-            building = false;
+            // Lines are wider than their geometry.
+            bounds = lineCount > 0 || indexCount > 0 ? builder.bounds().inflate(0.5) : null;
             built = true;
         }
 
-        private void draw(RenderPipeline pipeline, GpuBuffer vertices, GpuBuffer indices) {
-            if (vertices == null) return;
-            MeshRenderer.begin()
-                .attachments(mc.gameRenderer.mainRenderTarget())
-                .pipeline(pipeline)
-                .mesh(vertices.slice(), indices.slice())
-                .transform(transform)
-                .end();
+        private void addDraws(Render3DEvent event, Frustum frustum) {
+            if (!built || bounds == null || !frustum.isVisible(bounds)) return;
+            GpuBufferSlice transform = MeshUniforms.write(RenderUtils.projection,
+                TRANSFORM.set(VIEW).translate((float) (originX - event.offsetX), 0, (float) (originZ - event.offsetZ)));
+            if (indexCount > 0) TRIANGLE_DRAWS.add(new Draw(transform, triangleVertices.slice(), triangleIndices.slice(), indexCount));
+            if (lineCount > 0) LINE_DRAWS.add(new Draw(transform, lineVertices.slice(), null, lineCount));
         }
 
         private static long blockSetKey(LongOpenHashSet set, Color sideColor, Color lineColor, ShapeMode shapeMode) {
@@ -290,16 +466,10 @@ public class RenderUtilsTHM {
         /** Frees the GPU buffers; the next render rebuilds them. */
         @Override
         public void close() {
-            if (building) {
-                builder.lines.end();
-                builder.triangles.end();
-                building = false;
-            }
             if (lineVertices != null) lineVertices.close();
-            if (lineIndices != null) lineIndices.close();
             if (triangleVertices != null) triangleVertices.close();
             if (triangleIndices != null) triangleIndices.close();
-            lineVertices = lineIndices = triangleVertices = triangleIndices = null;
+            lineVertices = triangleVertices = triangleIndices = null;
             built = false;
         }
     }
@@ -329,7 +499,7 @@ public class RenderUtilsTHM {
     /** Renders one block with both colors faded to {@code progress} (1 = full alpha), without allocating a color per call. */
     public static void renderBlockFaded(Render3DEvent event, BlockPos pos, Color sideColor, Color lineColor,
                                         ShapeMode shapeMode, double progress) {
-        event.renderer.box(pos, fadeInto(SCRATCH_SIDE, sideColor, progress), fadeInto(SCRATCH_LINE, lineColor, progress), shapeMode, 0);
+        target(event).box(pos, fadeInto(SCRATCH_SIDE, sideColor, progress), fadeInto(SCRATCH_LINE, lineColor, progress), shapeMode, 0);
     }
 
     private static Color fadeInto(Color dst, Color src, double progress) {
@@ -352,7 +522,7 @@ public class RenderUtilsTHM {
 
     public static void renderBlock(Render3DEvent event, BlockPos pos,
                                    Color sideColor, Color lineColor, ShapeMode shapeMode) {
-        event.renderer.box(pos, sideColor, lineColor, shapeMode, 0);
+        target(event).box(pos, sideColor, lineColor, shapeMode, 0);
     }
 
     /** A vertical color gradient using Meteor's backend-independent primitives. */
@@ -365,33 +535,33 @@ public class RenderUtilsTHM {
     public static void renderBoxGradient(Render3DEvent event, double x, double y, double z,
                                          Color bottomFill, Color topFill, Color bottomLine, Color topLine) {
         double X = x + 1, Y = y + 1, Z = z + 1;
-        event.renderer.quad(x, y, z, X, y, z, X, y, Z, x, y, Z, bottomFill);
-        event.renderer.quad(x, Y, z, x, Y, Z, X, Y, Z, X, Y, z, topFill);
-        event.renderer.quad(x, Y, z, X, Y, z, X, y, z, x, y, z, topFill, topFill, bottomFill, bottomFill);
-        event.renderer.quad(X, Y, Z, x, Y, Z, x, y, Z, X, y, Z, topFill, topFill, bottomFill, bottomFill);
-        event.renderer.quad(x, Y, Z, x, Y, z, x, y, z, x, y, Z, topFill, topFill, bottomFill, bottomFill);
-        event.renderer.quad(X, Y, z, X, Y, Z, X, y, Z, X, y, z, topFill, topFill, bottomFill, bottomFill);
-        event.renderer.boxLines(x, y, z, X, y, Z, bottomLine, 0);
-        event.renderer.boxLines(x, Y, z, X, Y, Z, topLine, 0);
-        event.renderer.line(x, y, z, x, Y, z, bottomLine, topLine);
-        event.renderer.line(X, y, z, X, Y, z, bottomLine, topLine);
-        event.renderer.line(x, y, Z, x, Y, Z, bottomLine, topLine);
-        event.renderer.line(X, y, Z, X, Y, Z, bottomLine, topLine);
+        target(event).quad(x, y, z, X, y, z, X, y, Z, x, y, Z, bottomFill);
+        target(event).quad(x, Y, z, x, Y, Z, X, Y, Z, X, Y, z, topFill);
+        target(event).quad(x, Y, z, X, Y, z, X, y, z, x, y, z, topFill, topFill, bottomFill, bottomFill);
+        target(event).quad(X, Y, Z, x, Y, Z, x, y, Z, X, y, Z, topFill, topFill, bottomFill, bottomFill);
+        target(event).quad(x, Y, Z, x, Y, z, x, y, z, x, y, Z, topFill, topFill, bottomFill, bottomFill);
+        target(event).quad(X, Y, z, X, Y, Z, X, y, Z, X, y, z, topFill, topFill, bottomFill, bottomFill);
+        target(event).boxLines(x, y, z, X, y, Z, bottomLine, 0);
+        target(event).boxLines(x, Y, z, X, Y, Z, topLine, 0);
+        target(event).line(x, y, z, x, Y, z, bottomLine, topLine);
+        target(event).line(X, y, z, X, Y, z, bottomLine, topLine);
+        target(event).line(x, y, Z, x, Y, Z, bottomLine, topLine);
+        target(event).line(X, y, Z, X, Y, Z, bottomLine, topLine);
     }
 
     /** Lines only, same color for both. */
     public static void renderBlock(Render3DEvent event, @NotNull BlockPos pos, Color color) {
-        event.renderer.box(pos, color, color, ShapeMode.Lines, 0);
+        target(event).box(pos, color, color, ShapeMode.Lines, 0);
     }
 
     /** Filled sides only. */
     public static void renderBlockFilled(Render3DEvent event, BlockPos pos, Color color) {
-        event.renderer.box(pos, color, color, ShapeMode.Sides, 0);
+        target(event).box(pos, color, color, ShapeMode.Sides, 0);
     }
 
     /** Lines only (alias for clarity). */
     public static void renderBlockOutline(Render3DEvent event, BlockPos pos, Color color) {
-        event.renderer.box(pos, color, color, ShapeMode.Lines, 0);
+        target(event).box(pos, color, color, ShapeMode.Lines, 0);
     }
 
     // =========================================================
@@ -429,7 +599,7 @@ public class RenderUtilsTHM {
         double halfY = (maxY - minY) / 2.0 * scale;
         double halfZ = (maxZ - minZ) / 2.0 * scale;
 
-        event.renderer.box(centerX - halfX, centerY - halfY, centerZ - halfZ,
+        target(event).box(centerX - halfX, centerY - halfY, centerZ - halfZ,
             centerX + halfX, centerY + halfY, centerZ + halfZ, sideColor, lineColor, shapeMode, 0);
     }
 
@@ -441,12 +611,12 @@ public class RenderUtilsTHM {
                                  double x1, double y1, double z1,
                                  double x2, double y2, double z2,
                                  Color sideColor, Color lineColor, ShapeMode shapeMode) {
-        event.renderer.box(x1, y1, z1, x2, y2, z2, sideColor, lineColor, shapeMode, 0);
+        target(event).box(x1, y1, z1, x2, y2, z2, sideColor, lineColor, shapeMode, 0);
     }
 
     public static void renderBox(Render3DEvent event, AABB box,
                                  Color sideColor, Color lineColor, ShapeMode shapeMode) {
-        event.renderer.box(box, sideColor, lineColor, shapeMode, 0);
+        target(event).box(box, sideColor, lineColor, shapeMode, 0);
     }
 
     // =========================================================
@@ -472,7 +642,7 @@ public class RenderUtilsTHM {
                 (System.currentTimeMillis() - lastInteractMs) / (double) durationMs, 0.0, 1.0));
         }
 
-        event.renderer.box(
+        target(event).box(
             box.minX + dx - grow, box.minY + dy - grow, box.minZ + dz - grow,
             box.maxX + dx + grow, box.maxY + dy + grow, box.maxZ + dz + grow,
             applyRenderModeInto(SCRATCH_SIDE, sideColor, mode, lastInteractMs, durationMs),
@@ -487,19 +657,19 @@ public class RenderUtilsTHM {
     public static void renderLine(Render3DEvent event,
                                   double x1, double y1, double z1,
                                   double x2, double y2, double z2, Color color) {
-        event.renderer.line(x1, y1, z1, x2, y2, z2, color);
+        target(event).line(x1, y1, z1, x2, y2, z2, color);
     }
 
     /** Tracer from screen centre to the centre of a block. */
     public static void renderTracerTo(Render3DEvent event, @NotNull BlockPos pos, Color color) {
-        Vec3 src = meteordevelopment.meteorclient.utils.render.RenderUtils.center;
-        event.renderer.line(src.x, src.y, src.z, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, color);
+        Vec3 src = RenderUtils.center;
+        target(event).line(src.x, src.y, src.z, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, color);
     }
 
     /** Tracer from screen centre to an arbitrary world position. */
     public static void renderTracerToVec(Render3DEvent event, Vec3 target, Color color) {
-        Vec3 src = meteordevelopment.meteorclient.utils.render.RenderUtils.center;
-        event.renderer.line(src.x, src.y, src.z, target.x, target.y, target.z, color);
+        Vec3 src = RenderUtils.center;
+        target(event).line(src.x, src.y, src.z, target.x, target.y, target.z, color);
     }
 
     // =========================================================
@@ -599,7 +769,7 @@ public class RenderUtilsTHM {
     public static void renderTickingBlock(BlockPos pos, Color sideColor, Color lineColor,
                                           ShapeMode shapeMode, int excludeDir,
                                           int duration, boolean fade, boolean shrink) {
-        meteordevelopment.meteorclient.utils.render.RenderUtils.renderTickingBlock(
+        RenderUtils.renderTickingBlock(
             pos, sideColor, lineColor, shapeMode, excludeDir, duration, fade, shrink);
     }
 

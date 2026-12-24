@@ -67,6 +67,13 @@ import meteordevelopment.meteorclient.settings.Setting;
 import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.meteorclient.utils.misc.input.KeyAction;
 import meteordevelopment.meteorclient.utils.render.color.Color;
+import meteordevelopment.meteorclient.events.render.Render3DEvent;
+import meteordevelopment.meteorclient.renderer.ShapeMode;
+import meteordevelopment.meteorclient.utils.render.RenderUtils;
+import com.mojang.blaze3d.vertex.PoseStack;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import net.minecraft.core.BlockPos;
+import org.joml.Matrix4f;
 import org.joml.Vector4f;
 import com.mojang.blaze3d.platform.InputConstants;
 import org.spongepowered.asm.mixin.MixinEnvironment;
@@ -110,6 +117,7 @@ public final class StartupClient implements ClientModInitializer {
             MixinEnvironment.getCurrentEnvironment().audit();
             try {
                 verifyRenderPipelines();
+                verifyWorldRendering(client);
                 verifyPacketBudget();
                 verifyPacketPlacementModes();
                 verifyHighwayUtilityMigration();
@@ -184,6 +192,29 @@ public final class StartupClient implements ClientModInitializer {
         } finally {
             GuiThemes.select(original.name);
             client.gui.setScreen(title);
+        }
+    }
+
+    /** Draws lines, faces and a cached mesh through the frame batch, so the backend validates the real pass. */
+    private static void verifyWorldRendering(Minecraft client) {
+        var target = client.gameRenderer.mainRenderTarget();
+        Matrix4f projection = new Matrix4f(RenderUtils.projection);
+        RenderUtils.projection.setPerspective((float) Math.toRadians(70), target.width / (float) target.height, 1000, 0.05f, true);
+        var camera = client.gameRenderer.mainCamera().position();
+        int x = (int) Math.floor(camera.x), y = (int) Math.floor(camera.y), z = (int) Math.floor(camera.z);
+        Color side = new Color(80, 160, 255, 60), line = new Color(80, 160, 255, 255), other = new Color(255, 80, 80, 255);
+        LongOpenHashSet floor = new LongOpenHashSet();
+        for (int dx = -2; dx <= 2; dx++) for (int dz = 0; dz < 8; dz++) floor.add(BlockPos.asLong(x + dx, y - 2, z - dz));
+        // The renderers are only stand-ins: THM renders never touch Meteor's.
+        Render3DEvent event = Render3DEvent.get(new PoseStack(), null, null, 0, camera.x, camera.y, camera.z);
+        try (var mesh = new RenderUtilsTHM.CachedMesh()) {
+            mesh.renderBlockSet(event, floor, side, line, ShapeMode.Both);
+            RenderUtilsTHM.renderBox(event, x + 1, y, z - 5, x + 2, y + 1, z - 4, side, other, ShapeMode.Both);
+            // Starts behind the camera.
+            RenderUtilsTHM.renderLine(event, x - 1, y - 1, z + 3, x - 1, y + 1, z - 9, other);
+            MeteorClient.EVENT_BUS.post(event);
+        } finally {
+            RenderUtils.projection.set(projection);
         }
     }
 

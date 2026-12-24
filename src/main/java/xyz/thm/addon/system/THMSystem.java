@@ -177,6 +177,15 @@ public class THMSystem extends System<THMSystem> {
     );
 
     // THM Rendering Settings - nametags first, then the tab list, then what colors both of them use
+    public final Setting<Double> lineWidth = sgRender.add(new DoubleSetting.Builder()
+        .name("line-width")
+        .description("Thickness of THM world lines in pixels.")
+        .defaultValue(1.5)
+        .range(0.5, 10)
+        .sliderRange(0.5, 5)
+        .build()
+    );
+
     public final Setting<Boolean> highlightNametags = sgRender.add(new BoolSetting.Builder()
         .name("highlight-nametags")
         .description("Highlights THM members in nametags.")

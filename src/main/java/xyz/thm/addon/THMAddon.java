@@ -236,6 +236,8 @@ public class THMAddon extends MeteorAddon implements ClientModInitializer {
         Commands.add(new Loadout());
 
 
+        MeteorClient.EVENT_BUS.subscribe(RenderUtilsTHM.class);
+
         //Hud
         Hud.get().register(OnlineFriendsList.INFO);
         Hud.get().register(DubCounter.INFO);
@@ -253,6 +255,7 @@ public class THMAddon extends MeteorAddon implements ClientModInitializer {
         Hud.get().register(TotemPopHud.INFO);
         Hud.get().register(PlayerListHud.INFO);
         Hud.get().register(PacketsHud.INFO);
+        Hud.get().register(FpsHud.INFO);
 
         LOG.info("[THM/Init] Commands and HUD registered; registering themes");
 
