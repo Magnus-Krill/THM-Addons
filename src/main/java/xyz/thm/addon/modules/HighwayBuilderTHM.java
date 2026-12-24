@@ -3008,7 +3008,7 @@ public class HighwayBuilderTHM extends Module {
         THMSystem.Mode mode = currentStatusMode();
         if (mode != buildProfileMode || buildProfile.seconds() >= 3600) {
             submitBuildProfile();
-            buildProfile = new BuildProfile();
+            if (mode != buildProfileMode) buildProfile = new BuildProfile();
             buildProfileMode = mode;
         }
         buildProfile.tick(phase, now, mc.player.getX(), mc.player.getZ(), dir.offsetX, dir.offsetZ, blocksPlaced, blocksBroken,
@@ -3622,7 +3622,6 @@ public class HighwayBuilderTHM extends Module {
     private void startFinishUpdate() {
         String home = directionToKitbotCommand(dir);
         if (home == null || Math.hypot(mc.player.getX(), mc.player.getZ()) < 10_000) return;
-        buildKitbotUpdateEnclosure();
         finishUpdate = new FinishUpdate(home);
         MeteorClient.EVENT_BUS.subscribe(finishUpdate);
         info("Updating %s. Stay online until KitBot1 confirms it.", home);
@@ -4071,51 +4070,6 @@ public class HighwayBuilderTHM extends Module {
         kitbotPeriodicUpdateActive = true;
         kitbotPeriodicUpdatePending = false;
         kitbotPeriodicUpdateNextAtMs = System.currentTimeMillis() + kitbotPeriodicUpdateIntervalMs();
-    }
-
-    private void buildKitbotUpdateEnclosure() {
-        if (mc.player == null || mc.level == null) return;
-
-        BlockPos base = mc.player.blockPosition();
-        List<BlockPos> enclosureTargets = List.of(
-            base.north(),
-            base.south(),
-            base.east(),
-            base.west(),
-            base.north().above(),
-            base.south().above(),
-            base.east().above(),
-            base.west().above(),
-            base.above(2)
-        );
-
-        int placed = 0;
-        int attempted = 0;
-
-        for (BlockPos target : enclosureTargets) {
-            if (count >= currentPlaceActionsThisTick()) break;
-            if (target.equals(base) || target.equals(base.above())) continue;
-
-            BlockState state = mc.level.getBlockState(target);
-            if (!state.isAir() && !state.canBeReplaced()) continue;
-            if (!inBorder(target) || !BlockUtils.canPlace(target)) continue;
-
-            int slot = State.Forward.findPlacementSlot(
-                this,
-                stack -> stack.getItem() instanceof BlockItem && isDroppableTrashStack(stack),
-                false
-            );
-            if (slot == -1) {
-                warning("KitBot enclosure: no trash blocks available in inventory/hotbar.");
-                break;
-            }
-
-            attempted++;
-            if (tryPlaceBlock(target, slot, rotation.get().place, true)) placed++;
-        }
-
-        if (placed > 0) info("KitBot enclosure placed %d/%d trash blocks.", placed, attempted);
-        else warning("KitBot enclosure could not place any trash blocks.");
     }
 
     private StatsArtifactSnapshot peekAuthoritativeStatsArtifact() {

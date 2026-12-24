@@ -115,7 +115,7 @@ public class HighwayCoordinator extends Module {
                 if (builder().isUpdatingOnFinish() || KitbotFrontend.hasActiveWindow()) return;
                 requests++;
                 if (KitbotFrontend.sendGotoFree(digging)) enter(Phase.Assigning);
-                else stop("Could not ask KitBot1 for a highway.");
+                else stop("Could not ask KitBot1 for a highway. Try again in a minute.");
             }
             case Assigning -> tickAssigning();
             case Teleport -> {
@@ -134,7 +134,11 @@ public class HighwayCoordinator extends Module {
                 if (traveler().reachedEnd()) enter(Phase.Build);
                 else stop("Traveling stopped before the end of the highway.");
             }
-            case Build -> startBuilder();
+            case Build -> {
+                // Traveler gives up on landing after a while.
+                if (mc.player.onGround()) startBuilder();
+                else if (ticks >= ARRIVAL_TIMEOUT_TICKS) stop("Could not land on the highway.");
+            }
         }
     }
 

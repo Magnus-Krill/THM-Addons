@@ -454,6 +454,8 @@ public class KitbotFrontend extends Module {
         private RequestOrigin windowOrigin;
         private long windowStartedAtMs;
         private long windowEndsAtMs;
+        // KitBot still runs a cancelled goto; a new one would take its reply.
+        private long cancelledGotoUntilMs;
         private long pendingGotoTpaAtMs;
         private boolean manualDisplayAttached;
         private boolean kitMustLeaveBeforeProof;
@@ -531,7 +533,7 @@ public class KitbotFrontend extends Module {
             String commandToSend = null;
             synchronized (lock) {
                 long now = System.currentTimeMillis();
-                if (isWindowActiveLocked(now)) {
+                if (isWindowActiveLocked(now) || request.mode == Mode.Goto && now < cancelledGotoUntilMs) {
                     blockedEvent = transientEventLocked(LifecycleState.BlockedByWindow, origin, request, null, "KitBot request window is already active.", remainingWindowMsLocked(now));
                 } else {
                     windowRequest = request;
@@ -822,12 +824,13 @@ public class KitbotFrontend extends Module {
         }
 
         private void cancelGoto() {
+            LifecycleEvent event;
             synchronized (lock) {
                 if (activeRequest == null || activeRequest.mode != Mode.Goto) return;
-                // The window stays, so a new request cannot take the late reply for its own.
-                clearAttemptLocalLocked();
-                windowEndsAtMs = Math.min(windowEndsAtMs, System.currentTimeMillis() + REQUEST_WINDOW_MS);
+                cancelledGotoUntilMs = windowEndsAtMs;
+                event = clearWindowLocked(System.currentTimeMillis());
             }
+            fire(event);
         }
 
         private void expireWindowIfNeeded(long now) {
