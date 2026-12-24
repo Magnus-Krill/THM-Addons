@@ -575,6 +575,27 @@ class HighwayBuilderTHMTest {
     }
 
     @Test
+    void offhandTopUpNeverLeavesARemainder() {
+        int[] slots = new int[36];
+        slots[12] = 64;
+        slots[20] = 5;
+        assertEquals(20, HighwayBuilderTHM.selectOffhandTopUpSlot(28, 64, i -> slots[i]));
+        assertEquals(12, HighwayBuilderTHM.selectOffhandTopUpSlot(9, 64, i -> slots[i]));
+        slots[20] = 0;
+        assertEquals(-1, HighwayBuilderTHM.selectOffhandTopUpSlot(28, 64, i -> slots[i]));
+    }
+
+    @Test
+    void echestPullRoundsUpOnlyWhenTheSurplusFitsTheReserveStack() {
+        assertEquals(0, HighwayBuilderTHM.echestPullBudget(0, 11));
+        assertEquals(64, HighwayBuilderTHM.echestPullBudget(5, 11));
+        assertEquals(128, HighwayBuilderTHM.echestPullBudget(128, 11));
+        assertEquals(128, HighwayBuilderTHM.echestPullBudget(138, 11));
+        assertEquals(192, HighwayBuilderTHM.echestPullBudget(139, 11));
+        assertEquals(192, HighwayBuilderTHM.echestPullBudget(184, 11));
+    }
+
+    @Test
     void offhandMiningTopsUpWithoutLeavingAnExtraSingleChest() {
         assertEquals(56, HighwayBuilderTHM.offhandChestRefillCount(64, 128, 11, 56));
         assertEquals(1, HighwayBuilderTHM.offhandChestRefillCount(1, 12, 11, 56));

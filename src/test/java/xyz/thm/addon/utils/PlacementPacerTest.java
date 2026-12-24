@@ -36,12 +36,12 @@ class PlacementPacerTest {
         assertEquals(5, pacer.remaining(Pace, start));
 
         for (int i = 0; i < 5; i++) assertTrue(pacer.send(Pace, () -> start + 10_000_000, () -> true));
-        assertFalse(pacer.send(Pace, () -> start + 309_999_999, () -> fail("Tenth paced placement dispatched")));
-        assertTrue(pacer.send(Direct, () -> start + 309_999_999, () -> true));
-        assertTrue(pacer.send(Normal, () -> start + 309_999_999, () -> true));
-        assertEquals(0, pacer.remaining(Pace, start + 309_999_999));
-        assertTrue(pacer.send(Pace, () -> start + 310_000_000, () -> true));
-        assertEquals(8, pacer.remaining(Pace, start + 310_000_000));
+        assertFalse(pacer.send(Pace, () -> start + 319_999_999, () -> fail("Tenth paced placement dispatched")));
+        assertTrue(pacer.send(Direct, () -> start + 319_999_999, () -> true));
+        assertTrue(pacer.send(Normal, () -> start + 319_999_999, () -> true));
+        assertEquals(0, pacer.remaining(Pace, start + 319_999_999));
+        assertTrue(pacer.send(Pace, () -> start + 320_000_000, () -> true));
+        assertEquals(8, pacer.remaining(Pace, start + 320_000_000));
     }
 
     @Test
@@ -51,9 +51,9 @@ class PlacementPacerTest {
         long first = 100_000_000L;
         assertTrue(pacer.send(Pace, () -> first, () -> true));
         assertFalse(pacer.send(Pace, () -> first + 10, () -> false));
-        assertEquals(8, pacer.remaining(Pace, first + 309_999_999));
+        assertEquals(8, pacer.remaining(Pace, first + 319_999_999));
         pacer.reset();
-        assertEquals(9, pacer.remaining(Pace, first + 310_000_000));
+        assertEquals(9, pacer.remaining(Pace, first + 320_000_000));
     }
 
     @Test
@@ -63,8 +63,8 @@ class PlacementPacerTest {
         int burst = 0;
         while (pacer.send(Refill, () -> tick, () -> true)) burst++;
         assertEquals(9, burst);
-        assertEquals(0, pacer.remaining(Refill, tick + 34_444_444));
-        assertEquals(1, pacer.remaining(Refill, tick + 34_444_445));
+        assertEquals(0, pacer.remaining(Refill, tick + 35_555_555));
+        assertEquals(1, pacer.remaining(Refill, tick + 35_555_556));
 
         int total = 0;
         for (int i = 1; i <= 31; i++) {
@@ -74,7 +74,7 @@ class PlacementPacerTest {
             assertTrue(sent == 1 || sent == 2, "tick " + i + " sent " + sent);
             total += sent;
         }
-        assertEquals(45, total, "31 ticks are 1550 ms, worth 45 placements at 9 per 310 ms");
+        assertEquals(43, total, "31 ticks are 1550 ms, worth 43 placements at 9 per 320 ms");
     }
 
     @Test
@@ -107,7 +107,7 @@ class PlacementPacerTest {
         PlacementPacer pacer = new PlacementPacer();
         for (int i = 0; i < 9; i++) assertTrue(pacer.send(Pace, () -> 0, () -> true));
         assertFalse(pacer.send(Refill, () -> 0, () -> fail("Refill ignored Pace sends")));
-        assertTrue(pacer.send(Refill, () -> 34_444_445, () -> true));
-        assertFalse(pacer.send(Pace, () -> 34_444_445, () -> fail("Pace ignored a Refill send")));
+        assertTrue(pacer.send(Refill, () -> 35_555_556, () -> true));
+        assertFalse(pacer.send(Pace, () -> 35_555_556, () -> fail("Pace ignored a Refill send")));
     }
 }

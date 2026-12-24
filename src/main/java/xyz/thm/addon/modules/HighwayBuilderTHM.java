@@ -68,6 +68,7 @@ import net.minecraft.client.Options;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.client.gui.screens.inventory.ShulkerBoxScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -2046,6 +2047,7 @@ public class HighwayBuilderTHM extends Module {
     private int placedTotal;
     private BlockRateSample blockRateSample;
     private final PendingBlockPlacements pendingBlockPlacements = new PendingBlockPlacements();
+    private final LongOpenHashSet pendingPlaceSounds = new LongOpenHashSet();
 
     record BlockRateSample(long timeNanos, int tick, int broken, int placed,
                            double dugPerSecond, double pavedPerSecond, double dugPerTick, double pavedPerTick) {
@@ -3483,6 +3485,7 @@ public class HighwayBuilderTHM extends Module {
         initialAlignmentTarget = null;
         initialAlignmentLevel = null;
         pendingBlockPlacements.clear();
+        pendingPlaceSounds.clear();
         checkStatsContinuity();
         flushChokedPackets();
         packetChoke.clear();
@@ -4454,6 +4457,13 @@ public class HighwayBuilderTHM extends Module {
     private boolean isKillAuraPauseActive() {
         KillAura killAura = Modules.get().get(KillAura.class);
         return killAura != null && killAura.attacking;
+    }
+
+    /** With nothing to mine, the main hand is free for KillAura's weapon. */
+    private boolean pavesFromOffhand() {
+        if (!noSwapLoadout.get() || state != State.Forward || !useForwardRowSchedulerMode() || !offhandHoldsPlaceable()) return false;
+        ForwardRowSchedule row = forwardSchedulerRuntime.rows.peekFirst();
+        return row != null && row.mineQueue.isEmpty();
     }
 
     private boolean shouldPauseForEatingWatchdog(EatingPauseOwner activeOwner) {
@@ -5481,6 +5491,7 @@ public class HighwayBuilderTHM extends Module {
             pendingPacketDigs.clear();
             miningClaims.clear();
             pendingBlockPlacements.clear();
+            pendingPlaceSounds.clear();
             packetDigLevel = mc.level;
             lastEChestServerAirNanos = 0;
             enclosureAttempts.clear();
@@ -5596,7 +5607,7 @@ public class HighwayBuilderTHM extends Module {
         }
 
         EatingPauseOwner activeEatingPauseOwner = resolveActiveEatingPauseOwner();
-        boolean killAuraPauseActive = isKillAuraPauseActive();
+        boolean killAuraPauseActive = isKillAuraPauseActive() && !pavesFromOffhand();
         boolean shouldPauseForEatingWatchdog = shouldPauseForEatingWatchdog(activeEatingPauseOwner);
         // A hotbar swap ends main-hand eating on the server, so only offhand eating runs alongside building.
         boolean eatingMultitask = shouldPauseForEatingWatchdog && multitask.get()
@@ -8287,6 +8298,7 @@ public class HighwayBuilderTHM extends Module {
         pendingRubberbands.set(0);
         blockRateSample = null;
         pendingBlockPlacements.clear();
+        pendingPlaceSounds.clear();
     }
 
     private void resetSessionSummary() {
@@ -8541,6 +8553,7 @@ public class HighwayBuilderTHM extends Module {
 
     public void onServerBlockUpdate(ClientLevel level, BlockPos pos, BlockState state) {
         if (level != mc.level || !isActive()) return;
+        playConfirmedPlaceSound(pos, state);
         boolean serialConfirmation = pos.equals(pendingEnclosurePlacementConfirmPos);
         if (serialConfirmation) pendingEnclosureServerState = state;
         EnclosureAttempt attempt = enclosureAttempts.get(pos);
@@ -8799,6 +8812,8 @@ public class HighwayBuilderTHM extends Module {
 
     /** Offhand stack at or below this gets topped up from the inventory... */
     private static final int OFFHAND_BLOCK_TOPUP_AT = 32;
+    /** One placement burst: the next one would run the offhand dry. */
+    private static final int OFFHAND_BLOCK_SWAP_AT = 9;
     /** ...and at or below this, with nothing left in the inventory, starts a container restock. */
     private static final int OFFHAND_BLOCK_RESTOCK_AT = 16;
     private static final int OFFHAND_ECHEST_TOPUP_AT = 16;
@@ -8993,25 +9008,57 @@ public class HighwayBuilderTHM extends Module {
         } else if (wantsEnderChestOffhand()) {
             prepareEChestOffhand();
         } else if (!restockTask.isSequenceActive() && !isRestockState(state)) {
+            clearOffhandTopUpCursor(mc.player.getOffhandItem());
             ItemStack offhand = mc.player.getOffhandItem();
             if (!offhandHoldsPlaceable()) {
                 // Fill the offhand (search hotbar + main inv, i.e. not the offhand slot itself).
                 int slot = findOffhandSupplySlot(this::isPlaceableBlockStack);
                 if (slot != -1) moveSupplyToOffhand(slot);
-            } else if (offhand.getCount() <= OFFHAND_BLOCK_TOPUP_AT && offhand.getCount() < offhand.getMaxStackSize()) {
-                // Top up a partial stack instead of waiting for it to run out. Same item only:
-                // InvUtils.move() is a two-click pickup/place, which merges matching stacks but
-                // *swaps* different ones — pulling netherrack onto offhand obsidian would park the
-                // obsidian back in the inventory.
-                int slot = findOffhandSupplySlot(s -> ItemStack.isSameItemSameComponents(s, offhand));
-                if (slot != -1) moveSupplyToOffhand(slot);
+            } else if (offhand.getCount() <= OFFHAND_BLOCK_TOPUP_AT) {
+                topUpOffhandBlocks(offhand);
             }
 
             restockOffhandBlocksIfLow();
         }
 
         // Swapping slots cancels the bow draw on the server.
-        if (state != State.DefuseCrystalTraps && (!ownsRestockInventory() || wantsEnderChestOffhand())) ensurePickaxeInMainHand();
+        if (state != State.DefuseCrystalTraps && (!ownsRestockInventory() || wantsEnderChestOffhand())
+            && !isKillAuraPauseActive()) ensurePickaxeInMainHand();
+    }
+
+    /** Never leaves a remainder: that takes a third click, and losing it strands half a stack on the cursor. */
+    private void topUpOffhandBlocks(ItemStack offhand) {
+        int held = offhand.getCount();
+        int slot = selectOffhandTopUpSlot(held, offhand.getMaxStackSize(), i -> {
+            ItemStack stack = mc.player.getInventory().getItem(i);
+            return !isHotbarSlotReserved(i) && ItemStack.isSameItemSameComponents(stack, offhand) ? stack.getCount() : 0;
+        });
+        if (slot == -1) {
+            if (held > OFFHAND_BLOCK_SWAP_AT) return;
+            slot = findOffhandSupplySlot(stack -> ItemStack.isSameItemSameComponents(stack, offhand));
+            if (slot != -1) moveSupplyToOffhand(slot);
+        } else if (mc.player.getInventory().getItem(slot).getCount() + held <= offhand.getMaxStackSize()) {
+            moveLoadoutToOffhand(slot);
+        } else {
+            swapLoadoutToOffhand(slot);
+        }
+    }
+
+    /** A nearly empty offhand takes the fullest stack; before that only a stack that fits completely. */
+    static int selectOffhandTopUpSlot(int held, int max, IntUnaryOperator count) {
+        int limit = held <= OFFHAND_BLOCK_SWAP_AT ? max : max - held;
+        int best = -1;
+        int bestCount = 0;
+        for (int offset = 0; offset < 36; offset++) {
+            int slot = (offset + 9) % 36;
+            int available = count.applyAsInt(slot);
+            if (available > bestCount && available <= limit) {
+                best = slot;
+                bestCount = available;
+            }
+        }
+        // Swapping in a smaller stack that cannot merge gains nothing.
+        return bestCount > held || bestCount + held <= max ? best : -1;
     }
 
     private int findOffhandSupplySlot(Predicate<ItemStack> predicate) {
@@ -9077,21 +9124,44 @@ public class HighwayBuilderTHM extends Module {
         return movePartialSupplyToOffhand(bestSlot, bestCount);
     }
 
+    /** Whole stacks to pull. Rounds up only when the surplus still fits into the reserve's slot. */
+    static int echestPullBudget(int shortage, int reserve) {
+        if (shortage <= 0) return 0;
+        int up = (shortage + 63) / 64 * 64;
+        return shortage < 64 || up - shortage + reserve <= 64 ? up : up - 64;
+    }
+
     static int offhandChestRefillCount(int sourceCount, int outside, int reserve, int space) {
         return Math.min(Math.min(sourceCount, space), Math.max(outside - reserve, 0));
     }
 
+    private void stowCursorStack(String reason) {
+        ItemStack cursor = mc.player.containerMenu.getCarried().copy();
+        for (int i = 0; i < 36; i++) {
+            ItemStack stack = mc.player.getInventory().getItem(i);
+            if (!ItemStack.isSameItemSameComponents(cursor, stack) || stack.getCount() >= stack.getMaxStackSize()) continue;
+            clickInventorySlot(SlotUtils.indexToId(i), 0);
+            if (mc.player.containerMenu.getCarried().isEmpty()) return;
+        }
+        clearCursorStackToEmptySlot(reason, true);
+    }
+
+    /** Rejected placements leave part of a top-up on the server's cursor, which blocks every later top-up. */
+    private void clearOffhandTopUpCursor(ItemStack offhand) {
+        if (mc.gui.screen() instanceof AbstractContainerScreen || mc.player.containerMenu != mc.player.inventoryMenu) return;
+        ItemStack cursor = mc.player.containerMenu.getCarried();
+        if (cursor.isEmpty()) return;
+        if (ItemStack.isSameItemSameComponents(cursor, offhand) && offhand.getCount() < offhand.getMaxStackSize()) {
+            clickInventorySlot(SlotUtils.indexToId(SlotUtils.OFFHAND), 0);
+        }
+        if (!mc.player.containerMenu.getCarried().isEmpty()) stowCursorStack("offhand-top-up");
+        dropCursorStackIfSafe("offhand-top-up");
+    }
+
     private boolean prepareEChestOffhand() {
         if (mc.gameMode == null || mc.player.containerMenu != mc.player.inventoryMenu) return false;
-        ItemStack cursor = mc.player.containerMenu.getCarried();
-        if (!cursor.isEmpty()) {
-            for (int i = 0; i < 36; i++) {
-                ItemStack stack = mc.player.getInventory().getItem(i);
-                if (!ItemStack.isSameItemSameComponents(cursor, stack) || stack.getCount() >= stack.getMaxStackSize()) continue;
-                clickInventorySlot(SlotUtils.indexToId(i), 0);
-                if (mc.player.containerMenu.getCarried().isEmpty()) break;
-            }
-            if (!mc.player.containerMenu.getCarried().isEmpty()) clearCursorStackToEmptySlot("echest-offhand-refill", true);
+        if (!mc.player.containerMenu.getCarried().isEmpty()) {
+            stowCursorStack("echest-offhand-refill");
             return false;
         }
         if (!offhandHoldsEnderChest() || mc.player.getOffhandItem().getCount() <= OFFHAND_ECHEST_TOPUP_AT) {
@@ -9476,6 +9546,7 @@ public class HighwayBuilderTHM extends Module {
                 ? PlacementUtils.sendSequencedPlacement(packet.hand(), hit, mode)
                 : PlacementUtils.sendPlacementPacket(packet, mode);
             if (!sent) return false;
+            pendingPlaceSounds.add(target.asLong());
             // Without this, a nearly empty stack keeps receiving full bursts the server rejects.
             if (packetBuildPredictItems.get() && !mc.player.getAbilities().instabuild) mc.player.getItemInHand(packet.hand()).shrink(1);
             if (side == null && experimental(packetBuildTimedAirRetry) && !experimental(chokeBuild)) {
@@ -9493,6 +9564,13 @@ public class HighwayBuilderTHM extends Module {
         if (normalRatePacketBuild()) placeTimer = placeDelay.get();
         count++;
         return true;
+    }
+
+    /** The server leaves the placing player out of its place sound, so play it once the server shows the block. */
+    private void playConfirmedPlaceSound(BlockPos pos, BlockState state) {
+        if (state.canBeReplaced() || !pendingPlaceSounds.remove(pos.asLong())) return;
+        SoundType sound = state.getSoundType();
+        mc.level.playSound(mc.player, pos, sound.getPlaceSound(), SoundSource.BLOCKS, (sound.getVolume() + 1) / 2, sound.getPitch() * 0.8f);
     }
 
     private Direction packetBuildSide(BlockPos pos) {
@@ -9860,6 +9938,7 @@ public class HighwayBuilderTHM extends Module {
         status.put("mode", getInfoString());
         if (!isActive() || mc.player == null || mc.level == null) return status;
         status.put("state", stateName(state));
+        status.put("phase", profilePhase);
         status.put("suspended", suspended);
         status.put("direction", String.valueOf(dir));
         status.put("blocksBroken", blocksBroken);
@@ -15419,7 +15498,8 @@ public class HighwayBuilderTHM extends Module {
     }
 
     private boolean runForwardMineWork(ForwardRowSchedule row) {
-        if (row == null || forwardMineCount >= currentMineActionsThisTick()) return false;
+        // KillAura holds its weapon in the main hand.
+        if (row == null || forwardMineCount >= currentMineActionsThisTick() || isKillAuraPauseActive()) return false;
         boolean lookahead = doubleMine.get() && mineLookahead.get() && row == forwardSchedulerRuntime.rows.peekFirst();
         if (row.mineQueue.isEmpty() && !lookahead) return false;
 
@@ -16411,7 +16491,9 @@ public class HighwayBuilderTHM extends Module {
 
             // Thrown items appear one round trip after the click, so clear means seen and then gone.
             private boolean thrownTrashClear(HighwayBuilderTHM b) {
-                boolean near = !b.mc.level.getEntitiesOfClass(ItemEntity.class, b.mc.player.getBoundingBox().inflate(2, 1, 2)).isEmpty();
+                // Older items were already lying there.
+                boolean near = !b.mc.level.getEntitiesOfClass(ItemEntity.class, b.mc.player.getBoundingBox().inflate(2, 1, 2),
+                    item -> item.tickCount <= POST_PURGE_DELAY_TICKS - timer).isEmpty();
                 if (near) sawThrownTrash = true;
                 return sawThrownTrash && !near;
             }
@@ -16818,6 +16900,14 @@ public class HighwayBuilderTHM extends Module {
 
             @Override
             protected void tick(HighwayBuilderTHM b) {
+                if (!canCollectObsidian(b)) {
+                    if (dropTrashStack(b)) return;
+                    if (gainedObsidian(b)) {
+                        leaveMiningAtAnchor(b);
+                        b.completeRestockTaskAndContinue();
+                        return;
+                    }
+                }
                 if (stopReason != null) {
                     b.step("Collect");
                     b.restockTask.refreshSessionProgress();
@@ -17223,6 +17313,29 @@ public class HighwayBuilderTHM extends Module {
                     b.mc.player.setPos(returnX, returnY, returnZ);
                     returnAnchorSaved = false;
                 }
+            }
+
+            private boolean canCollectObsidian(HighwayBuilderTHM b) {
+                Inventory inventory = b.mc.player.getInventory();
+                return inventory.getFreeSlot() != -1
+                    || inventory.getSlotWithRemainingSpace(Items.OBSIDIAN.getDefaultInstance()) != -1;
+            }
+
+            private boolean gainedObsidian(HighwayBuilderTHM b) {
+                b.restockTask.refreshSessionProgress();
+                RestockTask.RestockSession session = b.restockTask.getSession();
+                return session != null && session.hasUsefulProgress();
+            }
+
+            /** Items picked up from the road take slots the obsidian needs. */
+            private boolean dropTrashStack(HighwayBuilderTHM b) {
+                for (int i = 0; i < 36; i++) {
+                    if (!b.isDroppableTrashStack(b.mc.player.getInventory().getItem(i))) continue;
+                    // Without click budget this tick, the stack is still droppable on the next one.
+                    if (InventoryManager.clickBudget(1) >= 1) InvUtils.drop().slot(i);
+                    return true;
+                }
+                return false;
             }
 
             private void completeAndReturnToAnchor(HighwayBuilderTHM b, String reason) {
@@ -22403,7 +22516,7 @@ public class HighwayBuilderTHM extends Module {
                 int exactEchestsNeeded = (originalRemainingObsidian + 7) / 8;
                 int usableLooseEchests = Math.max(countInventoryItems(itemStack -> itemStack.getItem() == Items.ENDER_CHEST) - saveEchestsReserve, 0);
                 int rawShortage = Math.max(exactEchestsNeeded - usableLooseEchests, 0);
-                int pullBudget = rawShortage <= 0 ? 0 : Math.max(rawShortage / 64, 1) * 64;
+                int pullBudget = echestPullBudget(rawShortage, saveEchestsReserve);
                 int batchEchests = Math.min(exactEchestsNeeded, usableLooseEchests + pullBudget);
                 if (batchEchests <= 0) return false;
 

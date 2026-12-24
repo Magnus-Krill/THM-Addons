@@ -202,6 +202,8 @@ public final class LocalClientBridge {
         if (mc.player != null && mc.level != null) {
             status.put("position", new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ()});
             status.put("dimension", mc.level.dimension().identifier().toString());
+            status.put("health", mc.player.getHealth());
+            status.put("screen", mc.gui.screen() == null ? "none" : mc.gui.screen().getClass().getSimpleName());
         }
         status.put("pacedSends", PlacementUtils.pacedSends());
         status.put("highwayBuilder", builder.diagnosticStatus());
@@ -244,6 +246,9 @@ public final class LocalClientBridge {
             if (!stack.isEmpty()) items.add(Map.of("slot", slot, "item",
                 BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), "count", stack.getCount()));
         }
+        var cursor = mc.player.containerMenu.getCarried();
+        if (!cursor.isEmpty()) items.add(Map.of("slot", "cursor", "item",
+            BuiltInRegistries.ITEM.getKey(cursor.getItem()).toString(), "count", cursor.getCount()));
         return items;
     }
 }

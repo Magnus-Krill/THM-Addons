@@ -19,8 +19,8 @@ import java.util.function.LongSupplier;
 
 final class PlacementPacer {
     static final int LIMIT = 9;
-    // 6b6t drops placements past nine in a 310 ms window. Refill returns slots continuously instead.
-    private static final long WINDOW = 310_000_000L;
+    // 6b6t drops placements past nine in a 310 ms window; 320 ms leaves room for jitter. Refill returns slots continuously instead.
+    private static final long WINDOW = 320_000_000L;
     static long pacedSends;
 
     private long startedAt;
