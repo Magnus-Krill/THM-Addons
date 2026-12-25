@@ -75,6 +75,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - `pvp-sync` — Decides which PvP modules wait for each other: pearl holds, position holds, and a shared yaw-rate limit.
 - `pearl-out` — Searches open pearl paths off-thread and throws to the safe spot farthest from enemies, then turns off.
 - `warp` — Spends saved-up movement in a burst while holding packets, so you appear to teleport. `aggro` paths into the nearest reachable enemy's hole and waits if none is in reach. Charge and fake lag follow [Open Zio](https://git.spectrum.best/SpectrumDevs/open-zio).
+- `mace-rocket-test` — Repeats mace smashes while gliding: full dives from a set height, or small dips above the target, with an entity selector and optional rockets.
 - `Loadouts` — Save and load inventory configurations.
 
 ## HUD Widgets
