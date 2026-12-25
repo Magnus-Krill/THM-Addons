@@ -9004,6 +9004,8 @@ public class HighwayBuilderTHM extends Module {
      * shulker. Start the restock while there are still blocks left to build with.
      */
     private void restockOffhandBlocksIfLow() {
+        // The next rows bring new filler.
+        if (currentStatusMode() == THMSystem.Mode.HighwayDigging) return;
         if (mc.player.getOffhandItem().getCount() > OFFHAND_BLOCK_RESTOCK_AT) return;
         if (InvUtils.find(this::isPlaceableBlockStack, 0, 35).found()) return;
         if (searchEnderChest.get() || searchShulkers.get() || mineEnderChests.get() || kitbotRestock.get()) {
@@ -13719,7 +13721,9 @@ public class HighwayBuilderTHM extends Module {
             ItemStack stack = inventory.getItem(i);
             if (keep.contains(i) || !isDroppableTrashStack(stack) && !isEjectableShulker(stack)) continue;
             // Supplies in use are not trash, even when protected-items misses them.
-            if (isForwardPlaceableBlock(stack) || isConfiguredFoodStack(stack) || stack.is(Items.ENDER_CHEST)) continue;
+            // Dug-up filler such as netherrack comes back with every row, so only the kept stacks count as supply.
+            if (isForwardPlaceableBlock(stack) && !HighwayMaterials.DIGGING.contains(((BlockItem) stack.getItem()).getBlock())
+                || isConfiguredFoodStack(stack) || stack.is(Items.ENDER_CHEST)) continue;
             if (best == -1 || stack.getCount() > inventory.getItem(best).getCount()) best = i;
         }
         return best;
@@ -13995,6 +13999,9 @@ public class HighwayBuilderTHM extends Module {
     private int findTrashBlockSwapSlot() {
         if (mc.player == null) return -1;
 
+        // The kept stacks go only when nothing else can.
+        int dropSlot = findTrashDropSlot();
+        if (dropSlot != -1) return dropSlot;
         for (int i = 0; i < mc.player.getInventory().getNonEquipmentItems().size(); i++) {
             ItemStack itemStack = mc.player.getInventory().getItem(i);
             if (!(itemStack.getItem() instanceof BlockItem)) continue;
@@ -14325,7 +14332,14 @@ public class HighwayBuilderTHM extends Module {
         return item != null
             && item != Items.AIR
             && !Utils.isShulker(item)
-            && !isProtectedItem(item);
+            && (!isProtectedItem(item) || isUnneededPaving(item));
+    }
+
+    /** Digging fills holes with what it digs, so loose paving blocks only take up slots. */
+    private boolean isUnneededPaving(Item item) {
+        return item instanceof BlockItem blockItem && HighwayMaterials.PAVING.contains(blockItem.getBlock())
+            && !blocksToPlace.get().contains(blockItem.getBlock())
+            && currentStatusMode() == THMSystem.Mode.HighwayDigging;
     }
 
     private boolean isDroppableTrashStack(ItemStack itemStack) {
@@ -14398,12 +14412,15 @@ public class HighwayBuilderTHM extends Module {
 
     private boolean isUsefulCursorStack(ItemStack itemStack) {
         if (itemStack == null || itemStack.isEmpty()) return false;
-        if (isProtectedItemStack(itemStack)) return true;
+        if (isProtectedItemStack(itemStack) && !isDroppableTrashStack(itemStack)) return true;
         if (itemStack.is(ItemTags.PICKAXES)) return true;
         if (isConfiguredFoodStack(itemStack)) return true;
         if (Utils.isShulker(itemStack.getItem())) return isUsefulShulkerStack(itemStack);
         if (itemStack.getItem() instanceof BlockItem bi) {
-            if (isDroppableTrashStack(itemStack)) return false;
+            if (isDroppableTrashStack(itemStack)) {
+                // The last filler stack also builds the next blockade.
+                return isForwardPlaceableBlock(itemStack) && !InvUtils.find(this::isForwardPlaceableBlock, 0, 35).found();
+            }
             if (blocksToPlace.get().contains(bi.getBlock())) return true;
             if (bi == Items.ENDER_CHEST) return true;
         }
@@ -17023,7 +17040,7 @@ public class HighwayBuilderTHM extends Module {
             private boolean isProtectedCursorStackForTrash(HighwayBuilderTHM b, ItemStack itemStack) {
                 if (itemStack == null || itemStack.isEmpty()) return false;
                 if (Utils.isShulker(itemStack.getItem())) return isProtectedShulkerForTrash(b, itemStack);
-                return b.isProtectedItemStack(itemStack);
+                return b.isProtectedItemStack(itemStack) && !b.isDroppableTrashStack(itemStack);
             }
 
             private boolean isProtectedShulkerForTrash(HighwayBuilderTHM b, ItemStack itemStack) {
@@ -17583,13 +17600,11 @@ public class HighwayBuilderTHM extends Module {
 
             /** Items picked up from the road take slots the obsidian needs. */
             private boolean dropTrashStack(HighwayBuilderTHM b) {
-                for (int i = 0; i < 36; i++) {
-                    if (!b.isDroppableTrashStack(b.mc.player.getInventory().getItem(i))) continue;
-                    // Without click budget this tick, the stack is still droppable on the next one.
-                    if (InventoryManager.clickBudget(1) >= 1) InvUtils.drop().slot(i);
-                    return true;
-                }
-                return false;
+                int slot = b.findTrashDropSlot();
+                if (slot == -1) return false;
+                // Without click budget this tick, the stack is still droppable on the next one.
+                if (InventoryManager.clickBudget(1) >= 1) InvUtils.drop().slot(slot);
+                return true;
             }
 
             private void completeAndReturnToAnchor(HighwayBuilderTHM b, String reason) {

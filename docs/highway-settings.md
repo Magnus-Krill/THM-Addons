@@ -57,7 +57,7 @@ TPS safety enclosures also use Netherrack. After TPS recovers, the builder remov
 
 With `Manage-hotbar` enabled, HighwayBuilder defaults to food in slot 5, trash blocks in slot 6, ender chests in slot 7, a usable pickaxe in slot 8, and placement blocks in slot 9. Enable **Hotbar Manager** to use its per-slot item assignments while building. Use **Clear** to free a slot for supplies outside that layout. Hotbar Manager also works on its own, and pauses sorting during HighwayBuilder restocks. Offhand building-block refills use spare inventory stacks first and leave at least one item in reserved hotbar slots.
 
-`keep-trash-block-stacks` counts hotbar and main-inventory stacks together. A limit of `1` keeps one trash block stack across both. Protected items remain excluded from trash cleanup.
+`keep-trash-block-stacks` counts hotbar and main-inventory stacks together. A limit of `1` keeps one trash block stack across both. Netherrack, basalt, blackstone and soul soil count as trash even when they are in `blocks-to-place`. Protected items remain excluded from trash cleanup, except loose obsidian, crying obsidian and netherite blocks while digging: those are trash unless they are in `blocks-to-place`. Shulkers with them stay.
 
 Carried shulkers are checked before external restock sources. Exhausting loose ender chests does not hide ender chests still inside shulkers; `search-shulkers` and `mine-ender-chests` must be enabled to use them for obsidian.
 
