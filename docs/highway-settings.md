@@ -331,6 +331,8 @@ Vanilla 26.2 clamps the client request to a server-side minimum of 2 and retains
 | `packet-dig` | `false` | Always | Sends one start packet per instant-break attempt. The server confirms removal before the builder counts it. Slower blocks and rotated mining use the regular mining path. |
 | `mine-lookahead` | `true` | Always | Spends unused mine actions on reachable blocks in upcoming rows, also with `double-mine` on. |
 
+With `legacy-mode` off, the builder fills lava and water next to a row before it opens the row, preferring trash blocks. Blocks that hold fluid back wait until it is filled, for at most five seconds per row.
+
 ### THM-HighwayBuilder: Paving
 
 | Setting | Default / Range / Options | Visible when | Behavior |
@@ -461,7 +463,7 @@ The **API Token** field sits above **Send Status** and the proof-of-work toggle.
 - Speed-relevant settings changed from their default.
 
 `Move` is unhindered walking. `WaitMine` and `WaitPlace` are holds at an unfinished row, split by cause: `Confirm` waits for
-the server, `Budget` for the packet limit, `Reach` for range, `Break` for a slow block, `Partner` for a co-op partner and `Rate` for the configured rate.
+the server, `Budget` for the packet limit, `Reach` for range, `Break` for a slow block, `Fluid` for lava or water next to the row, `Partner` for a co-op partner and `Rate` for the configured rate.
 Restock phases are split into steps such as `Restock.Take`.
 
 Reports contain no name, road or coordinates; your API token only authorizes the upload. Builds under a minute are not sent,

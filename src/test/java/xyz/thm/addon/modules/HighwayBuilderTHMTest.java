@@ -23,8 +23,13 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.protocol.game.GamePacketTypes;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -334,6 +339,14 @@ class HighwayBuilderTHMTest {
         assertTrue(HighwayBuilderTHM.canPredictEChestRebreak(serverAir, serverAir + 999_999_999L));
         assertFalse(HighwayBuilderTHM.canPredictEChestRebreak(serverAir, serverAir + 1_000_000_000L));
         assertTrue(HighwayBuilderTHM.canPredictEChestRebreak(serverAir + 1_000_000_000L, serverAir + 1_000_000_001L));
+    }
+
+    @Test
+    void failedRebreakWaitsForAFullBreakAndTheRoundTrip() {
+        assertEquals(20, HighwayBuilderTHM.rebreakTimeoutTicks(0, 0));
+        assertEquals(23, HighwayBuilderTHM.rebreakTimeoutTicks(110, 0));
+        assertEquals(33, HighwayBuilderTHM.rebreakTimeoutTicks(110, 10));
+        assertEquals(60, HighwayBuilderTHM.rebreakTimeoutTicks(5000, 20));
     }
 
     @Test
@@ -770,6 +783,57 @@ class HighwayBuilderTHMTest {
 
         row.requeueDugPlaceTasks(task -> false);
         assertEquals(Set.of(new BlockPos(0, 119, 5), new BlockPos(1, 119, 5)), row.placeQueue.keySet());
+    }
+
+    @Test
+    void openingABlockFindsTheFluidItHoldsBack() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        BlockPos pos = new BlockPos(0, 120, 0);
+        var lava = Blocks.LAVA.defaultBlockState();
+        // Level 6 is a flow with two of eight layers left.
+        var thinLava = lava.setValue(LiquidBlock.LEVEL, 6);
+
+        // Lava below never rises into the block.
+        assertEquals(Set.of(pos.north(), pos.above()), openingFluids(Map.of(pos.north(), lava, pos.above(), lava, pos.below(), lava), pos, 1));
+        // Outside the Nether lava loses two layers per block, so this flow ends here.
+        assertEquals(Set.of(pos.north()), openingFluids(Map.of(pos.north(), thinLava), pos, 1));
+        assertEquals(Set.of(), openingFluids(Map.of(pos.north(), thinLava), pos, 2));
+        // Gravel falls into the opening and lets in what it held back.
+        assertEquals(Set.of(pos.above(2), pos.above().east()), openingFluids(
+            Map.of(pos.above(), Blocks.GRAVEL.defaultBlockState(), pos.above(2), lava, pos.above().east(), lava), pos, 1));
+        assertEquals(Set.of(), openingFluids(
+            Map.of(pos.above(), Blocks.NETHERRACK.defaultBlockState(), pos.above(2), lava), pos, 1));
+    }
+
+    private static Set<BlockPos> openingFluids(Map<BlockPos, BlockState> blocks, BlockPos pos, int lavaDropOff) {
+        BlockGetter level = new BlockGetter() {
+            @Override
+            public BlockEntity getBlockEntity(BlockPos pos) {
+                return null;
+            }
+
+            @Override
+            public BlockState getBlockState(BlockPos pos) {
+                return blocks.getOrDefault(pos, Blocks.NETHERRACK.defaultBlockState());
+            }
+
+            @Override
+            public FluidState getFluidState(BlockPos pos) {
+                return getBlockState(pos).getFluidState();
+            }
+
+            @Override
+            public int getHeight() {
+                return 256;
+            }
+
+            @Override
+            public int getMinY() {
+                return 0;
+            }
+        };
+        return new HashSet<>(HighwayBuilderTHM.openingFluids(level, pos, lavaDropOff));
     }
 
     @Test

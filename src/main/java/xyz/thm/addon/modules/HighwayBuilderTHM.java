@@ -59,6 +59,7 @@ import meteordevelopment.meteorclient.utils.render.NametagUtils;
 import meteordevelopment.meteorclient.utils.render.color.Color;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.meteorclient.utils.world.BlockUtils;
+import meteordevelopment.meteorclient.utils.world.Dimension;
 import meteordevelopment.meteorclient.utils.world.TickRate;
 import meteordevelopment.orbit.EventHandler;
 import meteordevelopment.orbit.EventPriority;
@@ -112,6 +113,7 @@ import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.GameType;
@@ -122,6 +124,8 @@ import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.entity.SignText;
 import net.minecraft.world.level.block.entity.SignTextSlot;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.LavaFluid;
 import net.minecraft.world.phys.*;
 import org.jetbrains.annotations.NotNull;
 import org.joml.Vector3d;
@@ -7609,7 +7613,8 @@ public class HighwayBuilderTHM extends Module {
 
     private boolean canPlace(MBlockPos pos, boolean liquids) {
         if (!isWithinConfiguredForwardRange(pos.getBlockPos())) return false;
-        return liquids ? !pos.getState().getFluidState().isEmpty() : BlockUtils.canPlace(pos.getBlockPos());
+        BlockState state = pos.getState();
+        return liquids ? !state.getFluidState().isEmpty() && state.canBeReplaced() : BlockUtils.canPlace(pos.getBlockPos());
     }
 
     private void resetTpsThrottleRuntime() {
@@ -8879,6 +8884,11 @@ public class HighwayBuilderTHM extends Module {
             Runnable afterSend = packet == packets && swapBack ? () -> InvUtils.swap(selected, false) : null;
             sendInstantRebreakPacket(pos, primed, afterSend);
         }
+    }
+
+    /** A chest still standing after a full pickaxe break and a round trip lost its instant rebreak. */
+    static int rebreakTimeoutTicks(int rttMs, int retryDelay) {
+        return Math.min(20 + (rttMs + 49) / 50 + retryDelay, 60);
     }
 
     static boolean canPredictEChestRebreak(long lastServerAir, long now) {
@@ -15145,6 +15155,7 @@ public class HighwayBuilderTHM extends Module {
             Map.Entry<BlockPos, ForwardTask> entry = mineIt.next();
             if (!shouldKeepForwardMineTask(entry.getValue())) mineIt.remove();
         }
+        queueFluidSeals(row);
 
         LinkedHashMap<BlockPos, ForwardTask> deferredConflicts = new LinkedHashMap<>();
         Iterator<Map.Entry<BlockPos, ForwardTask>> placeIt = row.placeQueue.entrySet().iterator();
@@ -15213,6 +15224,97 @@ public class HighwayBuilderTHM extends Module {
         return tasks;
     }
 
+    /** Fluid that runs into {@code pos} once it is open, including past gravel that falls into it. */
+    static List<BlockPos> openingFluids(BlockGetter level, BlockPos pos, int lavaDropOff) {
+        List<BlockPos> fluids = new ArrayList<>();
+        for (BlockPos open = pos; ; open = open.above()) {
+            for (Direction side : Direction.values()) {
+                if (side == Direction.DOWN) continue;
+                BlockPos next = open.relative(side);
+                FluidState fluid = level.getFluidState(next);
+                // A flow this thin ends before the open block.
+                int dropOff = side == Direction.UP ? 0 : fluid.getType() instanceof LavaFluid ? lavaDropOff : 1;
+                if (fluid.getAmount() > dropOff) fluids.add(next);
+            }
+            if (!(level.getBlockState(open.above()).getBlock() instanceof FallingBlock)) return fluids;
+        }
+    }
+
+    /** Queues fillers for fluid in or next to the row and holds the blocks that keep it out. */
+    private void queueFluidSeals(ForwardRowSchedule row) {
+        row.fluidHeld.clear();
+        boolean active = row == forwardSchedulerRuntime.rows.peekFirst();
+        if (mc.level == null || active && forwardSchedulerRuntime.sealsGivenUp(row)) return;
+
+        double minLateral = Double.POSITIVE_INFINITY, maxLateral = Double.NEGATIVE_INFINITY;
+        int top = Integer.MIN_VALUE;
+        for (ForwardTask task : row.mineTemplate) {
+            if (task.type != ForwardTaskType.FRONT_MINE) continue;
+            double lateral = projectedLateralCoordinate(task.pos);
+            minLateral = Math.min(minLateral, lateral);
+            maxLateral = Math.max(maxLateral, lateral);
+            top = Math.max(top, task.pos.getY());
+        }
+
+        // Live tasks near the player can lie outside the row's own template.
+        Map<BlockPos, ForwardTask> tasks = new LinkedHashMap<>(row.mineQueue);
+        for (ForwardTask task : row.mineTemplate) tasks.putIfAbsent(task.pos, task);
+        int lavaDropOff = PlayerUtils.getDimension() == Dimension.Nether ? 1 : 2;
+        for (ForwardTask task : tasks.values()) {
+            if (!task.type.opensTunnel()) continue;
+            // The railing itself replaces fluid in its spot.
+            if (task.type != ForwardTaskType.RAILINGS_MINE && !mc.level.getFluidState(task.pos).isEmpty()) queueFluidSeal(row, task.pos);
+
+            double projection = projectedForwardCoordinate(task.pos);
+            for (BlockPos fluid : openingFluids(mc.level, task.pos, lavaDropOff)) {
+                double lateral = projectedLateralCoordinate(fluid);
+                // Fluid in the dug tunnel drains by itself; a filler there would block the road.
+                if (fluid.getY() <= top && projectedForwardCoordinate(fluid) < projection - 0.1
+                    && lateral > minLateral - 0.1 && lateral < maxLateral + 0.1) continue;
+                if (!inBorder(fluid) || !canFillFluid(fluid)) continue;
+                // The active row can't wait for fluid it never gets close to.
+                if (queueFluidSeal(row, fluid) || !active) row.fluidHeld.add(task.pos);
+            }
+        }
+    }
+
+    /** Seagrass is replaceable too, but gets mined first. */
+    private boolean canFillFluid(BlockPos pos) {
+        BlockState state = mc.level.getBlockState(pos);
+        return state.canBeReplaced() && !BlockUtils.canBreak(pos, state);
+    }
+
+    private boolean queueFluidSeal(ForwardRowSchedule row, BlockPos pos) {
+        if (!isWithinConfiguredForwardRange(pos) || !canFillFluid(pos)) return false;
+        row.placeQueue.putIfAbsent(pos, new ForwardTask(pos, ForwardTaskType.FLUID_SEAL));
+        return true;
+    }
+
+    /** Runs before mining, since an opened fluid spreads faster than it can be filled. */
+    private boolean runFluidWork() {
+        if (safetyPlacedThisTick) return false;
+        boolean changedWorld = false;
+        int placedBefore = forwardPlaceCount;
+        // A placement can reset the window, so iterate a copy.
+        List<ForwardRowSchedule> rows = new ArrayList<>(forwardSchedulerRuntime.rows);
+        for (ForwardRowSchedule row : rows) {
+            if (state != State.Forward || forwardSchedulerRuntime.rows.peekFirst() != rows.getFirst()) break;
+            if (row != rows.getFirst()) queueFluidSeals(row);
+            LinkedHashMap<BlockPos, ForwardTask> fluids = new LinkedHashMap<>();
+            for (ForwardTask task : row.placeQueue.values()) if (task.type.liquids()) fluids.put(task.pos, task);
+            if (runForwardPlaceQueue(row, fluids, false, false)) changedWorld = true;
+        }
+        int placed = forwardPlaceCount - placedBefore;
+        if (packetCostsThisTick != null && placed > 0) {
+            // Mining runs next and must only get what is left.
+            minePacketsLeft -= placed * packetCostsThisTick.use();
+            minePacketAttempted = true;
+            placeActionsThisTick = Math.max(0, placeActionsThisTick - placed);
+            forwardPlaceCount = placedBefore;
+        }
+        return changedWorld;
+    }
+
     private boolean shouldKeepForwardMineTask(ForwardTask task) {
         if (mc.level == null) return false;
         BlockState state = mc.level.getBlockState(task.pos);
@@ -15225,7 +15327,11 @@ public class HighwayBuilderTHM extends Module {
         if (mc.level == null) return false;
         BlockState state = mc.level.getBlockState(task.pos);
 
-            if (task.type.liquids()) return !state.getFluidState().isEmpty();
+            // Waterlogged blocks can't be filled, so they must not hold the row.
+            if (task.type.liquids()) {
+                return !state.getFluidState().isEmpty() && inBorder(task.pos) && state.canBeReplaced()
+                    && (task.type != ForwardTaskType.FLUID_SEAL || !forwardSchedulerRuntime.sealsGivenUp(forwardSchedulerRuntime.rows.peekFirst()));
+            }
             if (task.type.isBehind() && !isWithinConfiguredForwardRange(task.pos)) return false;
 
             if ((task.type == ForwardTaskType.CORNER_PLACE || task.type == ForwardTaskType.BEHIND_CORNER_PLACE)
@@ -15341,6 +15447,7 @@ public class HighwayBuilderTHM extends Module {
         if (!row.mineQueue.isEmpty()) {
             if (normalMining != null || packetMining != null) return "WaitMine.Break";
             Set<BlockPos> blocks = row.mineQueue.keySet();
+            if (row.fluidHeld.containsAll(blocks)) return "WaitMine.Fluid";
             if (blocks.stream().anyMatch(pos -> !pendingPacketDigs.contains(pos) && !minedByPartner(pos) && isWithinMineRange(pos))) return "WaitMine.Rate";
             if (blocks.stream().anyMatch(pendingPacketDigs::contains)) return "WaitMine.Confirm";
             return blocks.stream().anyMatch(this::minedByPartner) ? "WaitMine.Partner" : "WaitMine.Reach";
@@ -15425,7 +15532,9 @@ public class HighwayBuilderTHM extends Module {
         ForwardRowSchedule activeRow = getActiveForwardRow();
         if (activeRow == null) return;
         forwardPlaceCount = 0;
-        if (runForwardPlaceWork(activeRow) && state == State.Forward) markForwardSchedulerProgress();
+        boolean changedWorld = runFluidWork();
+        if (state == State.Forward && runForwardPlaceWork(activeRow)) changedWorld = true;
+        if (changedWorld && state == State.Forward) markForwardSchedulerProgress();
     }
 
     private void tickForwardScheduler() {
@@ -15446,6 +15555,10 @@ public class HighwayBuilderTHM extends Module {
         ForwardRowSchedule activeRow = getActiveForwardRow();
         refreshCountedForwardStatPositions();
         logForwardSchedulerStatus("tick", activeRow, "pre-work", false);
+
+        forwardSchedulerRuntime.countSealTick(activeRow);
+        boolean sealedFluid = runFluidWork();
+        if (state != State.Forward) return;
 
         boolean minedChangedWorld = runForwardMineWork(activeRow);
         if (minedChangedWorld) logForwardSchedulerStatus("mine", activeRow, "mine changed world", true);
@@ -15470,7 +15583,7 @@ public class HighwayBuilderTHM extends Module {
         boolean placedChangedWorld = runForwardPlaceWork(activeRow);
         if (state != State.Forward) return;
 
-        if (minedChangedWorld || placedChangedWorld) {
+        if (sealedFluid || minedChangedWorld || placedChangedWorld) {
             markForwardSchedulerProgress();
             activeRow = getActiveForwardRow();
         }
@@ -15516,7 +15629,8 @@ public class HighwayBuilderTHM extends Module {
             for (ForwardRowSchedule candidateRow : lookahead ? forwardSchedulerRuntime.rows : List.of(row)) {
                 for (ForwardTask task : farEnd ? candidateRow.mineQueue.sequencedValues().reversed() : candidateRow.mineQueue.values()) {
                     if (toDoubleMine.size() >= 2 || forwardMineCount >= currentMineActionsThisTick()) break scan;
-                    if (pendingPacketDigs.contains(task.pos) || minedByPartner(task.pos) || !isWithinMineRange(task.pos) || !shouldKeepForwardMineTask(task)) continue;
+                    if (pendingPacketDigs.contains(task.pos) || minedByPartner(task.pos) || candidateRow.fluidHeld.contains(task.pos)
+                        || !isWithinMineRange(task.pos) || !shouldKeepForwardMineTask(task)) continue;
 
                     BlockState state = mc.level.getBlockState(task.pos);
                     if (
@@ -15561,7 +15675,8 @@ public class HighwayBuilderTHM extends Module {
                 row.mineQueue.remove(task.pos);
                 continue;
             }
-            if (pendingPacketDigs.contains(task.pos) || minedByPartner(task.pos) || !isWithinMineRange(task.pos)) continue;
+            if (pendingPacketDigs.contains(task.pos) || minedByPartner(task.pos) || row.fluidHeld.contains(task.pos)
+                || !isWithinMineRange(task.pos)) continue;
 
             BlockState state = mc.level.getBlockState(task.pos);
             int mineCost = mineBudgetCost(state);
@@ -15654,7 +15769,9 @@ public class HighwayBuilderTHM extends Module {
         boolean changedWorld = false;
         List<ForwardTask> snapshot = new ArrayList<>(queue.values());
         Vec3 eyePos = mc.player.getEyePosition();
-        snapshot.sort(Comparator.comparingDouble(task -> task.pos.distToCenterSqr(eyePos)));
+        // Filling a source first drains its flow, so those blocks may not need filling at all.
+        snapshot.sort(Comparator.comparing((ForwardTask task) -> !mc.level.getFluidState(task.pos).isSource())
+            .thenComparingDouble(task -> task.pos.distToCenterSqr(eyePos)));
         for (ForwardTask task : snapshot) {
             if (forwardPlaceCount >= currentPlaceActionsThisTick() || (!pace && placeTimer > 0)) break;
             if (!shouldKeepForwardPlaceTask(task)) {
@@ -15708,6 +15825,8 @@ public class HighwayBuilderTHM extends Module {
         ABOVE_RAILINGS_MINE(true, true, false, false),
         BEHIND_ABOVE_RAILINGS_MINE(true, true, false, true),
         LIQUID_PLACE(false, false, true, false),
+        /** Fluid outside the row's own liquid area. */
+        FLUID_SEAL(false, false, true, false),
         CORNER_PLACE(false, false, true, false),
         BEHIND_CORNER_PLACE(false, false, true, true),
         RAILINGS_PLACE(false, false, false, false),
@@ -15732,7 +15851,12 @@ public class HighwayBuilderTHM extends Module {
         }
 
         public boolean liquids() {
-            return this == LIQUID_PLACE;
+            return this == LIQUID_PLACE || this == FLUID_SEAL;
+        }
+
+        /** Floor holes get their block placed straight into the fluid. */
+        private boolean opensTunnel() {
+            return this == FRONT_MINE || this == RAILINGS_MINE || this == ABOVE_RAILINGS_MINE;
         }
 
         public boolean prioritizesTrash() {
@@ -15765,6 +15889,8 @@ public class HighwayBuilderTHM extends Module {
         private final LinkedHashMap<BlockPos, ForwardTask> mineQueue;
         final LinkedHashMap<BlockPos, ForwardTask> placeQueue;
         private final LinkedHashMap<BlockPos, ForwardTask> conflictQueue;
+        /** Blocks that keep fluid out until it is filled. */
+        private final Set<BlockPos> fluidHeld = new HashSet<>();
         private double frontBoundaryProjection;
 
         ForwardRowSchedule(int rowId, List<ForwardTask> mineTemplate, List<ForwardTask> placeTemplate, LinkedHashMap<BlockPos, ForwardTask> mineQueue, LinkedHashMap<BlockPos, ForwardTask> placeQueue, LinkedHashMap<BlockPos, ForwardTask> conflictQueue, double frontBoundaryProjection) {
@@ -15795,6 +15921,7 @@ public class HighwayBuilderTHM extends Module {
         private static final long STUCK_TIMEOUT_MS = 30_000L;
         private static final int MAX_RECOVERY_RETRIES = 2;
         private static final long BACKSTEP_TIMEOUT_MS = 3_000L;
+        private static final int MAX_SEAL_TICKS = 100;
 
         private final ArrayDeque<ForwardRowSchedule> rows = new ArrayDeque<>();
         private int nextRowId;
@@ -15803,8 +15930,23 @@ public class HighwayBuilderTHM extends Module {
         private boolean backstepping;
         private double backstepStartProjection;
         private long backstepDeadlineMs;
+        private int sealTicks, sealRowId = -1;
+
+        /** Fluid that can't be filled may delay a row, but not stop the builder. */
+        private void countSealTick(ForwardRowSchedule row) {
+            if (row == null || sealsGivenUp(row)) return;
+            if (row.rowId != sealRowId) sealTicks = 0;
+            sealRowId = row.rowId;
+            if (row.placeQueue.values().stream().anyMatch(task -> task.type == ForwardTaskType.FLUID_SEAL)) sealTicks++;
+        }
+
+        private boolean sealsGivenUp(ForwardRowSchedule row) {
+            return row != null && row.rowId == sealRowId && sealTicks >= MAX_SEAL_TICKS;
+        }
 
         private void reset() {
+            sealTicks = 0;
+            sealRowId = -1;
             rows.clear();
             nextRowId = 0;
             lastProgressAtMs = 0L;
@@ -17130,7 +17272,7 @@ public class HighwayBuilderTHM extends Module {
                         boolean instantRebreak = false;
                         if ((breakMode == EChestBreakMode.InstantRebreak || breakMode == EChestBreakMode.OnPlace) && primed) {
                             timeout++;
-                            if (timeout > 60) {
+                            if (timeout > rebreakTimeoutTicks(PingTracker.rtt(), breakMode == EChestBreakMode.InstantRebreak ? b.rebreakTimer.get() : 0)) {
                                 b.buildProfile.count("EChestTimeout");
                                 b.eChestDebug(
                                     "rebreak-timeout cycle=%d target=%s attempts=%d clientAge=%d sincePlaceMs=%d; clearing prime.",

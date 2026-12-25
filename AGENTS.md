@@ -166,6 +166,8 @@ left after mining, independently of Experimental. Preserve pending-target duplic
 
 **Highway lookahead:** Rows ahead are created on solid ground, which drops their placements. `requeueDugPlaceTasks` restores them from the row template once the ground is dug. Instant blocks ahead are mined by the inline pass, also with Double Mine on while no slow break is running.
 
+**Highway fluids:** `queueFluidSeals` fills fluid in or next to a row before `runForwardMineWork` opens it, for lookahead rows too, and holds the blocks in `fluidHeld` meanwhile. `FLUID_SEAL` tasks are dropped after `MAX_SEAL_TICKS` on one row; `LIQUID_PLACE` inside the row still holds it. Fluid in the dug tunnel behind the row stays unfilled.
+
 **Highway packet digging:** The default-off `packet-dig` replaces `packet-borer` in saved settings
 and presets. Send one START for instant-break highway targets without client prediction. Wait for
 server block updates before crediting a dig and keep pending targets in the movement checks.
