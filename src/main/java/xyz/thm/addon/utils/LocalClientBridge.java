@@ -24,6 +24,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import xyz.thm.addon.THMAddon;
 import xyz.thm.addon.gui.MainMenuFx;
 import xyz.thm.addon.modules.HighwayBuilderTHM;
+import xyz.thm.addon.modules.PaketLimiter;
 import xyz.thm.addon.modules.Speedmine;
 import xyz.thm.addon.utils.server.ServerReconnectService;
 
@@ -206,6 +207,7 @@ public final class LocalClientBridge {
             status.put("screen", mc.gui.screen() == null ? "none" : mc.gui.screen().getClass().getSimpleName());
         }
         status.put("pacedSends", PlacementUtils.pacedSends());
+        status.put("packets", Modules.get().get(PaketLimiter.class).diagnosticStatus());
         status.put("highwayBuilder", builder.diagnosticStatus());
         status.put("speedmine", Modules.get().get(Speedmine.class).diagnosticStatus());
         return status;
@@ -243,8 +245,11 @@ public final class LocalClientBridge {
         var inventory = mc.player.getInventory();
         for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
             var stack = inventory.getItem(slot);
-            if (!stack.isEmpty()) items.add(Map.of("slot", slot, "item",
+            if (stack.isEmpty()) continue;
+            var entry = new LinkedHashMap<String, Object>(Map.of("slot", slot, "item",
                 BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), "count", stack.getCount()));
+            if (stack.isDamageableItem()) entry.put("durability", stack.getMaxDamage() - stack.getDamageValue());
+            items.add(entry);
         }
         var cursor = mc.player.containerMenu.getCarried();
         if (!cursor.isEmpty()) items.add(Map.of("slot", "cursor", "item",

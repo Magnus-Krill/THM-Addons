@@ -25,17 +25,20 @@ import meteordevelopment.meteorclient.systems.modules.movement.elytrafly.ElytraF
 import meteordevelopment.meteorclient.systems.modules.movement.elytrafly.ElytraFly;
 import meteordevelopment.meteorclient.utils.misc.HorizontalDirection;
 import meteordevelopment.meteorclient.utils.player.InvUtils;
-import meteordevelopment.meteorclient.utils.player.SlotUtils;
 import meteordevelopment.orbit.EventHandler;
+import meteordevelopment.orbit.EventPriority;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EndPortalBlock;
@@ -62,9 +65,11 @@ import java.util.function.BiPredicate;
 public class HighwayTraveler extends Module {
 
     public enum TravelMethod implements DescribedOption {
+        VOLYTRA("VolytraFly"),
         WALK("Walk"),
         WASP("Wasp"),
-        FLY("Fly");
+        FLY("Fly"),
+        BOUNCE("Bounce");
 
         public final String label;
         TravelMethod(String l) { label = l; }
@@ -75,9 +80,11 @@ public class HighwayTraveler extends Module {
         @Override
         public String description() {
             return switch (this) {
+                case VOLYTRA -> "Fly with the VolytraFly addon, without wearing down your elytra.";
                 case WALK -> "Walk along the highway.";
                 case WASP -> "Travel using Wasp flight.";
-                case FLY -> "Fly with Elytra Fly and Elytra Route's obstacle pathing.";
+                case FLY -> "Fly with Meteor's Elytra Fly.";
+                case BOUNCE -> "Bounce along the floor with your elytra.";
             };
         }
     }
@@ -156,7 +163,7 @@ public class HighwayTraveler extends Module {
         new EnumSetting.Builder<TravelMethod>()
             .name("method")
             .description("The travel method to use.")
-            .defaultValue(TravelMethod.WALK)
+            .defaultValue(TravelMethod.VOLYTRA)
             .build()
     );
 
@@ -185,20 +192,20 @@ public class HighwayTraveler extends Module {
     private final Setting<Boolean> flyHoldY = sgGeneral.add(
         new BoolSetting.Builder()
             .name("fly-hold-y")
-            .description("Keeps Fly mode at a fixed Y level.")
+            .description("Keeps VolytraFly and Fly mode at a fixed Y level.")
             .defaultValue(true)
-            .visible(() -> methodSetting.get() == TravelMethod.FLY)
+            .visible(this::flies)
             .build()
     );
 
     private final Setting<Integer> flyYLevel = sgGeneral.add(
         new IntSetting.Builder()
             .name("fly-y-level")
-            .description("Y level Fly mode climbs back to as soon as it drops below.")
+            .description("Y level to climb back to as soon as you drop below.")
             .defaultValue(122)
             .range(-64, 320)
             .sliderRange(0, 256)
-            .visible(() -> methodSetting.get() == TravelMethod.FLY && flyHoldY.get())
+            .visible(() -> flies() && flyHoldY.get())
             .build()
     );
 
@@ -315,20 +322,12 @@ public class HighwayTraveler extends Module {
             .build()
     );
 
-    private final Setting<Boolean> autoBounce = sgBounce.add(
-        new BoolSetting.Builder()
-            .name("auto-bounce")
-            .description("Deploys and recasts your elytra like Elytra Fly's Bounce mode.")
-            .defaultValue(true)
-            .build()
-    );
-
     private final Setting<Boolean> bounceAutoJump = sgBounce.add(
         new BoolSetting.Builder()
             .name("auto-jump")
             .description("Automatically jumps to keep the elytra bounce going.")
             .defaultValue(true)
-            .visible(autoBounce::get)
+            .visible(this::bounces)
             .build()
     );
 
@@ -337,7 +336,7 @@ public class HighwayTraveler extends Module {
             .name("pitch-lock")
             .description("Whether to lock your pitch angle while bouncing.")
             .defaultValue(true)
-            .visible(autoBounce::get)
+            .visible(this::bounces)
             .build()
     );
 
@@ -348,7 +347,7 @@ public class HighwayTraveler extends Module {
             .defaultValue(85)
             .range(0, 90)
             .sliderRange(0, 90)
-            .visible(() -> autoBounce.get() && bounceLockPitch.get())
+            .visible(() -> bounces() && bounceLockPitch.get())
             .build()
     );
 
@@ -357,7 +356,7 @@ public class HighwayTraveler extends Module {
             .name("restart")
             .description("Unequips and re-equips the elytra to restart flight after a rubberband.")
             .defaultValue(true)
-            .visible(autoBounce::get)
+            .visible(this::bounces)
             .build()
     );
 
@@ -368,7 +367,7 @@ public class HighwayTraveler extends Module {
             .defaultValue(10)
             .min(0)
             .sliderRange(0, 20)
-            .visible(() -> autoBounce.get() && bounceRestart.get())
+            .visible(() -> bounces() && bounceRestart.get())
             .build()
     );
 
@@ -377,7 +376,7 @@ public class HighwayTraveler extends Module {
             .name("manual-takeoff")
             .description("Does not automatically take off; you still have to jump to start gliding.")
             .defaultValue(false)
-            .visible(autoBounce::get)
+            .visible(this::bounces)
             .build()
     );
 
@@ -385,7 +384,6 @@ public class HighwayTraveler extends Module {
     private static final int BOUNCE_Y_TOLERANCE = 2;
     // How far past a gap the highway has to go on for the gap to count as damage rather than the end.
     private static final int REPAIR_GAP_SCAN = 32;
-    private static final int CHEST_SLOT_INDEX = 38;
 
     private TravelState     travelState = TravelState.FORWARD;
     private TravelDirection activeDir   = TravelDirection.POS_Z;
@@ -417,7 +415,7 @@ public class HighwayTraveler extends Module {
     private static final int END_MAX_SCAN = 12;
     private static final int END_LANDING_TICKS = 40;
 
-    // Fly mode: Elytra Route's navigator dodges obstacles, ElytraFly does the flying.
+    // Fly mode: Elytra Route's navigator dodges obstacles, VolytraFly or ElytraFly does the flying.
     private static final double FLY_LANE_LOOKAHEAD = 12.0;
     private static final int FLY_GOAL_DISTANCE = 100_000;
     private static final int FLY_GOAL_STEP = 10_000;
@@ -448,6 +446,7 @@ public class HighwayTraveler extends Module {
     private boolean flyClimbing, flySinking;
     // Cleared whenever another method is selected, so switching to Fly later sets up floor and lane first.
     private boolean flyInitialized;
+    private TravelMethod activeMethod;
     // The lane sits on the highway's centre line once found; until then it is retried every second.
     private boolean laneCentered;
     private int laneCenterTicks;
@@ -463,6 +462,22 @@ public class HighwayTraveler extends Module {
     private int laneWalkTicks;
     private boolean flyJumped;
     private static final double FLY_FALL_GLIDE_DISTANCE = 2.0;
+    // Elytra swaps leave the chest slot empty or on a chestplate for a moment.
+    private static final int NO_ELYTRA_TICKS = 40;
+    private static final int EQUIP_ELYTRA_TICKS = 10;
+    private int noElytraTicks;
+    private Item replacedChestplate;
+
+    private static final Map<String, Object> VOLYTRA_SETTINGS = Map.of(
+        "endless-elytra", true, "only-on-when-hovering", false,
+        "auto-pilot", false, "minimum-height", -128.0, "autohighway", false, "autonav", false,
+        "bypass-mode", false, "building-mode", false, "exploration", false, "overdrive", false);
+    private final Map<Setting<?>, Object> volytraSaved = new LinkedHashMap<>();
+    // VolytraFly lets go of every key it did not press itself, so its auto-pilot flies forward and Traveler sets the climb.
+    private Setting<Boolean> volytraForward;
+    private int volytraVertical;
+    private static final double VOLYTRA_CLIMB = 0.5;
+    private final Map<Module, Boolean> activeBeforeFlight = new LinkedHashMap<>();
 
     public HighwayTraveler() {
         super(THMAddon.MAIN, "highway-traveler",
@@ -516,17 +531,21 @@ public class HighwayTraveler extends Module {
         bouncePrevFov      = mc.options.fovEffectScale().get();
         prevPos     = new Vec3(mc.player.getX(), mc.player.getY(), mc.player.getZ());
         flyInitialized = false;
+        flyJumped = false;
 
-        if (methodSetting.get() == TravelMethod.FLY && !initFly()) return;
+        noElytraTicks = 0;
+        activeMethod = method();
+        if (activeMethod != methodSetting.get()) warning("VolytraFly is not installed. Bouncing instead.");
+        if (flies() && !initFly()) return;
 
-        if (bounceEnabled()) bounceRecast(mc.player);
+        if (bounces()) bounceRecast(mc.player);
 
         info("Heading " + activeDir.label + " (yaw " + (int) hwYaw + ")");
     }
 
-    /** Sets up Fly mode from the current position; false (and module off) without Elytra Fly or a floor below. */
+    /** Sets up Fly mode from the current position; false (and module off) without a flight module or a floor below. */
     private boolean initFly() {
-        if (!isElytraFlyReady()) {
+        if (!(method() == TravelMethod.VOLYTRA ? startVolytra() : startElytraFly())) {
             toggle();
             return false;
         }
@@ -589,16 +608,69 @@ public class HighwayTraveler extends Module {
         return BlockPos.containing(laneX0 + dirX * along, baseFeetY, laneZ0 + dirZ * along);
     }
 
-    private boolean bounceEnabled() {
-        return autoBounce.get() && methodSetting.get() != TravelMethod.FLY;
+    private TravelMethod method() {
+        TravelMethod method = methodSetting.get();
+        return method == TravelMethod.VOLYTRA && volytraFly() == null ? TravelMethod.BOUNCE : method;
     }
 
-    private boolean isElytraFlyReady() {
+    private boolean bounces() {
+        return method() == TravelMethod.BOUNCE;
+    }
+
+    private boolean flies() {
+        return method() == TravelMethod.FLY || method() == TravelMethod.VOLYTRA;
+    }
+
+    /** The optional VolytraFly addon's module, or null. */
+    private static Module volytraFly() {
+        return Modules.get().get("volytra-fly");
+    }
+
+    private static boolean wearsElytra(LocalPlayer p) {
+        return LivingEntity.canGlideUsing(p.getItemBySlot(EquipmentSlot.CHEST), EquipmentSlot.CHEST);
+    }
+
+    /** Turns VolytraFly on with the settings Traveler needs; {@link #stopFlight()} puts everything back. */
+    @SuppressWarnings("unchecked")
+    private boolean startVolytra() {
+        setForFlight(Modules.get().get(ElytraFly.class), false);
+        Module volytra = volytraFly();
+        VOLYTRA_SETTINGS.forEach((name, value) -> {
+            Setting<?> setting = volytra.settings.get(name);
+            // Older VolytraFly versions lack some of these.
+            if (setting == null || !value.getClass().isInstance(setting.get())) return;
+            volytraSaved.putIfAbsent(setting, setting.get());
+            setUnchecked(setting, value);
+        });
+        volytraForward = (Setting<Boolean>) volytra.settings.get("auto-pilot");
+        setForFlight(volytra, true);
+        return true;
+    }
+
+    private void setForFlight(Module module, boolean active) {
+        if (module == null || module.isActive() == active) return;
+        activeBeforeFlight.putIfAbsent(module, module.isActive());
+        module.toggle();
+    }
+
+    private void stopFlight() {
+        volytraForward = null;
+        volytraVertical = 0;
+        // Off before on, so the two flight modules never run together.
+        activeBeforeFlight.forEach((module, active) -> { if (!active) module.disable(); });
+        activeBeforeFlight.forEach((module, active) -> { if (active) module.enable(); });
+        activeBeforeFlight.clear();
+        volytraSaved.forEach(HighwayTraveler::setUnchecked);
+        volytraSaved.clear();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void setUnchecked(Setting<?> setting, Object value) {
+        ((Setting<Object>) setting).set(value);
+    }
+
+    private boolean startElytraFly() {
         ElytraFly elytraFly = Modules.get().get(ElytraFly.class);
-        if (elytraFly == null || !elytraFly.isActive()) {
-            error("Fly mode needs Elytra Fly enabled.");
-            return false;
-        }
         ElytraFlightModes mode = elytraFly.flightMode.get();
         if (mode != ElytraFlightModes.Vanilla && mode != ElytraFlightModes.Packet) {
             error("Fly mode needs Elytra Fly in Vanilla or Packet mode.");
@@ -608,6 +680,8 @@ public class HighwayTraveler extends Module {
             error("Fly mode: disable Elytra Fly auto-pilot.");
             return false;
         }
+        if (volytraFly() != null) setForFlight(volytraFly(), false);
+        setForFlight(elytraFly, true);
         return true;
     }
 
@@ -627,6 +701,7 @@ public class HighwayTraveler extends Module {
         releaseAll();
         mc.options.keyJump.setDown(false);
         mc.options.keyShift.setDown(false);
+        stopFlight();
         bounceRubberbanded = false;
         handoffTicks = -1;
         endConfirmTicks = -1;
@@ -635,6 +710,7 @@ public class HighwayTraveler extends Module {
         // unworn in the player's inventory - put it straight back on.
         if (stashedElytraSlot != -1) reequipElytra();
         if (mc.player != null) {
+            restoreChestplate(mc.player);
             mc.player.setXRot(0);
             if (bouncePrevFov != 0 && !sprintSetting.get()) mc.options.fovEffectScale().set(bouncePrevFov);
         }
@@ -650,7 +726,21 @@ public class HighwayTraveler extends Module {
         if (mc.player == null || mc.level == null) return;
         LocalPlayer p = mc.player;
 
-        if (methodSetting.get() != TravelMethod.FLY) flyInitialized = false;
+        if (method() != activeMethod) {
+            activeMethod = method();
+            flyInitialized = false;
+            stopFlight();
+            // Bounce holds jump and may have the elytra stashed.
+            climb(0);
+            bounceRubberbanded = false;
+            if (stashedElytraSlot != -1) reequipElytra();
+        }
+
+        noElytraTicks = wearsElytra(p) ? 0 : noElytraTicks + 1;
+        // Not at once: VolytraFly may be in the middle of its own swap.
+        if (activeMethod != TravelMethod.WALK && stashedElytraSlot == -1 && noElytraTicks % EQUIP_ELYTRA_TICKS == EQUIP_ELYTRA_TICKS - 1) {
+            equipElytra(p);
+        }
 
         if (handoffTicks >= 0) {
             tickAwaitingHandoff(p);
@@ -658,7 +748,7 @@ public class HighwayTraveler extends Module {
         }
 
         // Before the end scan, so the repair check can tell a gap from the end right after switching to Fly.
-        if (methodSetting.get() == TravelMethod.FLY && !flyInitialized && !initFly()) return;
+        if (flies() && !flyInitialized && !initFly()) return;
 
         if (endConfirmTicks >= 0) {
             if (stopAtEnd.get() != StopAtEnd.OFF) {
@@ -694,7 +784,7 @@ public class HighwayTraveler extends Module {
             }
         }
 
-        if (methodSetting.get() == TravelMethod.FLY) {
+        if (flies()) {
             tickFly(p);
             return;
         }
@@ -720,12 +810,14 @@ public class HighwayTraveler extends Module {
         }
 
         if (holding()) return;
+        if (method() == TravelMethod.WASP && !p.isFallFlying() && wearsElytra(p)
+            && (travelState == TravelState.FORWARD || travelState == TravelState.PATH_FOLLOW)) takeOff(p);
         if (sprintSetting.get() && travelState != TravelState.BACKUP && travelState != TravelState.STOPPED) {
             p.setSprinting(true);
         }
 
         // Bounce owns pitch (needs to dive to build speed) while it's active; otherwise keep it level.
-        if (!bounceEnabled()) p.setXRot(0);
+        if (!bounces()) p.setXRot(0);
     }
 
     /**
@@ -736,7 +828,7 @@ public class HighwayTraveler extends Module {
      */
     @EventHandler
     private void onBouncePostTick(TickEvent.Post event) {
-        if (!bounceEnabled() || mc.player == null || holding()) return;
+        if (!bounces() || mc.player == null || holding()) return;
         LocalPlayer p = mc.player;
 
         if (mc.options.keyJump.isDown() && !p.isFallFlying() && !bounceManualTakeoff.get()) {
@@ -770,13 +862,13 @@ public class HighwayTraveler extends Module {
 
     @EventHandler
     private void onBouncePreTick(TickEvent.Pre event) {
-        if (!bounceEnabled() || mc.player == null || holding()) return;
+        if (!bounces() || mc.player == null || holding()) return;
         if (bounceConditionsMet(mc.player) && sprintSetting.get()) mc.player.setSprinting(true);
     }
 
     @EventHandler
     private void onBouncePacketReceive(PacketEvent.Receive event) {
-        if (!bounceEnabled() || mc.player == null || holding()) return;
+        if (!bounces() || mc.player == null || holding()) return;
         if (event.packet instanceof ClientboundPlayerPositionPacket) {
             bounceRubberbanded = true;
             mc.player.stopFallFlying();
@@ -790,7 +882,7 @@ public class HighwayTraveler extends Module {
 
     @EventHandler
     private void onBouncePacketSend(PacketEvent.Send event) {
-        if (!bounceEnabled() || mc.player == null || holding() || sprintSetting.get()) return;
+        if (!bounces() || mc.player == null || holding() || sprintSetting.get()) return;
         if (event.packet instanceof ServerboundPlayerCommandPacket cmd && cmd.getAction() == ServerboundPlayerCommandPacket.Action.START_FALL_FLYING) {
             mc.player.setSprinting(true);
         }
@@ -801,10 +893,14 @@ public class HighwayTraveler extends Module {
      *
      * @param event The player move event.
      */
-    @EventHandler
+    @EventHandler(priority = EventPriority.LOW)
     private void onPlayerMove(PlayerMoveEvent event) {
         if (mc.player == null) return;
-        boolean wasp = methodSetting.get() == TravelMethod.WASP;
+        // After VolytraFly has set its own movement.
+        if (volytraForward != null && volytraVertical != 0 && mc.player.isFallFlying()) {
+            ((IVec3) event.movement).meteor$set(event.movement.x, volytraVertical * VOLYTRA_CLIMB, event.movement.z);
+        }
+        boolean wasp = method() == TravelMethod.WASP;
         // Bounce glides too, so it needs the same brake.
         if (holding() && (wasp || mc.player.isFallFlying())) {
             // Vanilla glide keeps its own velocity past the end, also after touchdown; stop, and sink only onto a floor.
@@ -873,15 +969,7 @@ public class HighwayTraveler extends Module {
         int emptySlot = InvUtils.find(ItemStack::isEmpty, 0, 35).slot();
         if (emptySlot == -1) return false;
 
-        boolean moved;
-        THMUtils.fakeInventoryOpen(true);
-        try {
-            moved = InventoryManager.swapSlots(SlotUtils.indexToId(CHEST_SLOT_INDEX), emptySlot);
-        } finally {
-            THMUtils.fakeInventoryOpen(false);
-        }
-
-        if (!moved) return false;
+        if (!swapChest(emptySlot)) return false;
         stashedElytraSlot = emptySlot;
         return true;
     }
@@ -889,15 +977,44 @@ public class HighwayTraveler extends Module {
     private void reequipElytra() {
         if (mc.player == null || stashedElytraSlot == -1) return;
 
-        boolean moved;
+        if (swapChest(stashedElytraSlot)) stashedElytraSlot = -1;
+    }
+
+    private boolean swapChest(int inventorySlot) {
         THMUtils.fakeInventoryOpen(true);
         try {
-            moved = InventoryManager.swapSlots(SlotUtils.indexToId(CHEST_SLOT_INDEX), stashedElytraSlot);
+            return InventoryManager.swapChest(inventorySlot);
         } finally {
             THMUtils.fakeInventoryOpen(false);
         }
+    }
 
-        if (moved) stashedElytraSlot = -1;
+    /** Puts on the least worn elytra from the inventory. */
+    private void equipElytra(LocalPlayer p) {
+        int best = -1, bestDurability = 0;
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack stack = p.getInventory().getItem(slot);
+            if (!LivingEntity.canGlideUsing(stack, EquipmentSlot.CHEST)) continue;
+            int durability = stack.getMaxDamage() - stack.getDamageValue();
+            if (best != -1 && durability <= bestDurability) continue;
+            best = slot;
+            bestDurability = durability;
+        }
+        ItemStack worn = p.getItemBySlot(EquipmentSlot.CHEST).copy();
+        if (best != -1 && swapChest(best) && worn.is(ItemTags.CHEST_ARMOR)) replacedChestplate = worn.getItem();
+    }
+
+    /** Puts the chestplate {@link #equipElytra} took off back on, once landed. */
+    private void restoreChestplate(LocalPlayer p) {
+        if (replacedChestplate == null || !p.onGround()) return;
+        if (!p.getItemBySlot(EquipmentSlot.CHEST).is(ItemTags.CHEST_ARMOR)) {
+            int slot = InvUtils.find(stack -> stack.is(replacedChestplate), 0, 35).slot();
+            if (slot == -1 || !swapChest(slot)) {
+                warning("Could not put your chestplate back on.");
+                return;
+            }
+        }
+        replacedChestplate = null;
     }
 
     private void tickForward(LocalPlayer p) {
@@ -1003,7 +1120,7 @@ public class HighwayTraveler extends Module {
         if (builder == null || mc.player == null) return RepairScan.NONE;
 
         HorizontalDirection travelDir = HorizontalDirection.get(hwYaw);
-        boolean fly = methodSetting.get() == TravelMethod.FLY;
+        boolean fly = flies();
         if (fly && (!flyInitialized || !laneCentered)) return RepairScan.NONE;
 
         BlockPos origin;
@@ -1047,8 +1164,7 @@ public class HighwayTraveler extends Module {
         // The bounce handlers that would re-equip it are paused while holding.
         if (stashedElytraSlot != -1) reequipElytra();
         releaseAll();
-        mc.options.keyJump.setDown(false);
-        mc.options.keyShift.setDown(false);
+        climb(0);
         p.setSprinting(false);
         // Bounce pitch would dive while its handlers are paused.
         p.setXRot(0);
@@ -1158,7 +1274,7 @@ public class HighwayTraveler extends Module {
 
     private boolean endStillOnApproach(LocalPlayer p) {
         if (suspectedEnd == null) return false;
-        BlockPos from = methodSetting.get() == TravelMethod.FLY && flyInitialized ? lanePointAtPlayer() : p.blockPosition();
+        BlockPos from = flies() && flyInitialized ? lanePointAtPlayer() : p.blockPosition();
         int dx = suspectedEnd.getX() - from.getX(), dz = suspectedEnd.getZ() - from.getZ();
         return fwdX * dx + fwdZ * dz > 0 && Math.abs(-fwdZ * dx + fwdX * dz) <= 1;
     }
@@ -1189,10 +1305,10 @@ public class HighwayTraveler extends Module {
         // The delay only counts on the ground; ElytraFly hovers once forward is released, so sneak down.
         boolean airborne = p.isFallFlying() || !p.onGround();
         if (airborne && handoffAirTicks++ < HANDOFF_MAX_AIR_TICKS) {
-            mc.options.keyShift.setDown(methodSetting.get() == TravelMethod.FLY && p.isFallFlying());
+            climb(flies() && p.isFallFlying() ? -1 : 0);
             return;
         }
-        mc.options.keyShift.setDown(false);
+        climb(0);
 
         if (airborne && handoffToBuilder) {
             warning("Could not land on the highway; not starting the repair.");
@@ -1227,7 +1343,7 @@ public class HighwayTraveler extends Module {
         Vec3 vel = p.getDeltaMovement();
         int scan = Math.min(END_MAX_SCAN, 2 + (int) Math.ceil(Math.hypot(vel.x, vel.z) * 4));
         int x = p.getBlockX(), z = p.getBlockZ();
-        if (methodSetting.get() == TravelMethod.FLY) {
+        if (flies()) {
             // Fly mode judges the centre line: under a railing there is no pave, which read as the end on takeoff.
             if (!laneCentered) return null;
             BlockPos lane = lanePointAtPlayer();
@@ -1324,10 +1440,12 @@ public class HighwayTraveler extends Module {
 
         if (!p.isFallFlying()) {
             releaseAll();
-            mc.options.keyShift.setDown(false);
-            mc.options.keyJump.setDown(false);
-            if (!LivingEntity.canGlideUsing(p.getItemBySlot(EquipmentSlot.CHEST), EquipmentSlot.CHEST)) {
-                error("Fly mode needs a usable elytra in your chest slot.");
+            climb(0);
+            if (!wearsElytra(p)) {
+                if (noElytraTicks < NO_ELYTRA_TICKS) return;
+                // Vanilla stops gliding at one durability left.
+                error(InvUtils.find(stack -> stack.has(DataComponents.GLIDER)).found()
+                    ? "Your elytras are worn out. Mend one first." : "No elytra found in your inventory.");
                 toggle();
                 return;
             }
@@ -1335,13 +1453,8 @@ public class HighwayTraveler extends Module {
                 // Like Highway Builder, walk onto the centre line first, then take off from there.
                 flyJumped = false;
                 if (walkToLaneCenter(p)) return;
-                p.jumpFromGround();
-                flyJumped = true;
-            } else if ((flyJumped || p.fallDistance > FLY_FALL_GLIDE_DISTANCE) && p.getDeltaMovement().y < 0) {
-                // Not on stepping down from a railing on the way to the centre, only after the takeoff jump or a real fall.
-                mc.getConnection().send(new ServerboundPlayerCommandPacket(p, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
-                p.startFallFlying();
             }
+            takeOff(p);
             return;
         }
 
@@ -1389,8 +1502,26 @@ public class HighwayTraveler extends Module {
         int vertical = flyHoldY.get() && steer.mode() == ElytraNavigator.Mode.DIRECT
             ? holdYVertical(p.getY(), flyYLevel.get())
             : steer.vertical();
+        climb(vertical);
+    }
+
+    /** +1 climb, -1 sink, 0 hold. */
+    private void climb(int vertical) {
         mc.options.keyJump.setDown(vertical > 0);
         mc.options.keyShift.setDown(vertical < 0);
+        volytraVertical = vertical;
+    }
+
+    /** Jumps and opens the elytra once the player falls again. */
+    private void takeOff(LocalPlayer p) {
+        if (p.onGround()) {
+            if (p.getDeltaMovement().y <= 0) p.jumpFromGround();
+            flyJumped = true;
+        } else if ((flyJumped || p.fallDistance > FLY_FALL_GLIDE_DISTANCE) && p.getDeltaMovement().y < 0) {
+            // Not on stepping down from a railing on the way to the centre, only after the takeoff jump or a real fall.
+            mc.getConnection().send(new ServerboundPlayerCommandPacket(p, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
+            p.startFallFlying();
+        }
     }
 
     /**
@@ -1609,7 +1740,12 @@ public class HighwayTraveler extends Module {
     private static int decodeX(long key) { return (int)(key >> 32) - 30_000_000; }
     private static int decodeZ(long key) { return (int)(key & 0xFFFFFFFFL) - 30_000_000; }
 
+    private void flyForward(boolean forward) {
+        if (volytraForward != null && volytraForward.get() != forward) volytraForward.set(forward);
+    }
+
     private void pressFwd() {
+        flyForward(true);
         mc.options.keyUp.setDown(true);
         mc.options.keyDown.setDown(false);
         mc.options.keyLeft.setDown(false);
@@ -1617,6 +1753,7 @@ public class HighwayTraveler extends Module {
     }
 
     private void releaseAll() {
+        flyForward(false);
         mc.options.keyUp.setDown(false);
         mc.options.keyDown.setDown(false);
         mc.options.keyLeft.setDown(false);

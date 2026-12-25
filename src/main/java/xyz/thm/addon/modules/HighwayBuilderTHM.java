@@ -5966,6 +5966,8 @@ public class HighwayBuilderTHM extends Module {
                 }
                 warning("Periodic KitBot update failed: %s. Continuing build.", event.detail());
             }
+            // A finished update shortens the window a waiting order was scheduled after.
+            if (kitbotNextSubmitAtMs > 0L) scheduleKitbotRestockSubmitAfterWindow(0L, "periodic update " + event.state());
             return;
         }
         if (!shouldProcessKitbotRestockLifecycle(event)) return;
@@ -6965,6 +6967,7 @@ public class HighwayBuilderTHM extends Module {
             clearKitbotCenteringRuntime("kitbot-order-exit:" + stateName(state));
             resetKitbotOrderCenterVerificationRuntime("kitbot-order-exit:" + stateName(state));
         }
+        if (noSwapLoadout.get() && previousState == State.MineEnderChests && state != previousState) settleOffhand();
         if (isRestockEnclosureOffhandState(previousState) && !isRestockEnclosureOffhandState(state)) {
             restoreRestockEnclosureOffhand();
         }
@@ -8766,6 +8769,7 @@ public class HighwayBuilderTHM extends Module {
 
         boolean offhandPlace = slot == SlotUtils.OFFHAND;
         if (!offhandPlace && (slot < 0 || slot > 8)) return false;
+        if (offhandPlace && offhandSettling()) return false;
 
         ItemStack stack = offhandPlace ? mc.player.getOffhandItem() : mc.player.getInventory().getItem(slot);
         if (!(stack.getItem() instanceof BlockItem blockItem)) return false;
@@ -8829,6 +8833,8 @@ public class HighwayBuilderTHM extends Module {
     /** ...and at or below this, with nothing left in the inventory, starts a container restock. */
     private static final int OFFHAND_BLOCK_RESTOCK_AT = 16;
     private static final int OFFHAND_ECHEST_TOPUP_AT = 16;
+    private static final long MAX_OFFHAND_SETTLE_MS = 1000;
+    private long offhandSettledAt;
 
     /** True when the offhand currently holds a block we're allowed to place (obsidian), so we can place straight from it. */
     private boolean offhandHoldsPlaceable() {
@@ -9016,6 +9022,15 @@ public class HighwayBuilderTHM extends Module {
         return true;
     }
 
+    /** The server may still hold ender chests in the offhand; its correction arrives within a round trip. */
+    private void settleOffhand() {
+        offhandSettledAt = System.nanoTime() + Math.min(PingTracker.rtt() + 100, MAX_OFFHAND_SETTLE_MS) * 1_000_000;
+    }
+
+    private boolean offhandSettling() {
+        return offhandSettledAt != 0 && System.nanoTime() - offhandSettledAt < 0;
+    }
+
     private void tickNoSwapLoadout() {
         if (!noSwapLoadout.get() || mc.player == null) return;
         syncNoSwapAutoTotem();
@@ -9030,8 +9045,9 @@ public class HighwayBuilderTHM extends Module {
             if (!offhandHoldsPlaceable()) {
                 // Fill the offhand (search hotbar + main inv, i.e. not the offhand slot itself).
                 int slot = findOffhandSupplySlot(this::isPlaceableBlockStack);
-                if (slot != -1) moveSupplyToOffhand(slot);
-            } else if (offhand.getCount() <= OFFHAND_BLOCK_TOPUP_AT) {
+                boolean heldChests = offhand.is(Items.ENDER_CHEST);
+                if (slot != -1 && moveSupplyToOffhand(slot) && heldChests) settleOffhand();
+            } else if (offhand.getCount() <= OFFHAND_BLOCK_TOPUP_AT && !offhandSettling()) {
                 topUpOffhandBlocks(offhand);
             }
 
@@ -9548,6 +9564,7 @@ public class HighwayBuilderTHM extends Module {
         // offhand-build: place straight from the offhand obsidian instead of swapping the main hand.
         FindItemResult item = new FindItemResult(slot, stack.getCount());
         BlockPos target = pos.immutable();
+        Item expected = stack.getItem();
         // The legacy hit is only for unsupported targets.
         boolean legacyHit = directAir || legacyAirPlace.get() && (airMode != AirPlaceMode.Always || PlacementUtils.getPlaceSide(target) == null);
         BlockHitResult hit = side == null ? packetAirPlaceHit(target, mc.player.getEyePosition(), legacyHit) : PlacementUtils.packetPlacementHit(target, side);
@@ -9557,7 +9574,7 @@ public class HighwayBuilderTHM extends Module {
                 || !PacketPlaceTracker.canSend(target)
                 || rotate && !forceAir && packetBuildSide(target) != side
                 || side == null && packetBuildAirPlace.get() == AirPlaceMode.Never
-                || !(mc.player.getItemInHand(packet.hand()).getItem() instanceof BlockItem)) return false;
+                || !mc.player.getItemInHand(packet.hand()).is(expected)) return false;
             var mode = packetBuild.mode();
             boolean sent = experimental(packetBuildSequenced)
                 ? PlacementUtils.sendSequencedPlacement(packet.hand(), hit, mode)
@@ -13678,6 +13695,19 @@ public class HighwayBuilderTHM extends Module {
         return ejectUselessShulkers.get() && Utils.isShulker(stack.getItem()) && !isUsefulShulkerStack(stack);
     }
 
+    /** Smallest counted stack, or -1 when it is the only one. */
+    static int smallestSurplusSlot(int size, IntUnaryOperator count) {
+        int best = -1;
+        int stacks = 0;
+        for (int i = 0; i < size; i++) {
+            int held = count.applyAsInt(i);
+            if (held <= 0) continue;
+            stacks++;
+            if (best == -1 || held < count.applyAsInt(best)) best = i;
+        }
+        return stacks > 1 ? best : -1;
+    }
+
     /** Biggest stack trash cleanup would throw out, or -1. */
     private int findTrashDropSlot() {
         Inventory inventory = mc.player.getInventory();
@@ -13814,7 +13844,8 @@ public class HighwayBuilderTHM extends Module {
 
         if (emptySlot == -1) {
             for (int i = 0; i < 9; i++) {
-                if (avoidReservedHotbarSlots && isHotbarSlotReserved(i)) continue;
+                // Supplies may take a reserved slot; refusing the last free one left them on the cursor for good.
+                if (avoidReservedHotbarSlots && isHotbarSlotReserved(i) && !isUsefulCursorStack(mc.player.containerMenu.getCarried())) continue;
                 if (mc.player.getInventory().getItem(i).isEmpty()) {
                     emptySlot = i;
                     break;
@@ -14280,7 +14311,8 @@ public class HighwayBuilderTHM extends Module {
     private boolean isProtectedItem(Item item) {
         return item != null
             && item != Items.AIR
-            && (BuiltInRegistries.ITEM.wrapAsHolder(item).is(ItemTags.PICKAXES) || protectedItems.get().contains(item));
+            && (BuiltInRegistries.ITEM.wrapAsHolder(item).is(ItemTags.PICKAXES)
+                || BuiltInRegistries.ITEM.wrapAsHolder(item).is(ItemTags.CHEST_ARMOR) || protectedItems.get().contains(item));
     }
 
     private boolean isProtectedItemStack(ItemStack itemStack) {
@@ -16647,6 +16679,8 @@ public class HighwayBuilderTHM extends Module {
                 if ((!waiting || retryDelay) && ++stallTicks > MAX_STALL_TICKS) {
                     ItemStack carried = b.mc.player.containerMenu.getCarried();
                     if (!carried.isEmpty()) {
+                        THMAddon.LOG.warn("[HighwayBuilder Restock] Trash stall cursor={} offhand={} inventory={}",
+                            carried, b.mc.player.getOffhandItem(), b.mc.player.getInventory().getNonEquipmentItems());
                         b.error("Trash routine is stuck holding %s; free an inventory slot.", carried.getHoverName().getString());
                         return;
                     }
@@ -16754,7 +16788,8 @@ public class HighwayBuilderTHM extends Module {
 
             private boolean handleCursorStack(HighwayBuilderTHM b) {
                 ItemStack cursorStack = b.mc.player.containerMenu.getCarried();
-                if (b.clearCursorStackToEmptySlot("ThrowOutTrash", true)) return true;
+                b.stowCursorStack("ThrowOutTrash");
+                if (b.mc.player.containerMenu.getCarried().isEmpty()) return true;
 
                 if (resolveProtectedCursorStack(b)) return true;
                 if (resolveTrashCursorStack(b, cursorStack)) return true;
@@ -16773,18 +16808,13 @@ public class HighwayBuilderTHM extends Module {
                 ItemStack cursorStack = b.mc.player.containerMenu.getCarried();
                 if (cursorStack.isEmpty() || !isProtectedCursorStackForTrash(b, cursorStack)) return false;
 
-                int trashSlot = findTrashSwapSlot(b, false);
+                int trashSlot = b.findTrashDropSlot();
                 boolean usedProtectedTrash = false;
                 if (trashSlot == -1) {
                     trashSlot = findTrashSwapSlot(b, true);
                     usedProtectedTrash = trashSlot != -1;
                 }
-                if (trashSlot == -1) {
-                    if (b.restockDebugLog.get()) {
-                        b.restockDebug("Preserved useful cursor stack %s because no trash block swap slot was available (ThrowOutTrash-cursor).", cursorStack.getItem());
-                    }
-                    return true;
-                }
+                if (trashSlot == -1) return dropSurplusPaving(b, cursorStack);
 
                 b.mc.gameMode.handleContainerInput(
                     b.mc.player.containerMenu.containerId,
@@ -16809,6 +16839,24 @@ public class HighwayBuilderTHM extends Module {
                     b,
                     usedProtectedTrash ? "ThrowOutTrash-protected-trash-cursor-swap" : "ThrowOutTrash-trash-cursor-swap"
                 );
+            }
+
+            /** Without any trash left, one paving stack is cheaper than ending the run. */
+            private boolean dropSurplusPaving(HighwayBuilderTHM b, ItemStack cursorStack) {
+                ItemStack held = cursorStack.copy();
+                if (!b.isForwardPlaceableBlock(held)) {
+                    int slot = smallestSurplusSlot(36, i -> {
+                        ItemStack stack = b.mc.player.getInventory().getItem(i);
+                        return b.isForwardPlaceableBlock(stack) ? stack.getCount() : 0;
+                    });
+                    if (slot == -1) return true;
+                    b.clickInventorySlot(SlotUtils.indexToId(slot), 0);
+                }
+                ItemStack surplus = b.mc.player.containerMenu.getCarried().copy();
+                if (!b.isForwardPlaceableBlock(surplus)) return true;
+                b.dropCursorHandBypassingAntiDrop();
+                b.warning("Inventory full without trash; threw out %d %s.", surplus.getCount(), surplus.getHoverName().getString());
+                return true;
             }
 
             private boolean resolveTrashCursorStack(HighwayBuilderTHM b, ItemStack cursorStack) {

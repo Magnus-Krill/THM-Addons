@@ -272,6 +272,13 @@ public class InventoryManager {
         return true;
     }
 
+    /** Swaps the chest slot with an inventory slot; false without a click while another container is open. */
+    public static boolean swapChest(int inventoryIndex) {
+        // Not SlotUtils.indexToId: it numbers armor slots upside down and returns the leggings.
+        return mc.player != null && mc.player.containerMenu == mc.player.inventoryMenu
+            && swapSlots(InventoryMenu.ARMOR_SLOT_START + 1, inventoryIndex);
+    }
+
     public static int getBestWeaponSlot() {
         float bestDamage = 0.0f;
         int bestSlot = -1;

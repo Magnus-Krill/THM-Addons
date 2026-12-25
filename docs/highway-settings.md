@@ -214,7 +214,7 @@ migrate in module configs, Highway Profiles and custom presets.
 
 | Setting | Default / Range | What to change it for |
 | --- | --- | --- |
-| `protected-items` | Ender chest, obsidian, netherite tools, elytra, totem, egaps, XP bottles | Items trash cleanup must never throw out. |
+| `protected-items` | Ender chest, obsidian, netherite tools, elytra, totem, egaps, XP bottles | Items trash cleanup must never throw out. Pickaxes and chestplates are always kept. |
 | `food-restock` | `false` | Restocks one configured food stack when food reaches the saved amount. |
 | `food-management` | `None`; options `None`, `Auto Eat`, `Auto Gap` | Keeps the selected Meteor food module enabled while building. |
 | `food-types` | Empty list; shown when food restock or food management is active | Food items counted for restock/food management. Multiple allowed — selection order is priority, top item preferred (its max stack size is used for restock math). Its own picker has Up/Down buttons to reorder. |
@@ -243,7 +243,7 @@ On main highways, rings and diamonds shown in Axis Viewer, HighwayBuilder always
 | --- | --- | --- |
 | `update-interval-minutes` | `30`, range `30-60` | Minutes between automatic updates (minimum 30 so KitBot1 is not flooded). Changing it restarts the countdown unless an update is pending. The countdown uses real time and survives relogs; it only starts fresh after the builder was inactive for more than 10 minutes. |
 
-**Find free highway** in the builder screen (or the `highway-coordinator` module) uses your THM profile: the paving profile finds a highway to pave, the digging profile one to dig. It stops a running builder and lets its update finish. On a main Nether highway it stays there; elsewhere it asks KitBot1 for the least advanced one nobody works on and teleports. Then it travels to the real end with Highway Traveler and starts building there. Press the button again to cancel.
+**Find free highway** in the builder screen (or the `highway-coordinator` module) uses your THM profile: the paving profile finds a highway to pave, the digging profile one to dig. It stops a running builder and lets its update finish. On a main Nether highway it stays there; elsewhere it asks KitBot1 for the least advanced one nobody works on and teleports. Then it travels to the real end with Highway Traveler and starts building there. Highway Traveler flies with the [VolytraFly](https://github.com/Volizray/VolytraFly-Addon) addon by default and turns on its Endless Elytra, which needs a chestplate in the inventory. It puts on an elytra from the inventory by itself and your chestplate back on after landing; without the addon it bounces. Press the button again to cancel.
 
 Main-road updates share KitBot Frontend's request window with kit orders and require a main axis or diagonal. Building toward spawn updates the border-started home, such as `backE`.
 The add-on detects approved Nether rings and diamonds from your building position and direction.
@@ -362,7 +362,7 @@ With `legacy-mode` off, the builder fills lava and water next to a row before it
 
 | Setting | Default / Range / Options | Visible when | Behavior |
 | --- | --- | --- | --- |
-| `protected-items` | Ender chest, obsidian, netherite pickaxe/sword/shovel/axe, elytra, totem, enchanted golden apple, XP bottle | Always | Items trash cleanup must never throw out; everything else can be treated as trash. |
+| `protected-items` | Ender chest, obsidian, netherite pickaxe/sword/shovel/axe, elytra, totem, enchanted golden apple, XP bottle | Always | Items trash cleanup must never throw out. Pickaxes and chestplates are always kept; everything else can be treated as trash. |
 | `food-restock` | `false` | Always | Restocks one configured food stack when valid food count drops to the saved amount. |
 | `food-management` | `None`; options `None`, `Auto Eat`, `Auto Gap` | Always | Keeps the selected Meteor food module enabled while HighwayBuilder is running. |
 | `multitask` | `false` | Always | Keeps building while Auto Eat or Auto Gap eats from the offhand. Main-hand eating still pauses, since a hotbar swap ends it on the server. |

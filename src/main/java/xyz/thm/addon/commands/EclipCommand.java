@@ -22,7 +22,6 @@ import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.utils.misc.Names;
 import meteordevelopment.meteorclient.utils.player.FindItemResult;
 import meteordevelopment.meteorclient.utils.player.InvUtils;
-import meteordevelopment.meteorclient.utils.player.SlotUtils;
 import meteordevelopment.orbit.EventHandler;
 import net.minecraft.client.multiplayer.ClientSuggestionProvider;
 import net.minecraft.client.player.LocalPlayer;
@@ -135,7 +134,7 @@ public class EclipCommand extends Command {
                 case 0: {
                     FindItemResult elytra = InvUtils.find(Items.ELYTRA);
                     slot = elytra.slot();
-                    InventoryManager.swapSlots(SlotUtils.indexToId(SlotUtils.ARMOR_START + 2), slot);
+                    InventoryManager.swapChest(slot);
                     ticks++;
                     break;
                 }
@@ -171,7 +170,7 @@ public class EclipCommand extends Command {
                 }
                 case 6: {
                     ticks = 0;
-                    InventoryManager.swapSlots(SlotUtils.indexToId(SlotUtils.ARMOR_START + 2), slot);
+                    InventoryManager.swapChest(slot);
                     MeteorClient.EVENT_BUS.unsubscribe(this);
                     break;
                 }

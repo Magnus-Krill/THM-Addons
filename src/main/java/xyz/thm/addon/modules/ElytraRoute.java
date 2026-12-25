@@ -83,7 +83,6 @@ import java.util.function.Predicate;
 public class ElytraRoute extends Module {
     public static ElytraRoute INSTANCE;
 
-    private static final int CHEST_SLOT_INDEX = 38;
     private static final int PLAYER_INVENTORY_SLOTS = 36;
     private static final int TAKEOFF_SECOND_JUMP_DELAY = 4;
     private static final int TAKEOFF_GLIDE_TIMEOUT = 20;
@@ -3785,7 +3784,7 @@ public class ElytraRoute extends Module {
 
         THMUtils.fakeInventoryOpen(true);
         try {
-            if (InventoryManager.swapSlots(SlotUtils.indexToId(CHEST_SLOT_INDEX), bestSlot)) {
+            if (InventoryManager.swapChest(bestSlot)) {
                 actionDelayTicks = Math.max(actionDelayTicks, inventoryDelay.get());
             }
         } finally {

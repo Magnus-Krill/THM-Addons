@@ -599,6 +599,14 @@ class HighwayBuilderTHMTest {
     }
 
     @Test
+    void surplusSlotIsTheSmallestStackButNeverTheLastOne() {
+        int[] slots = {0, 64, 12, 40};
+        assertEquals(2, HighwayBuilderTHM.smallestSurplusSlot(4, i -> slots[i]));
+        slots[1] = slots[3] = 0;
+        assertEquals(-1, HighwayBuilderTHM.smallestSurplusSlot(4, i -> slots[i]));
+    }
+
+    @Test
     void echestPullRoundsUpOnlyWhenTheSurplusFitsTheReserveStack() {
         assertEquals(0, HighwayBuilderTHM.echestPullBudget(0, 11));
         assertEquals(64, HighwayBuilderTHM.echestPullBudget(5, 11));

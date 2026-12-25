@@ -36,7 +36,9 @@ import net.minecraft.network.protocol.ping.ClientboundPongResponsePacket;
 import net.minecraft.network.protocol.ping.ServerboundPingRequestPacket;
 import xyz.thm.addon.THMAddon;
 
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class PaketLimiter extends Module {
@@ -143,6 +145,10 @@ public class PaketLimiter extends Module {
     private int sentThisTick = 0;
     private int tick = 0;
     private int lastBurstTick = -20;
+
+    // Ticks by packet count since launch, for LocalClientBridge. The last bucket also holds everything above it.
+    private final int[] countedTicks = new int[128], totalTicks = new int[128];
+    private int totalThisTick, dropped;
 
     /** Packets per tick of the running test step, 0 when idle. */
     private volatile int testRate = 0;
@@ -293,8 +299,29 @@ public class PaketLimiter extends Module {
     @EventHandler
     private void onTick(TickEvent.Post event) {
         if (testRate != 0) tickTest();
+        if (mc.player != null) {
+            countedTicks[Math.min(sentThisTick, 127)]++;
+            totalTicks[Math.min(totalThisTick, 127)]++;
+        }
         sentThisTick = 0;
+        totalThisTick = 0;
         tick++;
+    }
+
+    @EventHandler
+    private void onPacketSent(PacketEvent.Sent event) {
+        totalThisTick++;
+    }
+
+    /** Ticks by counted packets and by all packets including bypassed ones, plus packets dropped over the limit. */
+    public Map<String, Object> diagnosticStatus() {
+        return Map.of("limit", limit.get(), "dropped", dropped, "counted", nonZero(countedTicks), "total", nonZero(totalTicks));
+    }
+
+    private static Map<Integer, Integer> nonZero(int[] ticks) {
+        Map<Integer, Integer> result = new TreeMap<>();
+        for (int i = 0; i < ticks.length; i++) if (ticks[i] > 0) result.put(i, ticks[i]);
+        return result;
     }
 
     @EventHandler(priority = EventPriority.HIGHEST + 2)
@@ -320,17 +347,20 @@ public class PaketLimiter extends Module {
         if (sentThisTick >= max) {
             // ponytail: fixed 20-tick burst cooldown, make it a setting if someone asks
             if (!allowBursts.get()) {
+                dropped++;
                 event.cancel();
                 return;
             }
             if (tick != lastBurstTick) { // not already bursting this tick — start a new one if off cooldown
                 if (tick - lastBurstTick < 20) {
+                    dropped++;
                     event.cancel();
                     return;
                 }
                 lastBurstTick = tick;
             }
             if (sentThisTick >= burstLimit.get()) {
+                dropped++;
                 event.cancel();
                 return;
             }
