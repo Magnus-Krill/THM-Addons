@@ -428,7 +428,7 @@ public class Nuker extends Module {
             // Insta-mineable blocks are guaranteed to break — remove client-side now instead of
             // waiting a full ping round-trip for the server's block update packet.
             if (BlockUtils.canInstaBreak(blockPos)) {
-                mc.level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, blockPos, Block.getId(state));
+                mc.level.levelEvent(LevelEvent.PARTICLES_AND_SOUND_DESTROY_BLOCK, blockPos, Block.getId(state));
                 mc.level.setBlock(blockPos, Blocks.AIR.defaultBlockState(), 3);
             }
         } else if (BlockUtils.canBreak(blockPos, mc.level.getBlockState(blockPos))) {

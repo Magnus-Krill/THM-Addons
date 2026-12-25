@@ -689,7 +689,7 @@ public class Surround extends Module {
     }
 
     static boolean isBreakEffect(Packet<?> packet) {
-        return packet instanceof ClientboundLevelEventPacket effect && effect.getType() == LevelEvent.PARTICLES_DESTROY_BLOCK;
+        return packet instanceof ClientboundLevelEventPacket effect && effect.getType() == LevelEvent.PARTICLES_AND_SOUND_DESTROY_BLOCK;
     }
 
     /** Sent by 26.3 servers for every tick a block is being mined. */

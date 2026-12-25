@@ -237,7 +237,7 @@ Meteor Scaffold is unmodified. The budget reserves complete placement transactio
 
 **Highway utility settings:** General's `catch-up-pacing` carries deferred ticks through `DeltaTracker.Timer`. Inventory's `Anti-drop` filters Meteor drop events with a scoped cursor recovery bypass. Both default off and run only while HighwayBuilder is active. `ModulesMixin` migrates the former standalone settings.
 
-**Optional utilities:** `ShulkerOverview` uses `RenderUtilsTHM.renderItemBadge` and bounds its component cache. AutoArmor mending rotation, AutoTotem pop refill and Speedmine tool-latency checks are opt-in. AutoTool's default-off `inventory-switch` stages tools through `DeepSwapManager` and restores them once mining stops.
+**Optional utilities:** `ShulkerOverview` uses `RenderUtilsTHM.renderItemBadge` and bounds its component cache. AutoArmor mending rotation and AutoTotem pop refill are opt-in. AutoTool's default-off `inventory-switch` stages tools through `DeepSwapManager` and restores them once mining stops.
 
 **Meteor BetterTab:** `BetterTabMixin` adds the Extra group; `utils/ExtraTab` holds its settings. `PlayerListHudMixin` scales the overlay through the GUI pose and lays out for the scaled width. Auto scale lifts the size limit, overrides vanilla's and Meteor's columns at the first header read, and sizes each column to its longest name. Filtering and sorting replace vanilla's comparator before Meteor's size limit.
 With `fast-tab`, `GuiRenderStateMixin` finds an element's GUI layer through `utils/StratumIndex` instead of walking every layer; tab rows that overlap by a pixel stack hundreds of layers. `thm-addon.classtweaker` opens `GuiRenderState$Node`.
@@ -332,7 +332,7 @@ target without an air confirmation; other pending normal breaks still keep valid
 
 **Speedmine timing:** Credit START and predict air only after `PacketEvent.Sent`, inside the action's
 prediction sequence. Instant breaks send only START and bypass slots, queue and validation;
-any START restarts the server's timer for a started primary. A STOP at 0.7 needs no validation; a first tick at 0.7 sends it in the same tick. Efficiency comes from the server item at tick start, since the server applies held-item attributes in its player tick. Progress is the current per-tick damage times ticks since START plus one, like the server; rendering extrapolates the cached rate for at
+any START restarts the server's timer for a started primary. A STOP at 0.7 needs no validation; a first tick at 0.7 sends it in the same tick. Efficiency comes from the server item at tick start, since the server applies held-item attributes in its player tick. After a swap, `ToolLatency` keeps the lower Efficiency until a server tick must have passed, so the first blocks get START and STOP instead of a lone START the server may reject. Progress is the current per-tick damage times ticks since START plus one, like the server; rendering extrapolates the cached rate for at
 most one tick without changing work. The rebreak monitor counts matching server air updates after a
 confirmed initial break. Strong has no additional per-tick attempt cap.
 The server keeps one delayed break and drops a sub-0.7 STOP meanwhile; the primary's STOP waits one extra

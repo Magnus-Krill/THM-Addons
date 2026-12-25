@@ -21,6 +21,14 @@ public final class ToolLatency {
     private record Sample(long at, int efficiency) {}
     private final ArrayDeque<Sample> samples = new ArrayDeque<>();
 
+    private static final long JITTER_MS = 25;
+
+    /** Client ticks can be closer together than server ticks, so one of them does not prove the server ticked. */
+    public static long window(double tps) {
+        double tickMs = 1000 / (Double.isFinite(tps) ? Math.clamp(tps, 1, 20) : 20);
+        return (long) ((tickMs + JITTER_MS) * 1_000_000);
+    }
+
     public void record(long now, int efficiency, long window) {
         while (samples.size() > 1 && now - samples.peekFirst().at > window) samples.removeFirst();
         while (samples.size() >= 64) samples.removeFirst();

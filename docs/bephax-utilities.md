@@ -22,7 +22,6 @@ Callers use `InventoryManager.withItem(owner, inventorySlot, silent, priority, a
 | --- | --- | --- | --- |
 | Speedmine | `queue-through` | Off | Clicking an already queued block queues the next visible block behind it, once per press. |
 | Speedmine | `queue-limit` | 32 | Bounds the mining queue. |
-| Speedmine | `tool-latency-check` | Off | Uses recent server-held Efficiency levels over a ping-based window. |
 | AutoTotem, THM Swaps | `atomic-swap` | On | Replaces cursor moves with a single offhand SWAP click. |
 | AutoTotem, THM Swaps | `instant-pop-refill` | Off | Refills after a pop without waiting for the configured tick delay, while retaining the held-item filter. |
 | AutoArmor, THM Mending | `mending-rotation` | Off | Exchanges repaired equipment for damaged mending pieces of the same kind. |

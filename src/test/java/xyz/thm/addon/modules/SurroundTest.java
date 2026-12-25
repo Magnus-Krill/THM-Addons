@@ -35,8 +35,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class SurroundTest {
     @Test void miningProgressAndAbortPacketsDoNotTriggerPreplace() {
         BlockPos pos = new BlockPos(1, 64, 2);
-        assertTrue(Surround.isBreakEffect(new ClientboundLevelEventPacket(LevelEvent.PARTICLES_DESTROY_BLOCK, pos, 1, false)));
+        assertTrue(Surround.isBreakEffect(new ClientboundLevelEventPacket(LevelEvent.PARTICLES_AND_SOUND_DESTROY_BLOCK, pos, 1, false)));
         assertFalse(Surround.isBreakEffect(new ClientboundLevelEventPacket(0, pos, 1, false)));
+        assertFalse(Surround.isBreakEffect(new ClientboundLevelEventPacket(LevelEvent.PARTICLES_DESTROY_BLOCK, pos, 1, false)));
         for (int progress : new int[]{-1, 0, 8, 9}) {
             assertFalse(Surround.isBreakEffect(new ClientboundBlockDestructionPacket(1, pos, progress)));
         }

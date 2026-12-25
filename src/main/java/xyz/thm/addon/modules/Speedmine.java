@@ -258,9 +258,6 @@ public class Speedmine extends Module {
     private final Setting<Integer> queueLimit = sgMine.add(new IntSetting.Builder()
         .name("queue-limit").description("Maximum queued mining targets.")
         .defaultValue(32).range(1, 200).sliderRange(1, 64).visible(queueEnabled::get).build());
-    private final Setting<Boolean> toolLatencyCheck = sgMine.add(new BoolSetting.Builder()
-        .name("tool-latency-check").description("Accounts for delayed tool efficiency after silent swaps.")
-        .defaultValue(false).build());
     private final ToolLatency toolLatency = new ToolLatency();
     private boolean queueClickConsumed;
 
@@ -706,8 +703,7 @@ public class Speedmine extends Module {
         tickAutoMineBind();
         takeOverVanillaBreak();
         if (!mc.options.keyAttack.isDown()) queueClickConsumed = false;
-        if (toolLatencyCheck.get()) toolLatency.record(System.nanoTime(),
-            efficiency(InventoryManager.getInstance().getServerItem()), toolLatencyWindow());
+        toolLatency.record(System.nanoTime(), efficiency(attributeItem), ToolLatency.window(TickRate.INSTANCE.getTickRate()));
         if (airClaimLeft > 0 && (--airClaimLeft == 0 || !liftsAirMiningPenalty())) restoreAirGround();
         long now = System.currentTimeMillis();
         startCredit = replenishStartCredit(startCredit, now - lastStartCreditMs, effectiveTps());
@@ -919,12 +915,6 @@ public class Speedmine extends Module {
         }
     }
 
-    private long toolLatencyWindow() {
-        var info = mc.getConnection() == null ? null : mc.getConnection().getPlayerInfo(mc.player.getUUID());
-        int ping = info == null ? 200 : Math.clamp(info.getLatency(), 0, 2000);
-        return (ping * 3L / 2 + 200) * 1_000_000L;
-    }
-
     private static int efficiency(ItemStack stack) {
         for (var entry : stack.getEnchantments().entrySet()) if (entry.getKey().is(Enchantments.EFFICIENCY)) return entry.getIntValue();
         return 0;
@@ -1025,7 +1015,7 @@ public class Speedmine extends Module {
         if (ctx.requiresValidation() || (silent && swapMode.get() == SwapMode.ToolHold)) trackValidation(ctx);
 
         if (clientRemove) {
-            mc.level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, ctx.pos, Block.getId(ctx.state));
+            mc.level.levelEvent(LevelEvent.PARTICLES_AND_SOUND_DESTROY_BLOCK, ctx.pos, Block.getId(ctx.state));
         }
 
         // A secondary finishing after its primary must not replace the rebreak target.
@@ -1906,8 +1896,8 @@ public class Speedmine extends Module {
 
             if (!tool.isEmpty() && speed > 1.0f) {
                 // The server applies Efficiency in its player tick, so a tool swapped in this tick still has the old item's.
-                int effLevel = efficiency(held ? tool : attributeItem);
-                if (toolLatencyCheck.get()) effLevel = toolLatency.minimum(System.nanoTime(), toolLatencyWindow(), effLevel);
+                int effLevel = held ? efficiency(tool)
+                    : toolLatency.minimum(System.nanoTime(), ToolLatency.window(TickRate.INSTANCE.getTickRate()), efficiency(attributeItem));
                 if (effLevel > 0) speed += effLevel * effLevel + 1;
             }
 

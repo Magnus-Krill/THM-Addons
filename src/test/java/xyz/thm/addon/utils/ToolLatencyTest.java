@@ -35,4 +35,18 @@ class ToolLatencyTest {
         assertEquals(5, history.minimum(10_000, 100, 5));
         assertEquals(5, history.minimum(-1, 100, 5));
     }
+
+    @Test void efficiencyCountsOnlyAfterAServerTickMustHavePassed() {
+        long ms = 1_000_000, window = ToolLatency.window(20);
+        var history = new ToolLatency();
+        history.record(0, 0, window);
+        // The tool was swapped in after the first tick; at 30 FPS the next one can follow 33 ms later.
+        history.record(33 * ms, 5, window);
+        assertEquals(0, history.minimum(33 * ms, window, 5));
+        assertEquals(0, history.minimum(50 * ms, window, 5));
+        history.record(100 * ms, 5, window);
+        assertEquals(5, history.minimum(100 * ms, window, 5));
+        assertTrue(ToolLatency.window(10) > 100 * ms);
+        assertEquals(window, ToolLatency.window(Double.NaN));
+    }
 }
