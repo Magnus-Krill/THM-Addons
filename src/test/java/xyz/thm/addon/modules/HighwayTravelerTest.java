@@ -18,6 +18,8 @@ import org.junit.jupiter.api.Test;
 import xyz.thm.addon.modules.HighwayTraveler.EndCheck;
 import xyz.thm.addon.modules.HighwayTraveler.GapWait;
 import xyz.thm.addon.modules.HighwayTraveler.RepairScan;
+import xyz.thm.addon.modules.HighwayTraveler.StopAtEnd;
+import xyz.thm.addon.system.THMSystem;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,6 +39,13 @@ class HighwayTravelerTest {
     void loadedPaveDisprovesTheEndEvenWithUnloadedSamples() {
         assertEquals(EndCheck.CONTINUES, HighwayTraveler.checkEnd(15, 0, 1, 0, 3,
             (chunkX, chunkZ) -> chunkX == 0 && chunkZ == 0, (x, z) -> x != 15 || z != 1));
+    }
+
+    @Test
+    void autoFollowsTheProfileBeforeTheFloor() {
+        assertEquals(StopAtEnd.DUG, HighwayTraveler.autoPart(THMSystem.Mode.HighwayDigging, StopAtEnd.PAVE));
+        assertEquals(StopAtEnd.PAVE, HighwayTraveler.autoPart(THMSystem.Mode.HighwayBuilding, StopAtEnd.DUG));
+        assertEquals(StopAtEnd.DUG, HighwayTraveler.autoPart(THMSystem.Mode.None, StopAtEnd.DUG));
     }
 
     @Test

@@ -132,7 +132,7 @@ public class HighwayCoordinator extends Module {
                 if (ticks < SETTLE_TICKS || !mc.player.onGround()) return;
                 mc.player.setYRot(direction.yaw);
                 enter(Phase.Travel);
-                traveler().startTrip(digging);
+                traveler().startTrip();
             }
             case Travel -> {
                 // Traveler hands damaged pave to the builder and takes over again afterwards.

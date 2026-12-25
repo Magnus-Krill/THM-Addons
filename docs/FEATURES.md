@@ -19,7 +19,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - `auto-portal` — For the Base Hunter who has places to be.
 - `Fly-Bypass` — Fly using packets.
 - `no-fall`: Meteor NoFall with NoGround mode, mace support, and optional reset packets on disable.
-- `highway-traveler` — Travels along anarchy highways (VolytraFly by default, Elytra Fly, bounce, wasp or walk; both fly modes avoid obstacles); can stop at the end of the paved or dug highway.
+- `highway-traveler` — Travels along anarchy highways (VolytraFly by default, Elytra Fly, bounce, wasp or walk; both fly modes avoid obstacles); can stop at the end of the paved or dug highway, picked automatically from your THM profile or the floor with Auto.
 - `elytra-route` — Flies to a target bearing, restocks from inventory shulkers, and manages periodic home saves. When no way through the air exists, it lands and continues on foot with Baritone. Requires Baritone.
 
 ## Mining and Building

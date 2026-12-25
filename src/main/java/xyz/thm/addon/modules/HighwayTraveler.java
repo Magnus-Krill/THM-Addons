@@ -124,6 +124,7 @@ public class HighwayTraveler extends Module {
 
     public enum StopAtEnd implements DescribedOption {
         OFF("Off"),
+        AUTO("Auto"),
         PAVE("Pave"),
         DUG("Dug");
 
@@ -137,6 +138,7 @@ public class HighwayTraveler extends Module {
         public String description() {
             return switch (this) {
                 case OFF -> "Keep traveling.";
+                case AUTO -> "Follow your THM profile, or the floor you start on without one.";
                 case PAVE -> "Stop where the obsidian floor ends.";
                 case DUG -> "Stop where the dug tunnel ends.";
             };
@@ -224,7 +226,7 @@ public class HighwayTraveler extends Module {
             .defaultValue(3)
             .range(2, 10)
             .sliderRange(2, 8)
-            .visible(() -> stopAtEnd.get() == StopAtEnd.PAVE)
+            .visible(() -> stopAtEnd.get() == StopAtEnd.PAVE || stopAtEnd.get() == StopAtEnd.AUTO)
             .build()
     );
 
@@ -411,8 +413,16 @@ public class HighwayTraveler extends Module {
     // The user's settings while a coordinated trip replaces them.
     private TripSettings tripSettings;
     private boolean reachedEnd;
+    // What Auto read from the floor at the start, so the end of the pave does not turn it into Dug.
+    private StopAtEnd floorPart = StopAtEnd.AUTO;
 
     private static final int END_MAX_SCAN = 12;
+    // The last rows of a tunnel are ragged and can stop the player a few blocks before the solid wall.
+    private static final int DUG_END_MIN_SCAN = 8;
+    // Has to outrange the navigator, which turns away from the end wall long before END_MAX_SCAN.
+    private static final int FLY_END_SCAN = 64;
+    // Steps to fly straight on towards an end still too far away to stop for, 0 for none.
+    private int endApproachSteps;
     private static final int END_LANDING_TICKS = 40;
 
     // Fly mode: Elytra Route's navigator dodges obstacles, VolytraFly or ElytraFly does the flying.
@@ -484,12 +494,12 @@ public class HighwayTraveler extends Module {
             "Travels along anarchy highways with smart BFS obstacle avoidance.");
     }
 
-    /** Travels along the player's yaw to the end of the highway, repairing pave on the way. {@link #endTrip} restores the settings. */
-    public void startTrip(boolean dug) {
+    /** Travels along the player's yaw to the end the THM profile works on, repairing pave on the way. {@link #endTrip} restores the settings. */
+    public void startTrip() {
         if (tripSettings == null) tripSettings = new TripSettings(dirSetting.get(), stopAtEnd.get(), autoRepairSwap.get());
         dirSetting.set(TravelDirection.AUTO);
-        stopAtEnd.set(dug ? StopAtEnd.DUG : StopAtEnd.PAVE);
-        if (!dug) autoRepairSwap.set(true);
+        stopAtEnd.set(StopAtEnd.AUTO);
+        if (stopPart() == StopAtEnd.PAVE) autoRepairSwap.set(true);
         if (isActive()) toggle();
         toggle();
     }
@@ -500,6 +510,26 @@ public class HighwayTraveler extends Module {
         stopAtEnd.set(tripSettings.stopAtEnd());
         autoRepairSwap.set(tripSettings.repair());
         tripSettings = null;
+    }
+
+    /** The end to stop at, with Auto resolved; stays Auto until the highway floor is known. */
+    private StopAtEnd stopPart() {
+        if (stopAtEnd.get() != StopAtEnd.AUTO) return stopAtEnd.get();
+        THMSystem.Mode mode = THMSystem.get().getMode();
+        if (mode == THMSystem.Mode.None && floorPart == StopAtEnd.AUTO && baseFeetY != Integer.MIN_VALUE) {
+            boolean paved = checkEnd(mc.player.getBlockX() - fwdX, mc.player.getBlockZ() - fwdZ, fwdX, fwdZ, 3,
+                mc.level::hasChunk, (x, z) -> !isPaveFloor(x, z)) == EndCheck.CONTINUES;
+            floorPart = paved ? StopAtEnd.PAVE : StopAtEnd.DUG;
+        }
+        return autoPart(mode, floorPart);
+    }
+
+    static StopAtEnd autoPart(THMSystem.Mode mode, StopAtEnd floorPart) {
+        return switch (mode) {
+            case HighwayBuilding -> StopAtEnd.PAVE;
+            case HighwayDigging -> StopAtEnd.DUG;
+            case None -> floorPart;
+        };
     }
 
     public boolean reachedEnd() {
@@ -527,6 +557,7 @@ public class HighwayTraveler extends Module {
         bounceRestartTicks = bounceRestartDelay.get();
         stashedElytraSlot  = -1;
         baseFeetY          = Integer.MIN_VALUE;
+        floorPart          = StopAtEnd.AUTO;
         handoffToBuilder   = true;
         bouncePrevFov      = mc.options.fovEffectScale().get();
         prevPos     = new Vec3(mc.player.getX(), mc.player.getY(), mc.player.getZ());
@@ -759,12 +790,13 @@ public class HighwayTraveler extends Module {
             suspectedEnd = null;
         }
 
-        if (gapWaitTicks >= 0 && stopAtEnd.get() == StopAtEnd.PAVE) {
+        if (gapWaitTicks >= 0 && stopPart() == StopAtEnd.PAVE) {
             tickGapWait(p);
             return;
         }
         gapWaitTicks = -1;
 
+        endApproachSteps = 0;
         if (stopAtEnd.get() != StopAtEnd.OFF && travelState != TravelState.BACKUP) {
             BlockPos end = findHighwayEnd(p);
             if (end != null) {
@@ -1019,7 +1051,7 @@ public class HighwayTraveler extends Module {
 
     private void tickForward(LocalPlayer p) {
         // The end check tolerates short gaps and holes beside pave, so walking on would drop into them.
-        if (stopAtEnd.get() == StopAtEnd.PAVE && laneFloorMissingAhead(p)) {
+        if (stopPart() == StopAtEnd.PAVE && laneFloorMissingAhead(p)) {
             gapWaitTicks = 0;
             tickGapWait(p);
             return;
@@ -1333,7 +1365,8 @@ public class HighwayTraveler extends Module {
     /**
      * First block ahead where the chosen highway part ends, or null. Pave: the floor under the walking height stops
      * being obsidian for {@code end-rows} rows in a row. Dug: feet and head height are walled off across the whole lane, so a
-     * lone block in the way is still routed around. Looks further ahead the faster the player moves.
+     * lone block in the way is still routed around. Looks further ahead the faster the player moves; in flight
+     * an end beyond that only sets {@link #endApproachSteps}.
      */
     private BlockPos findHighwayEnd(LocalPlayer p) {
         // Taken once on first ground contact: bounce bobs, and detours may step onto a railing.
@@ -1341,11 +1374,14 @@ public class HighwayTraveler extends Module {
         if (baseFeetY == Integer.MIN_VALUE) return null;
 
         Vec3 vel = p.getDeltaMovement();
-        int scan = Math.min(END_MAX_SCAN, 2 + (int) Math.ceil(Math.hypot(vel.x, vel.z) * 4));
+        boolean dug = stopPart() == StopAtEnd.DUG;
+        int minStop = dug ? DUG_END_MIN_SCAN : 2;
+        int stop = Math.clamp(2 + (int) Math.ceil(Math.hypot(vel.x, vel.z) * 4), minStop, END_MAX_SCAN);
+        int scan = flies() ? FLY_END_SCAN : stop;
         int x = p.getBlockX(), z = p.getBlockZ();
         if (flies()) {
             // Fly mode judges the centre line: under a railing there is no pave, which read as the end on takeoff.
-            if (!laneCentered) return null;
+            if (!laneCentered && !dug) return null;
             BlockPos lane = lanePointAtPlayer();
             x = lane.getX();
             z = lane.getZ();
@@ -1355,16 +1391,26 @@ public class HighwayTraveler extends Module {
             int cx = x + fwdX * step, cz = z + fwdZ * step;
             if (!mc.level.hasChunk(cx >> 4, cz >> 4)) return null;
 
-            if (checkEnd(cx, cz) == EndCheck.PRESENT) return new BlockPos(cx, baseFeetY, cz);
+            if (checkEnd(cx, cz) != EndCheck.PRESENT) continue;
+            if (step <= stop) return new BlockPos(cx, baseFeetY, cz);
+            endApproachSteps = step - minStop;
+            return null;
         }
         return null;
     }
 
     private EndCheck checkEnd(int x, int z) {
-        if (stopAtEnd.get() == StopAtEnd.PAVE) {
+        if (stopPart() == StopAtEnd.PAVE) {
             return checkEnd(x, z, fwdX, fwdZ, endRows.get(), mc.level::hasChunk, (px, pz) -> !isPaveFloor(px, pz));
         }
-        return checkEnd(x, z, fwdX, fwdZ, 1, mc.level::hasChunk, this::isDugWall);
+        EndCheck wall = checkEnd(x, z, fwdX, fwdZ, 1, mc.level::hasChunk, this::isDugWall);
+        // A blockade inside the tunnel is flown around unless the builder may clear it.
+        if (wall == EndCheck.PRESENT && flies() && !autoRepairSwap.get()
+            && Modules.get().get(HighwayBuilderTHM.class).highwayContinuesAhead(
+                HorizontalDirection.get(hwYaw), new BlockPos(x, baseFeetY, z), 1, REPAIR_GAP_SCAN, 0)) {
+            return EndCheck.CONTINUES;
+        }
+        return wall;
     }
 
     static EndCheck checkEnd(int x, int z, int forwardX, int forwardZ, int rows,
@@ -1412,17 +1458,17 @@ public class HighwayTraveler extends Module {
     }
 
     private boolean isRoadSurface(BlockState state) {
-        return isPaveBlock(state) || stopAtEnd.get() == StopAtEnd.DUG && state.is(Blocks.NETHERRACK);
+        return isPaveBlock(state) || stopPart() == StopAtEnd.DUG && state.is(Blocks.NETHERRACK);
     }
 
     private boolean isDugWall(int x, int z) {
-        BlockPos feet = new BlockPos(x, baseFeetY, z);
-        return solid(feet) && solid(feet.above());
+        // Fluids count: lava often stands at the end of a tunnel.
+        return flyTerrain.blocked(x, baseFeetY, z) && flyTerrain.blocked(x, baseFeetY + 1, z);
     }
 
     private void reachEnd(LocalPlayer p, BlockPos end) {
         reachedEnd = true;
-        String part = stopAtEnd.get() == StopAtEnd.PAVE ? "paved" : "dug";
+        String part = stopPart() == StopAtEnd.PAVE ? "paved" : "dug";
         info("Reached the end of the %s highway at %d %d %d.", part, end.getX(), end.getY(), end.getZ());
         handoffToBuilder = false;
         beginHandoffWait(p);
@@ -1475,7 +1521,8 @@ public class HighwayTraveler extends Module {
         int goalX = (int) Math.round(laneX0 + dirX * goalAlong);
         int goalZ = (int) Math.round(laneZ0 + dirZ * goalAlong);
 
-        ElytraNavigator.Steer steer = navigator.update(cx, cy, cz, vel.x, vel.z, goalX, goalZ, 2.0);
+        ElytraNavigator.Steer steer = straightToEnd(cx, cy, cz);
+        if (steer == null) steer = navigator.update(cx, cy, cz, vel.x, vel.z, goalX, goalZ, 2.0);
         if (steer.mode() == ElytraNavigator.Mode.FAILED) {
             warning("Fly mode: no way around the obstacle. Landing.");
             handoffToBuilder = false;
@@ -1503,6 +1550,15 @@ public class HighwayTraveler extends Module {
             ? holdYVertical(p.getY(), flyYLevel.get())
             : steer.vertical();
         climb(vertical);
+    }
+
+    /** Along the lane up to where the end is stopped for, or null without an end ahead or with something in the way. */
+    private ElytraNavigator.Steer straightToEnd(double cx, double cy, double cz) {
+        if (endApproachSteps == 0) return null;
+        BlockPos lane = lanePointAtPlayer();
+        double x = lane.getX() + 0.5 + fwdX * endApproachSteps, z = lane.getZ() + 0.5 + fwdZ * endApproachSteps;
+        return ElytraPathPlanner.lineClear(flyTerrain, cx, cy, cz, x, cy, z, navConfig.radius)
+            ? new ElytraNavigator.Steer(ElytraNavigator.Mode.DIRECT, x, cy, z, 0) : null;
     }
 
     /** +1 climb, -1 sink, 0 hold. */
