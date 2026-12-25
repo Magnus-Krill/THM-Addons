@@ -1565,7 +1565,7 @@ public class HighwayBuilderTHM extends Module {
 
     private final Setting<Boolean> fastRestock = sgInventory.add(new BoolSetting.Builder()
         .name("fast-restock")
-        .description("Drops all trash at once and shortens the waits around the restock blockade.")
+        .description("Throws out trash while driving and shortens the waits during restocks.")
         .defaultValue(true)
         .build()
     );
@@ -2156,6 +2156,7 @@ public class HighwayBuilderTHM extends Module {
     private int invalidRestockRecoveryRetries;
     private boolean invalidRestockRecoveryPending;
     private int hotbarSortTicks;
+    private int trashDropTicks;
     private static final long FINISH_UPDATE_TIMEOUT_MS = 5 * 60_000L;
     private static final double FINISH_UPDATE_MAX_DISTANCE = 100;
     private static final long UPDATE_RETRY_MS = 5 * 60_000L;
@@ -3477,6 +3478,7 @@ public class HighwayBuilderTHM extends Module {
             }
         }
         hotbarSortTicks = 0;
+        trashDropTicks = 0;
         enableAntiHungerIfNeeded();
         syncManagedSpeedMineOwnership();
         syncNoSwapAutoTotem();
@@ -5671,6 +5673,7 @@ public class HighwayBuilderTHM extends Module {
         maybeQueueEnderChestReserveRestock();
         maybeQueueFoodRestock();
         tickHotbarSupplies();
+        tickDrivingTrash();
         tickNoSwapLoadout();
         tickPacketBuildMainHandObby();
         boolean restockWatchdogOwnedTick = restockWatchdog.tickBeforeState();
@@ -8814,6 +8817,10 @@ public class HighwayBuilderTHM extends Module {
     }
 
     // ---- No-swap loadout: pickaxe in the main hand, obsidian in the offhand, self-managed totem ----
+
+    private static final float TRASH_PITCH = -25.0f;
+    private static final int DRIVING_TRASH_INTERVAL_TICKS = 10;
+    private static final int DRIVING_TRASH_RETRY_TICKS = 200;
 
     /** Offhand stack at or below this gets topped up from the inventory... */
     private static final int OFFHAND_BLOCK_TOPUP_AT = 32;
@@ -13667,6 +13674,60 @@ public class HighwayBuilderTHM extends Module {
         return !stack.is(ItemTags.PICKAXES) || isUsableHighwayPickaxe(stack);
     }
 
+    private boolean isEjectableShulker(ItemStack stack) {
+        return ejectUselessShulkers.get() && Utils.isShulker(stack.getItem()) && !isUsefulShulkerStack(stack);
+    }
+
+    /** Biggest stack trash cleanup would throw out, or -1. */
+    private int findTrashDropSlot() {
+        Inventory inventory = mc.player.getInventory();
+        int size = inventory.getNonEquipmentItems().size();
+        Set<Integer> keep = selectTrashKeepSlots(size, keepTrashBlockStacks.get(),
+            i -> isStableFullTrashBlockStack(inventory.getItem(i)), this::compareTrashBlockPreferenceSlots);
+        int best = -1;
+        for (int i = 0; i < size; i++) {
+            ItemStack stack = inventory.getItem(i);
+            if (keep.contains(i) || !isDroppableTrashStack(stack) && !isEjectableShulker(stack)) continue;
+            // Supplies in use are not trash, even when protected-items misses them.
+            if (isForwardPlaceableBlock(stack) || isConfiguredFoodStack(stack) || stack.is(Items.ENDER_CHEST)) continue;
+            if (best == -1 || stack.getCount() > inventory.getItem(best).getCount()) best = i;
+        }
+        return best;
+    }
+
+    /** Throws trash behind the player while driving, so restocks need not stop for it. */
+    private void tickDrivingTrash() {
+        if (trashDropTicks > 0) {
+            trashDropTicks--;
+            return;
+        }
+        if (!fastRestock.get() || state != State.Forward || ownsRestockInventory() || input.forwardAmount() <= 0
+            || isKillAuraPauseActive() || mc.player.isUsingItem() || mc.getConnection() == null
+            || mc.player.containerMenu != mc.player.inventoryMenu
+            || !mc.player.containerMenu.getCarried().isEmpty()) return;
+
+        trashDropTicks = DRIVING_TRASH_INTERVAL_TICKS;
+        int slot = findTrashDropSlot();
+        if (slot == -1 || InventoryManager.clickBudget(1) < 1) return;
+        // Turn away, throw, turn back.
+        if (packetCostsThisTick != null) {
+            if (minePacketsLeft < 3) return;
+            minePacketsLeft -= 3;
+            minePacketAttempted = true;
+        }
+
+        ItemStack before = mc.player.getInventory().getItem(slot).copy();
+        sendTrashRotation(dir.opposite().yaw, TRASH_PITCH);
+        InvUtils.drop().slot(slot);
+        sendTrashRotation(mc.player.getYRot(), mc.player.getXRot());
+        // Something refuses the drop, so do not spam it.
+        if (ItemStack.matches(before, mc.player.getInventory().getItem(slot))) trashDropTicks = DRIVING_TRASH_RETRY_TICKS;
+    }
+
+    private void sendTrashRotation(float yaw, float pitch) {
+        mc.getConnection().send(new ServerboundMovePlayerPacket.Rot(yaw, pitch, mc.player.onGround(), mc.player.horizontalCollision));
+    }
+
     private void tickHotbarSupplies() {
         if (ownsRestockInventory() || mc.player.isUsingItem()
             || mc.player.containerMenu != mc.player.inventoryMenu
@@ -16529,7 +16590,6 @@ public class HighwayBuilderTHM extends Module {
             private static final int POST_PURGE_DELAY_TICKS = 20;
             private static final int MAX_ROTATION_RETRIES = 2;
             private static final int MAX_DIRECT_TRASH_DROPS_PER_PASS = 2;
-            private static final float TARGET_PITCH = -25.0f;
             private static final float ROTATION_TOLERANCE = 0.5f;
             // A cursor stack with nowhere to go kept this state looking up for good; the watchdog does not always cover it.
             private static final int MAX_STALL_TICKS = 200;
@@ -16553,6 +16613,13 @@ public class HighwayBuilderTHM extends Module {
 
             @Override
             protected void start(HighwayBuilderTHM b) {
+                if (b.fastRestock.get() && b.mc.player.containerMenu.getCarried().isEmpty() && b.findTrashDropSlot() == -1) {
+                    // The container goes behind the player.
+                    b.mc.player.setYRot(b.dir.opposite().yaw);
+                    b.mc.player.setXRot(TRASH_PITCH);
+                    b.setState(b.lastState);
+                    return;
+                }
                 keepSlots.clear();
                 skippedDropSlots.clear();
                 firstTick = true;
@@ -16642,7 +16709,7 @@ public class HighwayBuilderTHM extends Module {
 
             private boolean alignForTrashRoutine(HighwayBuilderTHM b) {
                 float targetYaw = b.dir.opposite().yaw;
-                float targetPitch = TARGET_PITCH;
+                float targetPitch = TRASH_PITCH;
 
                 if (isRotationAligned(b.mc.player.getYRot(), b.mc.player.getXRot(), targetYaw, targetPitch)) {
                     failedRotationRetries = 0;
@@ -16796,9 +16863,7 @@ public class HighwayBuilderTHM extends Module {
 
                     for (int i = 0; i < b.mc.player.getInventory().getNonEquipmentItems().size(); i++) {
                         ItemStack itemStack = b.mc.player.getInventory().getItem(i);
-                        boolean droppableShulker = Utils.isShulker(itemStack.getItem())
-                            && b.ejectUselessShulkers.get()
-                            && !isProtectedShulkerForTrash(b, itemStack);
+                        boolean droppableShulker = b.isEjectableShulker(itemStack);
                         boolean droppableTrashItem = b.isDroppableTrashStack(itemStack);
                         if (!droppableShulker && !droppableTrashItem) continue;
 
@@ -16821,9 +16886,7 @@ public class HighwayBuilderTHM extends Module {
                         // Resend rotation right before the throw so the server drops in the
                         // aligned direction — vanilla only flushes the look packet at tick end,
                         // after this throw would already have been processed. Fixes drop desync.
-                        if (!droppedInBatch) b.mc.getConnection().send(new ServerboundMovePlayerPacket.Rot(
-                            b.mc.player.getYRot(), b.mc.player.getXRot(),
-                            b.mc.player.onGround(), b.mc.player.horizontalCollision));
+                        if (!droppedInBatch) b.sendTrashRotation(b.mc.player.getYRot(), b.mc.player.getXRot());
                         InvUtils.drop().slot(i);
 
                         ItemStack afterDrop = b.mc.player.getInventory().getItem(i);
@@ -17231,7 +17294,8 @@ public class HighwayBuilderTHM extends Module {
                     }
 
                     if (first) {
-                        moveTimer = 8;
+                        // One tick is enough to face the chest.
+                        moveTimer = b.fastRestock.get() ? 1 : 8;
                         first = false;
                         return;
                     }
@@ -18606,7 +18670,12 @@ public class HighwayBuilderTHM extends Module {
                 );
 
                 indicateStopping = false;
-                delayTimer = b.inventoryDelay.get();
+                delayTimer = containerDelay(b);
+            }
+
+            /** The server handles packets in order, so placing and opening a container need no longer wait. */
+            private int containerDelay(HighwayBuilderTHM b) {
+                return b.fastRestock.get() ? Math.min(1, b.inventoryDelay.get()) : b.inventoryDelay.get();
             }
 
             private void refreshStaleSourceExhaustionFlags(HighwayBuilderTHM b, boolean hasPlacedRestockEnderChest) {
@@ -18926,7 +18995,7 @@ public class HighwayBuilderTHM extends Module {
                                 b.formatBlockPos(blockPos)
                             );
                         }
-                        delayTimer = b.inventoryDelay.get();
+                        delayTimer = containerDelay(b);
                     }
 
                     default -> {

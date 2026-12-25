@@ -369,7 +369,7 @@ With `legacy-mode` off, the builder fills lava and water next to a row before it
 | `food-types` | Empty list, any number of items | `food-restock` is on or `food-management` is not `None` | Food items counted for restock and food module setup. Multiple can be selected; list order is priority (top = highest), used for the restock max-stack-size math. Picker screen has Up/Down/remove buttons per row instead of a plain checklist. |
 | `save-food` | `16`, range `1-32` | `food-restock` is on | Restock threshold for the configured food count. |
 | `keep-trash-block-stacks` | `1`, range `1-10` | Always | Total trash block stacks to keep across the hotbar and main inventory. |
-| `fast-restock` | `true` | Always | Drops all trash in one tick, continues once the thrown items have left the blockade area, and tears the blockade down after 4 ticks instead of 20, and moves on 4 ticks later instead of 12. |
+| `fast-restock` | `true` | Always | Throws one trash stack behind the player twice a second while driving, so a restock only stops for trash that is left. Also skips most fixed waits: the blockade comes down after 4 ticks instead of 20, building resumes 4 ticks later instead of 12, and containers and ender chests are used right after placing. |
 | `inventory-delay` | `3`, minimum `0` | Always | Delay in ticks between inventory interactions. |
 | `eject-useless-shulkers` | `true` | Always | Drops shulkers that do not contain protected items, place blocks, pickaxes, or food. |
 | `search-ender-chest` | `false` | Always | Searches your ender chest for usable items. |
