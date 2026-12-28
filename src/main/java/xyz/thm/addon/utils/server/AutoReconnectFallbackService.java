@@ -18,8 +18,6 @@ import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import xyz.thm.addon.THMAddon;
 
-import static meteordevelopment.meteorclient.MeteorClient.mc;
-
 /**
  * Adds a fast fallback for short network failures that Meteor's AutoReconnect can miss when it
  * is disabled or configured with a long delay. Intentional restart delays and user-driven AutoLog
@@ -68,7 +66,7 @@ public final class AutoReconnectFallbackService {
         DisconnectAction action = classifyDisconnect(reason);
         if (action == DisconnectAction.RESPECT_AUTO_LOG) {
             // AutoLog intentionally owns this logout and may have disabled AutoReconnect itself.
-            clearRetrySession(false);
+            clearRetrySession();
             return;
         }
 
@@ -76,7 +74,7 @@ public final class AutoReconnectFallbackService {
         if (action == DisconnectAction.DO_NOT_RETRY) {
             ServerReconnectService.getInstance().abortReconnectForNonRetryableDisconnect(reason);
             if (autoReconnect != null && autoReconnect.isActive()) autoReconnect.disable();
-            clearRetrySession(false);
+            clearRetrySession();
             THMAddon.LOG.warn("[THM/Reconnect] Automatic retry stopped; this disconnect needs manual action: {}", safeReason(reason));
             return;
         }
@@ -89,8 +87,7 @@ public final class AutoReconnectFallbackService {
         if (action == DisconnectAction.USE_CONFIGURED_RETRY) {
             // Do not replace the longer delay selected for a planned server restart.
             if (!autoReconnect.isActive()) autoReconnect.enable();
-            activeDisconnectedScreen = null;
-            nextAttemptAtMs = 0L;
+            clearRetrySession();
             return;
         }
 
@@ -110,19 +107,22 @@ public final class AutoReconnectFallbackService {
 
     @EventHandler
     private void onGameJoined(GameJoinedEvent event) {
-        if (!retrySessionActive) return;
+        finishRetryAfterJoin();
+    }
 
+    private void finishRetryAfterJoin() {
+        if (!retrySessionActive) return;
         boolean reconnectFlowStillOwnsModule = ServerReconnectService.getInstance().isReconnectArmed();
         boolean shouldBeActive = autoReconnectWasActive || reconnectFlowStillOwnsModule;
         restoreAutoReconnectState(shouldBeActive);
-        clearRetrySession(false);
+        clearRetrySession();
     }
 
     private void onClientTick(Minecraft client) {
         if (!retrySessionActive) return;
 
         if (client.player != null && client.level != null) {
-            onGameJoined(null);
+            finishRetryAfterJoin();
             return;
         }
 
@@ -131,7 +131,7 @@ public final class AutoReconnectFallbackService {
         if (client.gui.screen() != activeDisconnectedScreen) {
             // The player left the disconnect screen rather than retrying.
             restoreAutoReconnectState(autoReconnectWasActive);
-            clearRetrySession(false);
+            clearRetrySession();
             return;
         }
 
@@ -169,8 +169,7 @@ public final class AutoReconnectFallbackService {
         else autoReconnect.disable();
     }
 
-    private void clearRetrySession(boolean restoreState) {
-        if (restoreState) restoreAutoReconnectState(autoReconnectWasActive);
+    private void clearRetrySession() {
         activeDisconnectedScreen = null;
         nextAttemptAtMs = 0L;
         retrySessionActive = false;
