@@ -21,6 +21,15 @@ class AutoReconnectFallbackServiceTest {
     }
 
     @Test
+    void repeatedFailuresUseBoundedBackoff() {
+        assertEquals(3_500L, AutoReconnectFallbackService.retryDelayMsForAttempt(0));
+        assertEquals(7_000L, AutoReconnectFallbackService.retryDelayMsForAttempt(1));
+        assertEquals(14_000L, AutoReconnectFallbackService.retryDelayMsForAttempt(2));
+        assertEquals(28_000L, AutoReconnectFallbackService.retryDelayMsForAttempt(3));
+        assertEquals(28_000L, AutoReconnectFallbackService.retryDelayMsForAttempt(20));
+    }
+
+    @Test
     void plannedServerRestartsKeepTheirConfiguredDelay() {
         assertEquals(USE_CONFIGURED_RETRY,
             AutoReconnectFallbackService.classifyDisconnect("Server restart detected"));
