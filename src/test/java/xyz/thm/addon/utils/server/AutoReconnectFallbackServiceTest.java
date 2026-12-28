@@ -30,6 +30,18 @@ class AutoReconnectFallbackServiceTest {
     }
 
     @Test
+    void armedRecoveryKeepsItsConfiguredDelayForAmbiguousDisconnects() {
+        assertEquals(USE_CONFIGURED_RETRY,
+            AutoReconnectFallbackService.resolveDisconnectAction("Disconnected", true));
+        assertEquals(QUICK_RETRY,
+            AutoReconnectFallbackService.resolveDisconnectAction("Connection reset by peer", true));
+        assertEquals(QUICK_RETRY,
+            AutoReconnectFallbackService.resolveDisconnectAction("Connection timed out", true));
+        assertEquals(DO_NOT_RETRY,
+            AutoReconnectFallbackService.resolveDisconnectAction("You are banned", true));
+    }
+
+    @Test
     void plannedServerRestartsKeepTheirConfiguredDelay() {
         assertEquals(USE_CONFIGURED_RETRY,
             AutoReconnectFallbackService.classifyDisconnect("Server restart detected"));
