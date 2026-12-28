@@ -180,7 +180,8 @@ public final class ServerReconnectService {
 
     public enum FailureReason {
         MISSING_CRACKED_PASSWORD,
-        DISCONNECTED_AFTER_CRACKED_LOGIN_ATTEMPT
+        DISCONNECTED_AFTER_CRACKED_LOGIN_ATTEMPT,
+        NON_RETRYABLE_DISCONNECT
     }
 
     @FunctionalInterface
@@ -334,6 +335,27 @@ public final class ServerReconnectService {
         return cycleId;
     }
 
+    /**
+     * Stops an armed reconnect transaction when the disconnect reason cannot be fixed by retrying.
+     * Registered failure listeners are notified so owning modules can restore their paused state.
+     */
+    public boolean abortReconnectForNonRetryableDisconnect(String detail) {
+        FailureDispatch failureDispatch;
+        synchronized (lock) {
+            if (!armed && stage == ReconnectStage.DISARMED) return false;
+            String safeDetail = detail == null || detail.isBlank()
+                ? "Disconnect requires manual action and will not be retried."
+                : detail;
+            failureDispatch = snapshotFailureDispatchLocked(
+                FailureReason.NON_RETRYABLE_DISCONNECT,
+                safeDetail
+            );
+            clearArmedStateLocked("non-retryable-disconnect", true, true);
+        }
+        fireFailureDispatch(failureDispatch);
+        return true;
+    }
+
     public void disarmReconnect(String reason) {
         String safeReason = reason == null ? "manual-disarm" : reason;
         debugInfo(
@@ -411,32 +433,23 @@ public final class ServerReconnectService {
 
     @EventHandler
     private void onGameLeft(GameLeftEvent event) {
-        FailureDispatch failureDispatch = null;
         boolean shouldLogPreflight = false;
         synchronized (lock) {
             if (!armed) return;
-            // Mark reconnect flow as valid only after an observed disconnect from a known connected session.
+            // A disconnect while submitting cracked login may be a brief network interruption.
+            // Keep the cycle armed and let the disconnected-screen retry policy decide whether
+            // this reason is transient or requires manual intervention.
             if (connectedAtArm || joinedSinceArm) disconnectObservedSinceArm = true;
             shouldLogPreflight = true;
-            if (stage == ReconnectStage.CRACKED_LOGIN && crackedLoginSentThisStage) {
-                debugWarn("Reconnect hard-fail: disconnected after cracked /login attempt before reaching CRACKED_LOBBY. Disarming AutoReconnect.");
-                failureDispatch = snapshotFailureDispatchLocked(
-                    FailureReason.DISCONNECTED_AFTER_CRACKED_LOGIN_ATTEMPT,
-                    "Disconnected after cracked /login attempt before reaching CRACKED_LOBBY."
-                );
-                clearArmedStateLocked("cracked-login-disconnect-after-login-attempt", true, true);
-            } else {
-                stage = ReconnectStage.AWAITING_RECONNECT;
-                stageEnteredAtMs = System.currentTimeMillis();
-                lastAwaitingDiagnosticAtMs = 0L;
-                resumeCallbackFired = false;
-                crackedLoginSentThisStage = false;
-                crackedLoginMissingPasswordSinceMs = 0L;
-                resetPathRuntimeLocked();
-            }
+            stage = ReconnectStage.AWAITING_RECONNECT;
+            stageEnteredAtMs = System.currentTimeMillis();
+            lastAwaitingDiagnosticAtMs = 0L;
+            resumeCallbackFired = false;
+            crackedLoginSentThisStage = false;
+            crackedLoginMissingPasswordSinceMs = 0L;
+            resetPathRuntimeLocked();
         }
         if (shouldLogPreflight) logReconnectPreflight("onGameLeft");
-        if (failureDispatch != null) fireFailureDispatch(failureDispatch);
     }
 
     @EventHandler
