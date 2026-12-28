@@ -5572,12 +5572,13 @@ public class HighwayBuilderTHM extends Module {
         }
 
         double dx = drop.getX() - mc.player.getX();
+        double dy = drop.getY() - mc.player.getY();
         double dz = drop.getZ() - mc.player.getZ();
-        if (dx * dx + dz * dz <= 0.65 * 0.65) {
+        if (dx * dx + dz * dz <= 0.65 * 0.65 && Math.abs(dy) <= 1.0) {
             input.stop();
         } else {
             mc.player.setYRot((float) Rotations.getYaw(new Vec3(drop.getX(), mc.player.getY(), drop.getZ())));
-            input.setState(true, false, false, false, drop.getY() > mc.player.getY() + 0.4, false, false);
+            input.setState(true, false, false, false, dy > 0.4, false, false);
         }
 
         if (++blockadeShulkerPickupTicks > 120) return failBlockadeShulkerPickup("walking to the dropped shulker timed out");
