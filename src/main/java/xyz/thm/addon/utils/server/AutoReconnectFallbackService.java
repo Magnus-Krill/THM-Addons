@@ -206,13 +206,19 @@ public final class AutoReconnectFallbackService {
             "connection refused",
             "connection closed",
             "connection lost",
+            "connection aborted",
+            "forcibly closed",
+            "broken pipe",
             "network is unreachable",
             "no route to host",
             "end of stream",
             "socketexception",
             "connectexception",
             "read timed out",
-            "failed to connect"
+            "failed to connect",
+            "unknownhostexception",
+            "no such host",
+            "temporary failure in name resolution"
         );
     }
 
