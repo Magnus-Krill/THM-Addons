@@ -32,6 +32,7 @@ public final class AutoReconnectFallbackService {
     }
 
     private static final long QUICK_RETRY_DELAY_MS = 3_500L;
+    private static final long MAX_RETRY_DELAY_MS = 30_000L;
 
     private static volatile AutoReconnectFallbackService INSTANCE;
 
@@ -39,6 +40,7 @@ public final class AutoReconnectFallbackService {
     private long nextAttemptAtMs;
     private boolean retrySessionActive;
     private boolean autoReconnectWasActive;
+    private int retryAttempts;
     private AutoReconnect managedAutoReconnect;
 
     private AutoReconnectFallbackService() {
@@ -98,7 +100,7 @@ public final class AutoReconnectFallbackService {
         }
 
         activeDisconnectedScreen = screen;
-        nextAttemptAtMs = System.currentTimeMillis() + QUICK_RETRY_DELAY_MS;
+        nextAttemptAtMs = System.currentTimeMillis() + retryDelayMsForAttempt(retryAttempts);
 
         // The fallback performs the quick attempt itself. Disable Meteor's screen-local timer
         // during this short cycle so the two retry mechanisms cannot race each other.
@@ -146,7 +148,8 @@ public final class AutoReconnectFallbackService {
         if (autoReconnect == null || autoReconnect.lastServerConnection == null) return;
 
         var lastServer = autoReconnect.lastServerConnection;
-        nextAttemptAtMs = now + QUICK_RETRY_DELAY_MS;
+        retryAttempts++;
+        nextAttemptAtMs = now + retryDelayMsForAttempt(retryAttempts);
         THMAddon.LOG.info("[THM/Reconnect] Retrying saved server connection after a transient disconnect.");
         try {
             ConnectScreen.startConnecting(
@@ -174,7 +177,13 @@ public final class AutoReconnectFallbackService {
         nextAttemptAtMs = 0L;
         retrySessionActive = false;
         autoReconnectWasActive = false;
+        retryAttempts = 0;
         managedAutoReconnect = null;
+    }
+
+    static long retryDelayMsForAttempt(int attempt) {
+        int shift = Math.max(0, Math.min(attempt, 3));
+        return Math.min(MAX_RETRY_DELAY_MS, QUICK_RETRY_DELAY_MS * (1L << shift));
     }
 
     static DisconnectAction classifyDisconnect(String reason) {
