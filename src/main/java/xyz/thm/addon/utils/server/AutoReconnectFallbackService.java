@@ -65,7 +65,8 @@ public final class AutoReconnectFallbackService {
     public void onDisconnectedScreenOpened(DisconnectedScreen screen, String reason) {
         if (screen == null) return;
 
-        DisconnectAction action = classifyDisconnect(reason);
+        boolean reconnectServiceArmed = ServerReconnectService.getInstance().isReconnectArmed();
+        DisconnectAction action = resolveDisconnectAction(reason, reconnectServiceArmed);
         if (action == DisconnectAction.RESPECT_AUTO_LOG) {
             // AutoLog intentionally owns this logout and may have disabled AutoReconnect itself.
             clearRetrySession();
@@ -184,6 +185,35 @@ public final class AutoReconnectFallbackService {
     static long retryDelayMsForAttempt(int attempt) {
         int shift = Math.max(0, Math.min(attempt, 3));
         return Math.min(MAX_RETRY_DELAY_MS, QUICK_RETRY_DELAY_MS * (1L << shift));
+    }
+
+    static DisconnectAction resolveDisconnectAction(String reason, boolean reconnectServiceArmed) {
+        DisconnectAction action = classifyDisconnect(reason);
+        if (action == DisconnectAction.QUICK_RETRY
+            && reconnectServiceArmed
+            && !isExplicitTransientNetworkFailure(reason)) {
+            return DisconnectAction.USE_CONFIGURED_RETRY;
+        }
+        return action;
+    }
+
+    private static boolean isExplicitTransientNetworkFailure(String reason) {
+        String lower = reason == null ? "" : reason.toLowerCase(java.util.Locale.ROOT);
+        return containsAny(lower,
+            "timed out",
+            "timeout",
+            "connection reset",
+            "connection refused",
+            "connection closed",
+            "connection lost",
+            "network is unreachable",
+            "no route to host",
+            "end of stream",
+            "socketexception",
+            "connectexception",
+            "read timed out",
+            "failed to connect"
+        );
     }
 
     static DisconnectAction classifyDisconnect(String reason) {
