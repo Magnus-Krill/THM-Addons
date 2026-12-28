@@ -1979,6 +1979,17 @@ public class HighwayBuilderTHM extends Module {
     private ClientInput prevInput;
     private CustomPlayerInput input;
 
+    private Item blockadeShulkerPickupItem;
+    private BlockPos blockadeShulkerPickupPos;
+    private int blockadeShulkerInventoryBefore;
+    private int blockadeShulkerPickupTicks;
+    private boolean blockadeShulkerAwaitingBreak;
+    private boolean blockadeShulkerApproaching;
+    private boolean blockadeShulkerReturning;
+    private Vec3 blockadeShulkerAnchor;
+    private float blockadeShulkerAnchorYaw;
+    private float blockadeShulkerAnchorPitch;
+
     private State state, lastState;
     private IBlockPosProvider blockPosProvider;
     private ServerboundPlayerActionPacket miningActionSending;
@@ -3503,6 +3514,7 @@ public class HighwayBuilderTHM extends Module {
         restoreSpeedmineAutoRebreak();
         KitbotFrontend.removeLifecycleListener(kitbotRestockLifecycleListener);
         if (input != null) input.stop();
+        clearBlockadeShulkerPickup();
         clearDesyncWiggleProbe("module-deactivate");
         clearMainServerResumeGate();
         resetEatingPauseWatchdog();
@@ -5477,6 +5489,172 @@ public class HighwayBuilderTHM extends Module {
     private double repairFreeDistance() {
         if (lastRepairWorkPos == null || mc.player == null) return 0;
         return Math.hypot(mc.player.getX() - (lastRepairWorkPos.getX() + 0.5), mc.player.getZ() - (lastRepairWorkPos.getZ() + 0.5));
+    }
+
+
+    private void beginBlockadeShulkerPickup(BlockPos pos, Item item, int inventoryBefore) {
+        blockadeShulkerPickupItem = item;
+        blockadeShulkerPickupPos = pos.immutable();
+        blockadeShulkerInventoryBefore = inventoryBefore;
+        blockadeShulkerPickupTicks = 0;
+        blockadeShulkerAwaitingBreak = true;
+        blockadeShulkerApproaching = false;
+        blockadeShulkerReturning = false;
+        blockadeShulkerAnchor = mc.player.position();
+        blockadeShulkerAnchorYaw = mc.player.getYRot();
+        blockadeShulkerAnchorPitch = mc.player.getXRot();
+        restockDebug("MineShulkerBlockade waiting for mined shulker pickup at %s (item=%s, inventoryBefore=%d).",
+            formatBlockPos(pos), item, inventoryBefore);
+    }
+
+    private boolean tickBlockadeShulkerPickup() {
+        if (blockadeShulkerPickupItem == null) return false;
+
+        int inventoryCount = countBlockadeShulkerInventoryItem(blockadeShulkerPickupItem);
+        if (!blockadeShulkerReturning && inventoryCount > blockadeShulkerInventoryBefore) {
+            restockDebug("Mined shulker pickup confirmed (item=%s, inventory=%d, before=%d).",
+                blockadeShulkerPickupItem, inventoryCount, blockadeShulkerInventoryBefore);
+            blockadeShulkerReturning = needsBlockadeShulkerReturn();
+            blockadeShulkerPickupTicks = 0;
+            if (!blockadeShulkerReturning) {
+                input.stop();
+                clearBlockadeShulkerPickup();
+                return false;
+            }
+        }
+
+        if (blockadeShulkerReturning) {
+            step("ReturnShulker");
+            if (walkToBlockadeShulkerPosition(blockadeShulkerAnchor, 0.30)) {
+                input.stop();
+                mc.player.setYRot(blockadeShulkerAnchorYaw);
+                mc.player.setXRot(blockadeShulkerAnchorPitch);
+                restockDebug("Returned to blockade position after shulker pickup.");
+                clearBlockadeShulkerPickup();
+                return true;
+            }
+            if (++blockadeShulkerPickupTicks > 120) return failBlockadeShulkerPickup("return to blockade timed out");
+            return true;
+        }
+
+        input.stop();
+        if (blockadeShulkerAwaitingBreak) {
+            step("WaitShulkerBreak");
+            if (mc.level.getBlockState(blockadeShulkerPickupPos).getBlock() instanceof ShulkerBoxBlock) {
+                if (++blockadeShulkerPickupTicks > 100) return failBlockadeShulkerPickup("server did not confirm the shulker break");
+                return true;
+            }
+
+            blockadeShulkerAwaitingBreak = false;
+            blockadeShulkerPickupTicks = 0;
+            restockDebug("Shulker block removal confirmed; waiting for normal item pickup.");
+        }
+
+        if (!blockadeShulkerApproaching) {
+            step("CollectShulker");
+            if (++blockadeShulkerPickupTicks <= 40) return true;
+            ItemEntity drop = findBlockadeShulkerDrop();
+            if (drop == null) {
+                if (blockadeShulkerPickupTicks <= 80) return true;
+                return failBlockadeShulkerPickup("the dropped shulker could not be found nearby");
+            }
+            blockadeShulkerApproaching = true;
+            blockadeShulkerPickupTicks = 0;
+            restockDebug("Shulker was not collected automatically; walking to its dropped item.");
+        }
+
+        step("PickupShulker");
+        ItemEntity drop = findBlockadeShulkerDrop();
+        if (drop == null) {
+            if (++blockadeShulkerPickupTicks > 120) return failBlockadeShulkerPickup("the dropped shulker was not collected");
+            return true;
+        }
+
+        double dx = drop.getX() - mc.player.getX();
+        double dz = drop.getZ() - mc.player.getZ();
+        if (dx * dx + dz * dz <= 0.65 * 0.65) {
+            input.stop();
+        } else {
+            mc.player.setYRot((float) Rotations.getYaw(new Vec3(drop.getX(), mc.player.getY(), drop.getZ())));
+            input.setState(true, false, false, false, drop.getY() > mc.player.getY() + 0.4, false, false);
+        }
+
+        if (++blockadeShulkerPickupTicks > 120) return failBlockadeShulkerPickup("walking to the dropped shulker timed out");
+        return true;
+    }
+
+    private int countBlockadeShulkerInventoryItem(Item item) {
+        int count = 0;
+        for (int i = 0; i < mc.player.getInventory().getNonEquipmentItems().size(); i++) {
+            ItemStack stack = mc.player.getInventory().getItem(i);
+            if (stack.getItem() == item) count += stack.getCount();
+        }
+        ItemStack offhand = mc.player.getOffhandItem();
+        if (offhand.getItem() == item) count += offhand.getCount();
+        return count;
+    }
+
+    private boolean needsBlockadeShulkerReturn() {
+        double dx = mc.player.getX() - blockadeShulkerAnchor.x;
+        double dz = mc.player.getZ() - blockadeShulkerAnchor.z;
+        return dx * dx + dz * dz > 0.30 * 0.30
+            || Math.abs(mc.player.getY() - blockadeShulkerAnchor.y) > 0.5;
+    }
+
+    private boolean walkToBlockadeShulkerPosition(Vec3 target, double radius) {
+        double dx = target.x - mc.player.getX();
+        double dz = target.z - mc.player.getZ();
+        if (dx * dx + dz * dz <= radius * radius
+            && Math.abs(target.y - mc.player.getY()) <= 0.5) return true;
+
+        mc.player.setYRot((float) Rotations.getYaw(new Vec3(target.x, mc.player.getY(), target.z)));
+        input.setState(true, false, false, false, target.y > mc.player.getY() + 0.4, false, false);
+        return false;
+    }
+
+    private ItemEntity findBlockadeShulkerDrop() {
+        int x = blockadeShulkerPickupPos.getX();
+        int y = blockadeShulkerPickupPos.getY();
+        int z = blockadeShulkerPickupPos.getZ();
+        AABB area = new AABB(x - 4.0, y - 2.0, z - 4.0, x + 5.0, y + 4.0, z + 5.0);
+        ItemEntity nearest = null;
+        double nearestDistance = Double.POSITIVE_INFINITY;
+        double centerX = x + 0.5;
+        double centerY = y + 0.5;
+        double centerZ = z + 0.5;
+
+        for (ItemEntity entity : mc.level.getEntitiesOfClass(ItemEntity.class, area)) {
+            if (entity.getItem().getItem() != blockadeShulkerPickupItem) continue;
+            double dx = entity.getX() - centerX;
+            double dy = entity.getY() - centerY;
+            double dz = entity.getZ() - centerZ;
+            double distance = dx * dx + dy * dy + dz * dz;
+            if (distance < nearestDistance) {
+                nearest = entity;
+                nearestDistance = distance;
+            }
+        }
+        return nearest;
+    }
+
+    private boolean failBlockadeShulkerPickup(String reason) {
+        restockDebug("Stopping before blockade teardown because shulker pickup failed: %s.", reason);
+        clearBlockadeShulkerPickup();
+        error("Could not recover the mined shulker (%s). Blockade teardown stopped.", reason);
+        return true;
+    }
+
+    private void clearBlockadeShulkerPickup() {
+        blockadeShulkerPickupItem = null;
+        blockadeShulkerPickupPos = null;
+        blockadeShulkerInventoryBefore = 0;
+        blockadeShulkerPickupTicks = 0;
+        blockadeShulkerAwaitingBreak = false;
+        blockadeShulkerApproaching = false;
+        blockadeShulkerReturning = false;
+        blockadeShulkerAnchor = null;
+        blockadeShulkerAnchorYaw = 0;
+        blockadeShulkerAnchorPitch = 0;
     }
 
     @EventHandler
@@ -20185,6 +20363,7 @@ public class HighwayBuilderTHM extends Module {
 
             @Override
             protected void start(HighwayBuilderTHM b) {
+                if (b.lastState != this) b.clearBlockadeShulkerPickup();
                 b.restockTask.setBlockadeReady(false);
                 b.restockDebug("MineShulkerBlockade.start(blockadeType=%s, lastState=%s)", b.getEffectiveBlockadeType(), b.stateName(b.lastState));
                 stopTimerEnabled = false;
@@ -20198,6 +20377,7 @@ public class HighwayBuilderTHM extends Module {
 
             @Override
             protected void tick(HighwayBuilderTHM b) {
+                if (b.tickBlockadeShulkerPickup()) return;
                 if (handlePendingTaskDuringTeardown(b)) return;
 
                 if (!stopTimerEnabled) {
@@ -20393,6 +20573,7 @@ public class HighwayBuilderTHM extends Module {
                 // doubleMine() pops at most two (one normal, one packet), so stop scanning at two
                 for (MBlockPos pos : it) {
                     if (!farEnd && toDoubleMine.size() >= 2) break;
+                    if (this == MineShulkerBlockade && pos.getState().getBlock() instanceof ShulkerBoxBlock) continue;
                     if (b.pendingPacketDigs.contains(pos.getBlockPos()) || b.minedByPartner(pos.getBlockPos()) || !b.canMine(pos, mineBlocksToPlace)) continue;
                     // only want to double mine blocks that we can mine, that are not instamined, and we are not already mining
                     if (
@@ -20454,9 +20635,24 @@ public class HighwayBuilderTHM extends Module {
 
                 BlockPos mcPos = pos.getBlockPos();
                 boolean multiBreak = b.currentMineActionsThisTick() > 1 && b.safeCanInstaBreakForBreaking(mcPos) && !b.rotation.get().mine;
+                boolean trackingShulker = this == MineShulkerBlockade && state.getBlock() instanceof ShulkerBoxBlock;
+                Item shulkerItem = trackingShulker ? state.getBlock().asItem() : null;
+                int shulkerInventoryBefore = trackingShulker ? b.countBlockadeShulkerInventoryItem(shulkerItem) : 0;
+                Vec3 shulkerAnchor = trackingShulker ? b.mc.player.position() : null;
+                float shulkerAnchorYaw = trackingShulker ? b.mc.player.getYRot() : 0;
+                float shulkerAnchorPitch = trackingShulker ? b.mc.player.getXRot() : 0;
                 if (b.safeCanBreak(mcPos, state)) {
                     if (b.canPacketDig(mcPos, state)) {
-                        if (b.tryPacketDig(mcPos, b.isLegacyCountableBrokenState(this))) b.count += mineCost - 1;
+                        if (b.tryPacketDig(mcPos, b.isLegacyCountableBrokenState(this))) {
+                            b.count += mineCost - 1;
+                            if (trackingShulker) {
+                                b.beginBlockadeShulkerPickup(mcPos, shulkerItem, shulkerInventoryBefore);
+                                b.blockadeShulkerAnchor = shulkerAnchor;
+                                b.blockadeShulkerAnchorYaw = shulkerAnchorYaw;
+                                b.blockadeShulkerAnchorPitch = shulkerAnchorPitch;
+                                return;
+                            }
+                        }
                         breaking = true;
                         continue;
                     }
@@ -20471,6 +20667,13 @@ public class HighwayBuilderTHM extends Module {
                         b.logLegacyStatsDecision("legacy-mine", this, countedPos, blockBefore, b.mc.level.getBlockState(mcPos).getBlock(), eligible, alreadyCounted, countedNow);
                     }
                     b.count += mineCost - 1;
+                    if (trackingShulker) {
+                        b.beginBlockadeShulkerPickup(mcPos, shulkerItem, shulkerInventoryBefore);
+                        b.blockadeShulkerAnchor = shulkerAnchor;
+                        b.blockadeShulkerAnchorYaw = shulkerAnchorYaw;
+                        b.blockadeShulkerAnchorPitch = shulkerAnchorPitch;
+                        return;
+                    }
                     breaking = true;
 
                     // can only multi break if we aren't rotating and the block can be insta-mined
