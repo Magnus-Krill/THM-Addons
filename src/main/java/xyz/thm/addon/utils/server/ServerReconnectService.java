@@ -1119,7 +1119,10 @@ public final class ServerReconnectService {
     private void ensureAutoReconnectEnabledLocked() {
         // The disconnected-screen fallback owns transient retries while no connection exists.
         // Do not toggle Meteor AutoReconnect back on during that screen-local retry cycle.
-        if (mc == null || mc.getConnection() == null) return;
+        if (mc == null
+            || mc.getConnection() == null
+            || mc.getConnection().getConnection() == null
+            || !mc.getConnection().getConnection().isConnected()) return;
         int seconds = effectiveDelaySeconds > 0 ? effectiveDelaySeconds : Math.max(0, delayMinutes) * 60;
         configureAutoReconnectSeconds(seconds, true);
     }
