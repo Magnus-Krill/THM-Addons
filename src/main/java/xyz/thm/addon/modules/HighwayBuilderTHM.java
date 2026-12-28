@@ -5492,7 +5492,8 @@ public class HighwayBuilderTHM extends Module {
     }
 
 
-    private void beginBlockadeShulkerPickup(BlockPos pos, Item item, int inventoryBefore) {
+    private void beginBlockadeShulkerPickup(BlockPos pos, Item item, int inventoryBefore,
+                                            Vec3 anchor, float anchorYaw, float anchorPitch) {
         blockadeShulkerPickupItem = item;
         blockadeShulkerPickupPos = pos.immutable();
         blockadeShulkerInventoryBefore = inventoryBefore;
@@ -5500,9 +5501,9 @@ public class HighwayBuilderTHM extends Module {
         blockadeShulkerAwaitingBreak = true;
         blockadeShulkerApproaching = false;
         blockadeShulkerReturning = false;
-        blockadeShulkerAnchor = mc.player.position();
-        blockadeShulkerAnchorYaw = mc.player.getYRot();
-        blockadeShulkerAnchorPitch = mc.player.getXRot();
+        blockadeShulkerAnchor = anchor;
+        blockadeShulkerAnchorYaw = anchorYaw;
+        blockadeShulkerAnchorPitch = anchorPitch;
         restockDebug("MineShulkerBlockade waiting for mined shulker pickup at %s (item=%s, inventoryBefore=%d).",
             formatBlockPos(pos), item, inventoryBefore);
     }
@@ -20635,7 +20636,9 @@ public class HighwayBuilderTHM extends Module {
 
                 BlockPos mcPos = pos.getBlockPos();
                 boolean multiBreak = b.currentMineActionsThisTick() > 1 && b.safeCanInstaBreakForBreaking(mcPos) && !b.rotation.get().mine;
-                boolean trackingShulker = this == MineShulkerBlockade && state.getBlock() instanceof ShulkerBoxBlock;
+                boolean trackingShulker = this == MineShulkerBlockade
+                    && !b.mc.player.getAbilities().instabuild
+                    && state.getBlock() instanceof ShulkerBoxBlock;
                 Item shulkerItem = trackingShulker ? state.getBlock().asItem() : null;
                 int shulkerInventoryBefore = trackingShulker ? b.countBlockadeShulkerInventoryItem(shulkerItem) : 0;
                 Vec3 shulkerAnchor = trackingShulker ? b.mc.player.position() : null;
@@ -20646,10 +20649,8 @@ public class HighwayBuilderTHM extends Module {
                         if (b.tryPacketDig(mcPos, b.isLegacyCountableBrokenState(this))) {
                             b.count += mineCost - 1;
                             if (trackingShulker) {
-                                b.beginBlockadeShulkerPickup(mcPos, shulkerItem, shulkerInventoryBefore);
-                                b.blockadeShulkerAnchor = shulkerAnchor;
-                                b.blockadeShulkerAnchorYaw = shulkerAnchorYaw;
-                                b.blockadeShulkerAnchorPitch = shulkerAnchorPitch;
+                                b.beginBlockadeShulkerPickup(mcPos, shulkerItem, shulkerInventoryBefore,
+                                    shulkerAnchor, shulkerAnchorYaw, shulkerAnchorPitch);
                                 return;
                             }
                         }
@@ -20668,10 +20669,8 @@ public class HighwayBuilderTHM extends Module {
                     }
                     b.count += mineCost - 1;
                     if (trackingShulker) {
-                        b.beginBlockadeShulkerPickup(mcPos, shulkerItem, shulkerInventoryBefore);
-                        b.blockadeShulkerAnchor = shulkerAnchor;
-                        b.blockadeShulkerAnchorYaw = shulkerAnchorYaw;
-                        b.blockadeShulkerAnchorPitch = shulkerAnchorPitch;
+                        b.beginBlockadeShulkerPickup(mcPos, shulkerItem, shulkerInventoryBefore,
+                            shulkerAnchor, shulkerAnchorYaw, shulkerAnchorPitch);
                         return;
                     }
                     breaking = true;
