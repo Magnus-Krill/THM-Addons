@@ -87,3 +87,4 @@
 - A punch packet resets the server's attack cooldown. Never send one for a placement.
 - `NativeImage.read(ByteBuffer)` is the overload that the others call; the `Format` parameter is gone.
 - `LevelEvent.PARTICLES_DESTROY_BLOCK` is now a silent event (2014). Block breaks still use 2001, renamed to `PARTICLES_AND_SOUND_DESTROY_BLOCK`.
+- Whole ticks of refused breaks mean the server saw the player airborne: a move packet with a false ground flag arrived before the digs. Check which module rewrites `onGround`.

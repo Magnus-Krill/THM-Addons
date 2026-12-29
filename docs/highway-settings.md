@@ -144,7 +144,7 @@ migrate in module configs, Highway Profiles and custom presets.
 | --- | --- | --- |
 | `center-mode` | `Teleport`; options `Teleport`, `Walk` | Chooses how the module recenters before continuing. |
 | `use-thm-speed` | `false` | Lets HighwayBuilder own horizontal movement speed while active. |
-| `highway-speed` | `5.0`, range `1.0-6.0`; shown when `use-thm-speed` is on | Forward/backward speed used by THM speed control. |
+| `highway-speed` | `5.0`, range `1.0-8.0`; shown when `use-thm-speed` is on | Forward/backward speed used by THM speed control. Above `6.0` the builder sprints; without enough food it falls back to `6.0`. |
 | `pause-on-lag` | `false` | Throttles actions from TPS and pauses below 10 TPS. |
 | `catch-up-pacing` | `false` | Spreads out client catch-up ticks after freezes. |
 | `tps-safety-enclosure` | `true` | Builds a small safety enclosure during confirmed low/unknown TPS pauses. |
@@ -290,7 +290,7 @@ Vanilla 26.2 clamps the client request to a server-side minimum of 2 and retains
 | `rotation` | `None`; options `None`, `Mine`, `Place`, `Both` | Always | Rotates for mining, placing, both, or neither. |
 | `center-mode` | `Teleport`; options `Teleport`, `Walk` | Always | Chooses how HighwayBuilder recenters when it needs to line up before continuing. |
 | `use-thm-speed` | `false` | Always | Gives HighwayBuilder ownership of horizontal speed while it is running. |
-| `highway-speed` | `5.0`, range `1.0-6.0` | `use-thm-speed` is on | Sets THM-controlled forward and backward speed. |
+| `highway-speed` | `5.0`, range `1.0-8.0` | `use-thm-speed` is on | Sets THM-controlled forward and backward speed. Above `6.0` the builder sprints, which uses more food. |
 | `legacy-mode` | `false` | Always | Uses the older forward path instead of the rolling row scheduler. |
 | `disconnect-on-toggle` | `true` | Always | Disconnects automatically when the module turns itself off, such as when blocks run out. |
 | `pause-on-lag` | `false` | Always | Throttles mining/placing from TPS and pauses below 10 TPS. |
@@ -315,7 +315,7 @@ Vanilla 26.2 clamps the client request to a server-side minimum of 2 and retains
 
 | Setting | Default / Range / Options | Visible when | Behavior |
 | --- | --- | --- | --- |
-| `instamine-bypass` | `false` | Always | Uses old-style breaking for basalt/blackstone override blocks so double mine and fast break only bypass when truly instamineable. |
+| `instamine-bypass` | `false` | Always | Breaks basalt and blackstone one block per tick instead of many. Leave it off for full speed. |
 | `double-mine` | `true` | Always | Mines with normal mine and packet mine together when applicable. |
 | `co-op-mining` | `false` | Always | Skips blocks nearby players are breaking and starts from the opposite end. |
 | `fast-break` | `true` | `double-mine` is on | Speeds up finishing blocks while double mining. |
@@ -379,8 +379,8 @@ With `legacy-mode` off, the builder fills lava and water next to a row before it
 | `anti-drop-all-items` | `false` | Anti-drop | Blocks all item drops. |
 | `anti-drop-items` | Obsidian, ender chests, diamond and netherite pickaxes | Anti-drop with all-items off | Sets which items to protect. |
 | `anti-drop-check-shulkers` | `false` | Anti-drop with all-items off | Protects shulkers containing any listed item. |
+| `save-hunger` | `true` | Always | Sprints without using food. Breaking blocks still does. |
 | `offhand-build` | `true` | Always | Mines with the pickaxe in hand and places your block from the offhand. AutoTotem is paused and Meteor Offhand cannot swap the slot while building; the builder puts a totem there at low health or with an enemy near. While ender chests are being mined the offhand holds the chests instead, so a chest can be placed and mined in the same tick without swapping; the offhand returns to your placement block afterwards. |
-| `Anti-hunger` | `true` | Always | Turns Meteor's AntiHunger on while building and off again when it stops. If you already had it on, it is left alone. |
 | `minimum-empty-slots` | `1`, minimum `0`, slider `0-9` | Always | Empty inventory slots to preserve after obsidian mining. |
 
 ### THM-HighwayBuilder: Ender Chests

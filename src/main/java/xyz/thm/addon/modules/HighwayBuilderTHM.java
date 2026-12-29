@@ -18,6 +18,7 @@ import io.netty.channel.ChannelFutureListener;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import meteordevelopment.meteorclient.mixin.ServerboundMovePlayerPacketAccessor;
 import meteordevelopment.meteorclient.MeteorClient;
 import meteordevelopment.meteorclient.events.entity.DropItemsEvent;
 import meteordevelopment.meteorclient.events.entity.player.PlayerMoveEvent;
@@ -1653,9 +1654,9 @@ public class HighwayBuilderTHM extends Module {
         .build()
     );
 
-    public final Setting<Boolean> manageAntiHunger = sgInventory.add(new BoolSetting.Builder()
-        .name("Anti-hunger")
-        .description("Turns Meteor's AntiHunger on while building, unless you already had it on.")
+    public final Setting<Boolean> saveHunger = sgInventory.add(new BoolSetting.Builder()
+        .name("save-hunger")
+        .description("Sprints without using food.")
         .defaultValue(true)
         .build()
     );
@@ -2027,8 +2028,10 @@ public class HighwayBuilderTHM extends Module {
     // Max 29: everything under 30 works. -3 on trouble, +1 per 10 stable seconds, retry a failed rate after 5 min.
     private final AdaptiveRate adaptiveMineRate = new AdaptiveRate(1.0, 29.0, 3.0, 1.0, 200, 6000);
     // pos -> {sent tick, seen as air (1/0)}. A broken block that turns solid again was refused by the server.
+    // The server confirming the air removes it.
     private final Long2ObjectOpenHashMap<long[]> breakWatch = new Long2ObjectOpenHashMap<>();
     private final BlockPos.MutableBlockPos breakWatchPos = new BlockPos.MutableBlockPos();
+    private int confirmedBreaks, refusedBreaks, unansweredBreaks;
     private final Long2LongOpenHashMap recentPlacements = new Long2LongOpenHashMap();
     // Filled from the netty thread, drained on tick.
     private final ConcurrentLinkedQueue<Long> revertedBlockUpdates = new ConcurrentLinkedQueue<>();
@@ -2043,7 +2046,8 @@ public class HighwayBuilderTHM extends Module {
     private double stallProbeX, stallProbeZ;
     private int stallProbeTicks;
 
-    private boolean antiHungerOwned;
+    private boolean antiHungerSuspended;
+    private ServerboundMovePlayerPacket spoofedMove;
     private boolean writingAdaptiveRate;
     private int adaptiveRateWrites;
     private Boolean speedmineAutoRebreakSnapshot;
@@ -3267,13 +3271,15 @@ public class HighwayBuilderTHM extends Module {
                 if (THMUtils.isBaritoneInstalled()) manageThmHwyMonitor.set(true);
                 kitbotPickaxeRestockKit.set(KitbotPickaxeRestockKit.Pickaxe);
                 useThmSpeed.set(true);
-                highwaySpeed.set(6.0);
+                highwaySpeed.set(7.8);
                 blocksPerTick.set(19.0);
                 mineLookahead.set(true);
-                instamineBypass.set(true);
+                instamineBypass.set(false);
                 alwaysUseThmSpeedmine.set(false);
                 savePickaxes.set(0);
                 speedmine.set(true);
+                restockPickaxesAmount.set(9);
+
             }
         }
         disableKitbotForNovice();
@@ -3479,7 +3485,7 @@ public class HighwayBuilderTHM extends Module {
         }
         hotbarSortTicks = 0;
         trashDropTicks = 0;
-        enableAntiHungerIfNeeded();
+        suspendAntiHunger();
         syncManagedSpeedMineOwnership();
         syncNoSwapAutoTotem();
 
@@ -5805,8 +5811,13 @@ public class HighwayBuilderTHM extends Module {
         ((IVec3) event.movement).meteor$set(x, y, z);
     }
 
+    private boolean wantsSprint() {
+        return useThmSpeed.get() && highwaySpeed.get() > MAX_WALK_SPEED;
+    }
+
     private double currentThmForwardSpeedPerTick() {
         double speed = highwaySpeed.get();
+        if (!mc.player.isSprinting()) speed = Math.min(speed, MAX_WALK_SPEED);
         if (state == State.AutoAlign) speed = Math.min(speed, 2.5);
         if (state == State.Center && centerMode.get() == CenterMode.Walk) speed = Math.min(speed, CENTER_SPEED_OVERRIDE);
         if (state == State.Center && centerMode.get() == CenterMode.Teleport && centerTeleportSlowdownActive) {
@@ -5945,7 +5956,7 @@ public class HighwayBuilderTHM extends Module {
                     eChestDebugElapsedSincePlaceMs()
                 );
             }
-            if (adaptiveMining.get()
+            if (isActive()
                 && (a.getAction() == ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK || a.getAction() == ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK)) {
                 breakWatch.put(a.getPos().asLong(), new long[]{mc.level.getGameTime(), 0});
             }
@@ -8182,7 +8193,9 @@ public class HighwayBuilderTHM extends Module {
         PaketLimiter limiter = Modules.get().get(PaketLimiter.class);
         boolean filterPackets = limiter != null && (mc.getConnection() == null
             || !isChokeHoldingOrFlushing(mc.getConnection().getConnection()));
-        packetCostsThisTick = packetBudgetCosts(packetBudget.get(), packetBudgetLimit.get(), allowsSilentForwardToolSwap(),
+        // save-hunger adds one ground packet per move.
+        int limit = packetBudgetLimit.get() - (saveHunger.get() && wantsSprint() ? 1 : 0);
+        packetCostsThisTick = packetBudgetCosts(packetBudget.get(), limit, allowsSilentForwardToolSwap(),
             allowsSilentForwardPlaceSwap(),
             mineActionsThisTick, placeActionsThisTick, type -> filterPackets && limiter.alwaysBlocks(type));
         if (packetCostsThisTick == null) return;
@@ -8260,11 +8273,6 @@ public class HighwayBuilderTHM extends Module {
     }
 
     private void tickAdaptiveMining() {
-        if (!adaptiveMining.get()) {
-            breakWatch.clear();
-            return;
-        }
-
         long now = mc.level.getGameTime();
         int reverts = 0;
         var it = breakWatch.long2ObjectEntrySet().fastIterator();
@@ -8279,10 +8287,14 @@ public class HighwayBuilderTHM extends Module {
                 it.remove();
                 continue;
             }
-            if (now - v[0] > ADAPTIVE_PLACE_REVERT_WINDOW) it.remove();
+            if (now - v[0] > ADAPTIVE_PLACE_REVERT_WINDOW) {
+                if (v[1] == 1) unansweredBreaks++;
+                it.remove();
+            }
         }
+        refusedBreaks += reverts;
 
-        if (state != State.Forward) return;
+        if (!adaptiveMining.get() || state != State.Forward) return;
 
         if (reverts > 0) {
             double before = adaptiveMineRate.get();
@@ -8304,6 +8316,7 @@ public class HighwayBuilderTHM extends Module {
         adaptivePlaceRate.reset(sanitizePlaceActionRate(placementsPerTick.get()));
         adaptiveMineRate.reset(sanitizeMineActionRate(blocksPerTick.get()));
         breakWatch.clear();
+        confirmedBreaks = refusedBreaks = unansweredBreaks = 0;
         recentPlacements.clear();
         revertedBlockUpdates.clear();
         pendingRubberbands.set(0);
@@ -8411,21 +8424,21 @@ public class HighwayBuilderTHM extends Module {
         return noSwapLoadout.get() ? echestBreakMode.get() : echestBreakModeNoOffhand.get().mode;
     }
 
-    /** Only turns AntiHunger off again if we were the ones who turned it on. */
-    private void enableAntiHungerIfNeeded() {
+    /** AntiHunger reports the player airborne, which fails instant breaks, and blocks sprinting. */
+    private void suspendAntiHunger() {
         AntiHunger antiHunger = Modules.get().get(AntiHunger.class);
-        if (!manageAntiHunger.get() || antiHunger == null || antiHunger.isActive()) return;
+        if (antiHunger == null || !antiHunger.isActive()) return;
 
         antiHunger.toggle();
-        antiHungerOwned = true;
+        antiHungerSuspended = true;
     }
 
     private void restoreAntiHunger() {
-        if (!antiHungerOwned) return;
-        antiHungerOwned = false;
+        if (!antiHungerSuspended) return;
+        antiHungerSuspended = false;
 
         AntiHunger antiHunger = Modules.get().get(AntiHunger.class);
-        if (antiHunger != null && antiHunger.isActive()) antiHunger.toggle();
+        if (antiHunger != null && !antiHunger.isActive()) antiHunger.toggle();
     }
 
     /** Current state name for the control screen. */
@@ -8564,6 +8577,7 @@ public class HighwayBuilderTHM extends Module {
 
     public void onServerBlockUpdate(ClientLevel level, BlockPos pos, BlockState state) {
         if (level != mc.level || !isActive()) return;
+        if (state.isAir() && breakWatch.remove(pos.asLong()) != null) confirmedBreaks++;
         playConfirmedPlaceSound(pos, state);
         boolean serialConfirmation = pos.equals(pendingEnclosurePlacementConfirmPos);
         if (serialConfirmation) pendingEnclosureServerState = state;
@@ -8823,6 +8837,8 @@ public class HighwayBuilderTHM extends Module {
     // ---- No-swap loadout: pickaxe in the main hand, obsidian in the offhand, self-managed totem ----
 
     private static final float TRASH_PITCH = -25.0f;
+    /** Fastest speed the server accepts without sprinting. */
+    private static final double MAX_WALK_SPEED = 6.0;
     private static final int DRIVING_TRASH_INTERVAL_TICKS = 10;
     private static final int DRIVING_TRASH_RETRY_TICKS = 200;
 
@@ -9510,6 +9526,23 @@ public class HighwayBuilderTHM extends Module {
         return placeWithoutPrediction(pos, slot, stack);
     }
 
+    /** The server charges sprinting only for moves on the ground, but digs need the ground flag. */
+    @EventHandler(priority = EventPriority.LOWEST)
+    private void onSprintMoveSend(PacketEvent.Send event) {
+        if (event.isCancelled() || mc.player == null || !saveHunger.get() || state != State.Forward || !mc.player.isSprinting() || !mc.player.onGround()
+            || !(event.packet instanceof ServerboundMovePlayerPacket move) || !move.hasPosition()) return;
+
+        ((ServerboundMovePlayerPacketAccessor) move).meteor$setOnGround(false);
+        spoofedMove = move;
+    }
+
+    @EventHandler
+    private void onSprintMoveSent(PacketEvent.Sent event) {
+        if (spoofedMove == null || event.packet != spoofedMove) return;
+        spoofedMove = null;
+        mc.getConnection().send(new ServerboundMovePlayerPacket.StatusOnly(true, mc.player.horizontalCollision));
+    }
+
     @EventHandler
     private void onMiningPacketSent(PacketEvent.Sent event) {
         if (event.packet != miningActionSending || miningActionSent) return;
@@ -9589,6 +9622,9 @@ public class HighwayBuilderTHM extends Module {
                 PacketPlaceTracker.markSentForTimedRetry(target, packetBuildAirRetryTicks.get());
             } else if (trackPending) {
                 PacketPlaceTracker.markSent(target, normalRatePacketBuild() ? packetBuildResend.get() : 3);
+            } else {
+                // A repeat before the answer only wastes placement budget.
+                PacketPlaceTracker.markSentForTimedRetry(target, PingTracker.rtt() / 50 + 2);
             }
             if (isRestockState(state)) restockPacketPlaceTargets.add(target.asLong());
             notePlacement(target);
@@ -9979,6 +10015,9 @@ public class HighwayBuilderTHM extends Module {
         status.put("direction", String.valueOf(dir));
         status.put("blocksBroken", blocksBroken);
         status.put("blocksPlaced", blocksPlaced);
+        status.put("confirmedBreaks", confirmedBreaks);
+        status.put("refusedBreaks", refusedBreaks);
+        status.put("unansweredBreaks", unansweredBreaks);
         status.put("breaksPerSecond", getMeasuredBreaksPerSecond());
         status.put("placesPerSecond", getMeasuredPlacesPerSecond());
         status.put("mineActionsLeft", Math.max(0, currentMineActionsThisTick() - forwardMineCount));
@@ -15586,7 +15625,7 @@ public class HighwayBuilderTHM extends Module {
             activeRow == null || activeRow.isComplete() ? Double.POSITIVE_INFINITY : activeRow.frontBoundaryProjection)) {
             profilePhase = "Move";
             logForwardSchedulerStatus("move", activeRow, activeRow == null ? "no active row" : "moving toward boundary", true);
-            input.setState(true, false, false, false, false, false, false);
+            input.setState(true, false, false, false, false, false, wantsSprint());
             applyForwardDriftCorrection();
         } else {
             profilePhase = repairingBehind ? "RepairBehind" : forwardWait(activeRow);
@@ -15859,7 +15898,8 @@ public class HighwayBuilderTHM extends Module {
 
     private boolean hasForwardAirPlace(ForwardRowSchedule row, Map<BlockPos, ForwardTask> queue) {
         for (ForwardTask task : queue.values()) {
-            if (canReachForwardPlaceTask(row, task) && shouldKeepForwardPlaceTask(task) && packetBuildSide(task.pos) == null) {
+            if (PacketPlaceTracker.canSend(task.pos) && canReachForwardPlaceTask(row, task) && shouldKeepForwardPlaceTask(task)
+                && packetBuildSide(task.pos) == null) {
                 return true;
             }
         }
@@ -16249,6 +16289,7 @@ public class HighwayBuilderTHM extends Module {
                         b.mc.player.setYRot(b.dir.yaw);
                         b.profilePhase = "Move";
                         b.input.forward(true); // Move
+                        b.input.sprint(b.wantsSprint());
                         b.applyForwardDriftCorrection();
                     }
                 }
@@ -20520,7 +20561,7 @@ public class HighwayBuilderTHM extends Module {
             if (b.restockDebugLog.get()) b.logRestockBlockadeProbe(label, it);
 
             if (b.handlePendingEnclosurePlacementConfirmation(this, () ->
-                b.error("Unable to complete restock blockade: placement at " + b.formatBlockPos(b.pendingEnclosurePlacementConfirmPos) + " did not confirm after centering.")
+                b.restockWatchdog.beginRecovery("blockade placement at " + b.formatBlockPos(b.pendingEnclosurePlacementConfirmPos) + " did not confirm")
             )) return;
 
             Mode selectedMode = b.enclosurePlacementMode();
@@ -20540,7 +20581,7 @@ public class HighwayBuilderTHM extends Module {
                 if (b.isPlayerHitboxBlockingBlock(target)) {
                     BlockPos centerTarget = b.enclosureCenterTargetForState(this);
                     if (!b.ensureCenteredOnBlockBeforeEnclosurePlacement(this, centerTarget, label + "-target-blocked")) return;
-                    b.error("Unable to complete restock blockade: player hitbox is blocking required block " + b.formatBlockPos(target) + " after centering.");
+                    b.restockWatchdog.beginRecovery("player hitbox is blocking required block " + b.formatBlockPos(target));
                     return;
                 }
 

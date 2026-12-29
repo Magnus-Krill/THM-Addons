@@ -42,6 +42,8 @@ public final class HighwayPresetManager {
     private static final Map<String, CompoundTag> PRESETS = new LinkedHashMap<>();
     private static HighwayBuilderTHM module;
 
+    private static final Set<String> REMOVED_SETTINGS = Set.of("Anti-hunger", "kitbot-periodic-update", "kitbot-update-on-finish");
+
     private record DecodedPreset(CompoundTag settings, boolean migrated) {}
 
     private HighwayPresetManager() {}
@@ -304,7 +306,8 @@ public final class HighwayPresetManager {
                 if (group != null && group.get(settingName) == null
                     && !(settingName.equals("align-first") && group.get("auto-align") != null)
                     && !(settingName.equals("packet-borer") && group.get("packet-dig") != null)
-                    && !isLegacyPacketPlacementSetting(groupName, settingName)) {
+                    && !isLegacyPacketPlacementSetting(groupName, settingName)
+                    && !REMOVED_SETTINGS.contains(settingName)) {
                     throw new IOException("Unknown setting: " + settingName);
                 }
                 if (!seenSettings.add(settingName)) throw new IOException("Duplicate setting: " + settingName);

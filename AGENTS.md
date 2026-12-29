@@ -162,7 +162,7 @@ addon-specific settings screen — don't confuse the two when adding a new modul
 
 **Highway packet budget:** The General toggle alone controls budgeting. Reset it before tick early
 returns and initialize it before double mining. Fast Packet Build uses the allowance actually
-left after mining, independently of Experimental. Preserve pending-target duplicate protection.
+left after mining, independently of Experimental. Preserve pending-target duplicate protection. Supported placements are tracked too, with a timed retry after one round trip: repeats before the answer wasted a quarter of the placement budget in large holes. A pending air placement no longer pauses placing ahead.
 
 **Highway lookahead:** Rows ahead are created on solid ground, which drops their placements. `requeueDugPlaceTasks` restores them from the row template once the ground is dug. Instant blocks ahead are mined by the inline pass, also with Double Mine on while no slow break is running.
 
@@ -188,7 +188,7 @@ when the active row has no forward boundary. Double Mine promotes N to P after a
 
 **Local client diagnostics:** `-Dthm.localClientBridge=true` enables a private Unix socket.
 Find its path in `latest.log` and send one JSON line per connection. Methods are `status`,
-`settings` and `toggle` (optional `module`, default HighwayBuilder), `set` (`module`, `setting`, `value`), `modules`, `inventory`, `start` (optional `yaw`), `stop`, `chat` (with a `message` string) and `join6b6t` from the title screen. Status includes `pacedSends`, Speedmine counters and `packets` (Paket Limiter ticks by packet count).
+`settings` and `toggle` (optional `module`, default HighwayBuilder), `set` (`module`, `setting`, `value`), `modules`, `inventory`, `start` (optional `yaw`), `stop`, `goto` (`position` as "x,y,z", walks there with Baritone), `chat` (with a `message` string) and `join6b6t` from the title screen. Status includes hunger, saturation (synced only when hunger changes), effects, confirmed and refused breaks, `pacedSends`, Speedmine counters and `packets` (Paket Limiter ticks by packet count).
 Run actions on the client thread and keep chat messages local. Exclude secrets from responses.
 
 **Hub Cleaner:** `docs/hub-cleaner/SPEC.md` is the source of truth, including its design notes.
@@ -218,6 +218,8 @@ periodic updates have no off switch; keep the interval outside `sgKitBotIntegrat
 reads the home from its reply. `HighwayTraveler.startTrip`/`endTrip` borrow and restore the user's settings.
 
 **Highway autosetup:** HighwayBuilder configures and enables Speed Mine, Reach, Velocity, and KillAura on startup and resume. It also enables Criticals with its existing settings. KillAura setup leaves addon settings such as Smart Timing alone.
+
+**Highway speed:** Above 6.0 b/s the builder sprints through its own input; without sprint it is capped at 6.0. 7.9 b/s holds, 8.1 gets set back. AntiHunger is suspended while building: its airborne flag makes the server mine 5x slower and refuse every instant break that arrives after the move, and it cancels sprint packets. Default-on `save-hunger` replaces it: each sprint move is sent airborne, so the server charges no sprint food, followed by a ground flag for the digs.
 
 **THMScaffold:** Replaces the legacy `scaffold-THM` module. `modules/THMScaffold` owns settings and
 its optional packet budget in one source file. Radius controls the build area; fallback support searches use the player's block reach

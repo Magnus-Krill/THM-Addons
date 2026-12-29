@@ -14,6 +14,8 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.utils;
 
+import baritone.api.BaritoneAPI;
+import baritone.api.pathing.goals.GoalBlock;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import meteordevelopment.meteorclient.settings.Setting;
@@ -21,6 +23,7 @@ import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.meteorclient.utils.player.ChatUtils;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import xyz.thm.addon.THMAddon;
 import xyz.thm.addon.gui.MainMenuFx;
 import xyz.thm.addon.modules.HighwayBuilderTHM;
@@ -167,6 +170,14 @@ public final class LocalClientBridge {
                 else builder.disable();
                 yield builder.diagnosticStatus();
             }
+            case "goto" -> {
+                if (mc.level == null || builder.isActive() || builder.isManuallyPaused()) throw new IllegalArgumentException("Join a world and stop HighwayBuilder first.");
+                String[] target = requiredString(request, "position").split(",", -1);
+                if (target.length != 3) throw new IllegalArgumentException("Expected x,y,z.");
+                BaritoneAPI.getProvider().getPrimaryBaritone().getCustomGoalProcess().setGoalAndPath(new GoalBlock(
+                    Integer.parseInt(target[0]), Integer.parseInt(target[1]), Integer.parseInt(target[2])));
+                yield Map.of("walking", true);
+            }
             case "chat" -> {
                 if (mc.level == null) throw new IllegalArgumentException("Join a world before showing a chat message.");
                 String message = requiredString(request, "message");
@@ -204,6 +215,12 @@ public final class LocalClientBridge {
             status.put("position", new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ()});
             status.put("dimension", mc.level.dimension().identifier().toString());
             status.put("health", mc.player.getHealth());
+            status.put("food", mc.player.getFoodData().getFoodLevel());
+            status.put("saturation", mc.player.getFoodData().getSaturationLevel());
+            status.put("sprinting", mc.player.isSprinting());
+            status.put("onGround", mc.player.onGround());
+            status.put("movementSpeed", mc.player.getAttributeValue(Attributes.MOVEMENT_SPEED));
+            status.put("effects", mc.player.getActiveEffects().stream().map(String::valueOf).toList());
             status.put("screen", mc.gui.screen() == null ? "none" : mc.gui.screen().getClass().getSimpleName());
         }
         status.put("pacedSends", PlacementUtils.pacedSends());
