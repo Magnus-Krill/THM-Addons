@@ -99,6 +99,19 @@ class ServerTelemetryTest {
     }
 
     @Test
+    void keepaliveLogShowsInterleavedClocksAndStaysBounded() {
+        var telemetry = new ServerTelemetry();
+        telemetry.observeKeepalive(100000, 0);
+        telemetry.observeKeepalive(5000, SECOND);
+        assertEquals(List.of("100000", "5000 (ID -95000 after 1000 ms)"), telemetry.keepaliveLog());
+        for (int i = 0; i < 100; i++) telemetry.observeKeepalive(i, (2L + i) * SECOND);
+        assertEquals(30, telemetry.keepaliveLog().size());
+        assertTrue(telemetry.keepaliveLog().getLast().startsWith("99 "));
+        telemetry.reset();
+        assertTrue(telemetry.keepaliveLog().isEmpty());
+    }
+
+    @Test
     void tpsUsesTickDeltasAndElapsedTimeRatherThanAssumingTwentyTicksPerPacket() {
         var telemetry = new ServerTelemetry();
         telemetry.observeWorldTime(0, 0);

@@ -14,18 +14,27 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.mixin;
 
+import com.llamalad7.mixinextras.sugar.Local;
 import meteordevelopment.meteorclient.systems.modules.Modules;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.Slice;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import xyz.thm.addon.modules.HighwayBuilderTHM;
+import xyz.thm.addon.utils.BoatPlacement;
 import xyz.thm.addon.utils.StatsScreenshotChatGuard;
 
 @Mixin(Minecraft.class)
@@ -69,6 +78,21 @@ public abstract class MinecraftClientMixin {
     )
     private boolean thm$allowItemUseWhileRiding(LocalPlayer player) {
         return false;
+    }
+
+    /** Sneaking with a block treats a boat like a solid block. */
+    @com.llamalad7.mixinextras.injector.ModifyExpressionValue(
+        method = "startUseItem",
+        at = @At(value = "FIELD", target = "Lnet/minecraft/client/Minecraft;hitResult:Lnet/minecraft/world/phys/HitResult;"),
+        slice = @Slice(from = @At(value = "INVOKE", target = "Lnet/minecraft/world/InteractionHand;values()[Lnet/minecraft/world/InteractionHand;"))
+    )
+    private HitResult thm$placeAgainstBoat(HitResult original, @Local ItemStack stack) {
+        LocalPlayer player = ((Minecraft) (Object) this).player;
+        if (!player.isSecondaryUseActive() || !(stack.getItem() instanceof BlockItem)
+            || !(original instanceof EntityHitResult entityHit) || !(entityHit.getEntity() instanceof AbstractBoat boat)) return original;
+        BlockHitResult hit = BoatPlacement.hit(boat.getBoundingBox(), player.getEyePosition(), entityHit.getLocation());
+        // Clicking an occupied cell would place one block further out.
+        return hit != null && player.level().getBlockState(hit.getBlockPos()).canBeReplaced() ? hit : original;
     }
 
     @Redirect(

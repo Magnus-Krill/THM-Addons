@@ -20,6 +20,7 @@ import com.google.gson.JsonObject;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import meteordevelopment.meteorclient.events.game.ReceiveMessageEvent;
+import meteordevelopment.meteorclient.events.packets.PacketEvent;
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
@@ -31,11 +32,14 @@ import meteordevelopment.meteorclient.utils.player.SlotUtils;
 import meteordevelopment.meteorclient.utils.world.BlockUtils;
 import meteordevelopment.orbit.EventHandler;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
@@ -47,7 +51,6 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -210,7 +213,7 @@ public class HighwayTools extends Module {
 
     public final Setting<Boolean> obsidianGuardEnabled = sgChecker.add(new BoolSetting.Builder()
         .name("Enable Finder")
-        .description("Monitors obsidian in your current chunk to detect the start or end of a highway.")
+        .description("Checks the chunks you crossed for obsidian to detect the start or end of a highway.")
         .defaultValue(false)
         .build()
     );
@@ -261,10 +264,13 @@ public class HighwayTools extends Module {
     private boolean tpaSent = false;
     // Every chunk crossed is counted once it loads; sampling only the current chunk skips short gaps at speed.
     private final LongLinkedOpenHashSet finderChunks = new LongLinkedOpenHashSet();
+    private ClientLevel finderLevel;
     private Vec3 finderLastPos;
     private boolean finderTriggered;
     private boolean finderSkipWarned;
     private static final double FINDER_TELEPORT_DISTANCE = 64.0;
+    /** About 27 s of flight at 300 blocks per second. */
+    private static final int FINDER_MAX_PENDING = 512;
 
     private TravelDirection direction;
     private WorkLine line;
@@ -1208,9 +1214,14 @@ public class HighwayTools extends Module {
     }
 
     private void runFinder() {
-        Vec3 pos = mc.player.position();
-        if (finderLastPos == null || finderLastPos.distanceToSqr(pos) > FINDER_TELEPORT_DISTANCE * FINDER_TELEPORT_DISTANCE) {
+        if (finderLevel != mc.level) {
+            finderLevel = mc.level;
             finderChunks.clear();
+            finderLastPos = null;
+        }
+        Vec3 pos = mc.player.position();
+        // A setback keeps the crossed chunks: they may still arrive.
+        if (finderLastPos == null || finderLastPos.distanceToSqr(pos) > FINDER_TELEPORT_DISTANCE * FINDER_TELEPORT_DISTANCE) {
             finderLastPos = pos;
         }
         // Samples at most 8 blocks apart, so no chunk on the path is skipped.
@@ -1221,29 +1232,46 @@ public class HighwayTools extends Module {
         }
         finderLastPos = pos;
 
-        int px = mc.player.getBlockX() >> 4, pz = mc.player.getBlockZ() >> 4;
-        int range = mc.options.getEffectiveRenderDistance();
         LongIterator it = finderChunks.iterator();
         while (it.hasNext()) {
             long key = it.nextLong();
             int cx = ChunkPos.getX(key), cz = ChunkPos.getZ(key);
-            if (mc.level.hasChunk(cx, cz)) {
-                it.remove();
-                if (checkFinderChunk(mc.level.getChunk(cx, cz))) return;
-            } else if (Math.max(Math.abs(cx - px), Math.abs(cz - pz)) > range) {
-                it.remove();
-                if (!finderSkipWarned) {
-                    finderSkipWarned = true;
-                    warning("Moving faster than chunks load; some chunks on the path were not checked.");
-                }
+            if (!mc.level.hasChunk(cx, cz)) continue;
+            it.remove();
+            if (checkFinderChunk(cx, cz, mc.level.getChunk(cx, cz).getSections())) return;
+        }
+
+        while (finderChunks.size() > FINDER_MAX_PENDING) {
+            finderChunks.removeFirstLong();
+            if (!finderSkipWarned) {
+                finderSkipWarned = true;
+                warning("The server did not send some chunks on the path; they were not checked.");
             }
         }
     }
 
+    /** Reads late chunks from the packet, since the client discards those outside its view range. */
+    @EventHandler
+    private void onFinderChunkPacket(PacketEvent.Receive event) {
+        if (!obsidianGuardEnabled.get() || !(event.packet instanceof ClientboundLevelChunkWithLightPacket packet)) return;
+        mc.execute(() -> {
+            if (!isActive() || !obsidianGuardEnabled.get() || mc.level == null || mc.level != finderLevel) return;
+            if (!finderChunks.remove(ChunkPos.pack(packet.x(), packet.z()))) return;
+
+            FriendlyByteBuf buffer = packet.chunkData().getReadBuffer();
+            LevelChunkSection[] sections = new LevelChunkSection[mc.level.getSectionsCount()];
+            for (int i = 0; i < sections.length; i++) {
+                sections[i] = new LevelChunkSection(mc.level.palettedContainerFactory());
+                sections[i].read(buffer);
+            }
+            checkFinderChunk(packet.x(), packet.z(), sections);
+        });
+    }
+
     /** Returns true once the module was disconnected and turned off. */
-    private boolean checkFinderChunk(LevelChunk chunk) {
+    private boolean checkFinderChunk(int chunkX, int chunkZ, LevelChunkSection[] sections) {
         int threshold = obsidianThreshold.get();
-        int count = countObsidian(chunk, threshold);
+        int count = countObsidian(sections, threshold);
         boolean end = guardMode.get() == CheckerMode.HighwayEnd;
         if (end ? count >= threshold : count <= threshold) {
             finderTriggered = false;
@@ -1253,10 +1281,9 @@ public class HighwayTools extends Module {
         if (finderTriggered) return false;
         finderTriggered = true;
 
-        ChunkPos pos = chunk.getPos();
         String reason = end
-            ? String.format("Highway end detected at chunk %d, %d: only %d obsidian (threshold: %d).", pos.x(), pos.z(), count, threshold)
-            : String.format("Highway start detected at chunk %d, %d: %d obsidian (threshold: %d).", pos.x(), pos.z(), count, threshold);
+            ? String.format("Highway end detected at chunk %d, %d: only %d obsidian (threshold: %d).", chunkX, chunkZ, count, threshold)
+            : String.format("Highway start detected at chunk %d, %d: %d obsidian (threshold: %d).", chunkX, chunkZ, count, threshold);
         if (sendWarning.get()) warning(reason);
         if (desktopWarning.get()) THMUtils.Notify(name, reason);
         if (!disconnect.get()) return false;
@@ -1265,9 +1292,9 @@ public class HighwayTools extends Module {
     }
 
     /** Stops counting past the threshold, which already decides both modes. */
-    private static int countObsidian(LevelChunk chunk, int threshold) {
+    private static int countObsidian(LevelChunkSection[] sections, int threshold) {
         int count = 0;
-        for (LevelChunkSection section : chunk.getSections()) {
+        for (LevelChunkSection section : sections) {
             if (section.hasOnlyAir() || !section.maybeHas(state -> state.is(Blocks.OBSIDIAN))) continue;
             for (int y = 0; y < 16; y++) {
                 for (int z = 0; z < 16; z++) {

@@ -62,7 +62,7 @@ public class ServerInfoCommand extends Command {
     @Override
     public void build(LiteralArgumentBuilder<ClientSuggestionProvider> builder) {
         builder.executes(context -> show("all"));
-        for (String section : new String[]{"all", "uptime", "tps", "host", "brand", "version", "ping", "players", "world", "network", "session"}) {
+        for (String section : new String[]{"all", "uptime", "tps", "host", "brand", "version", "ping", "players", "world", "network", "session", "keepalives"}) {
             builder.then(literal(section).executes(context -> show(section)));
         }
         builder.then(literal("plugins").executes(context -> show("plugins"))
@@ -73,7 +73,7 @@ public class ServerInfoCommand extends Command {
                 .then(argument("page", IntegerArgumentType.integer(1)).executes(context -> show(section, IntegerArgumentType.getInteger(context, "page")))));
         }
         builder.then(literal("help").executes(context -> {
-            info("%s", "serverinfo [all|uptime|tps|host|brand|version|ping|players|world|network|session]");
+            info("%s", "serverinfo [all|uptime|tps|host|brand|version|ping|players|world|network|session|keepalives]");
             info("%s", "serverinfo [plugins|commands|channels] [page]");
             info("%s", "serverinfo plugins scan: retry using server tab completions.");
             info("Uptime is inferred from keepalives; world age survives server restarts.");
@@ -179,6 +179,11 @@ public class ServerInfoCommand extends Command {
                 info("Channel names can hint at plugins, mods or proxies; they are not an installed list.");
             }
             case "uptime" -> showUptime(now);
+            case "keepalives" -> {
+                var log = telemetry.keepaliveLog();
+                info("%s", log.isEmpty() ? "No keepalives received yet." : "Last " + log.size() + " keepalives, oldest first; clock: " + telemetry.clockType());
+                for (String entry : log) info("%s", entry);
+            }
             case "tps" -> {
                 double tps = telemetry.observedTps(now);
                 info("%s", Double.isFinite(tps) ? String.format(Locale.ROOT, "Observed world TPS: %.2f (last update %.1fs ago)", tps, telemetry.timeUpdateAgeMillis(now) / 1000.0)
@@ -283,6 +288,11 @@ public class ServerInfoCommand extends Command {
                 case Unsupported -> "Uptime unavailable: keepalive IDs are not a supported clock.";
                 default -> "Uptime unavailable: keepalive samples are stale.";
             });
+            if (telemetry.clockType() == ServerTelemetry.ClockType.Unsupported) {
+                var log = telemetry.keepaliveLog();
+                info("%s", "Latest IDs: " + String.join(", ", log.subList(Math.max(0, log.size() - 3), log.size())));
+                info("%s", "Show more with " + toString("keepalives") + ".");
+            }
         }
     }
 }

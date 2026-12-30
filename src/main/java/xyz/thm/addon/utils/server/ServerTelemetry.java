@@ -21,6 +21,8 @@ public final class ServerTelemetry {
     public enum ClockType { Collecting, Milliseconds, Nanoseconds, Epoch, Unsupported }
 
     private static final long MAX_UPTIME_MS = 30L * 366 * 24 * 60 * 60 * 1000;
+    private static final int KEEPALIVE_LOG_SIZE = 30;
+    private final Deque<String> keepaliveLog = new ArrayDeque<>();
     private long lastId, lastKeepaliveNs, lastTimeNs, worldTicks = -1;
     private int keepaliveSamples, matchingIntervals, timeSamples, nextTimeSample;
     private ClockType candidate = ClockType.Collecting;
@@ -30,6 +32,7 @@ public final class ServerTelemetry {
         lastId = lastKeepaliveNs = 0;
         keepaliveSamples = matchingIntervals = 0;
         candidate = ClockType.Collecting;
+        keepaliveLog.clear();
         resetWorldTime();
     }
 
@@ -42,6 +45,9 @@ public final class ServerTelemetry {
     }
 
     public void observeKeepalive(long id, long receivedNs) {
+        if (keepaliveLog.size() == KEEPALIVE_LOG_SIZE) keepaliveLog.removeFirst();
+        keepaliveLog.addLast(keepaliveSamples == 0 ? Long.toString(id)
+            : String.format(Locale.ROOT, "%d (ID %+d after %d ms)", id, id - lastId, (receivedNs - lastKeepaliveNs) / 1_000_000));
         if (keepaliveSamples > 0) {
             double elapsedMs = (receivedNs - lastKeepaliveNs) / 1_000_000.0;
             double delta = (double) id - lastId;
@@ -66,6 +72,8 @@ public final class ServerTelemetry {
         return matchingIntervals >= 2 ? candidate : ClockType.Collecting;
     }
 
+    /** Latest keepalive IDs with their change and arrival gap, oldest first. */
+    public List<String> keepaliveLog() { return List.copyOf(keepaliveLog); }
     public int keepaliveSamples() { return keepaliveSamples; }
     public long keepaliveAgeMillis(long nowNs) {
         return keepaliveSamples == 0 ? -1 : Math.max(0, (nowNs - lastKeepaliveNs) / 1_000_000);

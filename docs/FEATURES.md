@@ -106,7 +106,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - `desync`
 - `uuid`
 - `emote` — Plays `wave`, `clap`, `cheer`, `salute`, `point`, `facepalm`, `dab`, `dance`, `spin`, `tpose`, `sit`, `lay`, `flag`, `griddy` or `beacon`; `stop` ends it. Looping emotes end when you move. Nearby players with THM Addons see them on any server that relays skin layers; others only see your skin layers flicker briefly. `flag` hammers a flag into the ground and `beacon` slams down a beacon whose beam ends at the first ceiling. Both have sounds, and the props stay until their chunk unloads or you leave the server. KitBot performs one of the two at random while it updates a highway. Keybinds for single emotes are in the THM tab under Emotes. Emotes are Blockbench animations; see [Making emotes](emotes/README.md).
-- `serverinfo` — Server diagnostics with estimated uptime, TPS, host, brand/version, ping, players, world age, distances, traffic, session duration, plugin/mod hints, server commands, and channels. Command lists exclude client-only commands. `plugins` uses server tab completions when no hints are exposed; `plugins scan` retries explicitly. The general overview stays passive. Lists accept a page number.
+- `serverinfo` — Server diagnostics with estimated uptime, TPS, host, brand/version, ping, players, world age, distances, traffic, session duration, plugin/mod hints, server commands, and channels. Command lists exclude client-only commands. `plugins` uses server tab completions when no hints are exposed; `plugins scan` retries explicitly. `keepalives` lists the last 30 keepalive IDs behind the uptime estimate. The general overview stays passive. Lists accept a page number.
 
 ## UI
 
@@ -117,6 +117,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - THM world lines are anti-aliased; set their thickness with `line-width` in the THM tab under THM Rendering.
 - The THM tab shows the cracked-account password only for offline UUIDs; hiding it preserves its saved value.
 - Custom THM categories: `THM Highway` and `THM PVP`.
+- Sneak and right-click a boat with a block in hand to place it on top of or beside the boat. Sneak-clicking a chest boat then places the block instead of opening it.
 - Disconnect button on the vanilla "Loading terrain" screen, which otherwise has no way out when it hangs.
 - GUI themes: `Dark`, `Snowy`, `Lambda`, `Stardust`, `Midnight`, `Monochrome`, `Nether`, `BepHax`, `Violet Glass`, `Liquid Glass`.
 - **GUI → Appearance → Click GUI Animation** changes how the Modules screen opens and closes. Choose Fade, Scatter, Drop, Unfold, Split, or Ripple. Set **Animation Speed** to 25–300% for any preset.
