@@ -38,4 +38,14 @@ class SpearCounterTest {
         assertEquals(new Vec3(0, 0, 20.5), SpearCounter.lead(AHEAD, new Vec3(0, 0, -2), 2));
         assertEquals(2, SpearCounter.lead(new Vec3(0, 0, 5), new Vec3(0, 0, -3), 10).z, 1e-9);
     }
+
+    @Test
+    void raisedSpearsCountFromEveryAngleButChargesComeFirst() {
+        double none = Double.POSITIVE_INFINITY;
+        double circling = SpearCounter.urgency(true, none, 10, 15);
+        assertTrue(Double.isFinite(circling));
+        assertTrue(SpearCounter.urgency(false, 14, 40, 15) < circling);
+        assertTrue(circling < SpearCounter.urgency(true, none, 30, 15));
+        assertTrue(Double.isInfinite(SpearCounter.urgency(false, none, 5, 15)));
+    }
 }
