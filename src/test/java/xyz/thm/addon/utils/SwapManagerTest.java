@@ -36,6 +36,16 @@ class SwapManagerTest {
     }
 
     @Test
+    void aHigherPriorityHoldTakesOverAndComesBackIfItsSwapFails() {
+        var state = new SwapManager.Ownership();
+        var mining = state.acquire(new Object(), 7, 10, 0, false);
+        var spear = state.acquire(this, 2, 35, 7, false);
+        assertSame(spear, state.current);
+        state.cancelHold(spear, mining, 7, 7);
+        assertSame(mining, state.current);
+    }
+
+    @Test
     void manualOrServerSlotChangesCancelRestoration() {
         var state = new SwapManager.Ownership();
         var lease = state.acquire(this, 7, 10, 0, true);

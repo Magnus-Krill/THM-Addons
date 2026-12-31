@@ -25,7 +25,7 @@ import static meteordevelopment.meteorclient.MeteorClient.mc;
 
 /** Shared ownership of silent hotbar holds and temporary item use. */
 public final class SwapManager {
-    public static final int MINING = 10, WEAPON = 20, SURROUND = 25, CRYSTAL = 30, PEARL = 40;
+    public static final int MINING = 10, WEAPON = 20, SURROUND = 25, CRYSTAL = 30, SPEAR = 35, PEARL = 40;
     private static SwapManager instance;
     private final Ownership ownership = new Ownership();
     private net.minecraft.client.player.LocalPlayer player;
@@ -138,7 +138,8 @@ public final class SwapManager {
         Lease acquire(Object owner, int slot, int priority, int previous, boolean temporary) {
             if (current != null && current.owner != owner && priority <= current.priority) return null;
             if (!temporary && current != null) {
-                if (current.owner != owner || current.temporary) return null;
+                if (current.temporary) return null;
+                if (current.owner != owner) return current = new Lease(owner, slot, priority, previous, false, null);
                 current.slot = slot;
                 return current;
             }
@@ -156,6 +157,7 @@ public final class SwapManager {
         void cancelHold(Lease lease, Lease previous, int previousSlot, int serverSlot) {
             if (current != lease) return;
             if (previous == lease && previousSlot == serverSlot) lease.slot = previousSlot;
+            else if (previousSlot == serverSlot) current = previous;
             else clear();
         }
 

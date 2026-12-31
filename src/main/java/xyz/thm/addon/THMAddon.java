@@ -192,6 +192,7 @@ public class THMAddon extends MeteorAddon implements ClientModInitializer {
         Modules.get().add(new HoleJitter());
         Modules.get().add(new PvpSync());
         Modules.get().add(new PearlOut());
+        Modules.get().add(new SpearCounter());
         Modules.get().add(new Warp());
         Modules.get().add(new MaceRocketTest());
         Modules.get().add(new AutoConcrete());
