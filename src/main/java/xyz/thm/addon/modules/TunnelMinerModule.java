@@ -69,6 +69,7 @@ import xyz.thm.addon.utils.PlacementUtils;
 import xyz.thm.addon.utils.PacketPlaceTracker;
 import xyz.thm.addon.utils.RangeUtils;
 import xyz.thm.addon.utils.RenderUtilsTHM;
+import xyz.thm.addon.utils.XaeroMap;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
@@ -506,6 +507,7 @@ public class TunnelMinerModule extends Module {
 
     private static final Set<String> NON_EFFECTIVE_OPTION_SETTING_FIELDS = Set.of(
         "pathMode",
+        "xaeroPath",
         "detourSafetyBufferCost",
         "rotate",
         "stealthPathCalcIntervalTicks",
@@ -817,6 +819,14 @@ public class TunnelMinerModule extends Module {
         .name("render-path")
         .description("Render the planned tunnel path.")
         .defaultValue(false)
+        .build());
+
+    private final Setting<Boolean> xaeroPath = sgRender.add(new BoolSetting.Builder()
+        .name("xaero-path")
+        .description("Draw the tunnel path on XaeroPlus maps.")
+        .defaultValue(false)
+        .visible(() -> XaeroMap.LOADED)
+        .onChanged(value -> updateXaero())
         .build());
 
     private final Setting<Integer> renderPathSteps = sgRender.add(new IntSetting.Builder()
@@ -1519,9 +1529,27 @@ public class TunnelMinerModule extends Module {
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
 
+    private void updateXaero() {
+        if (!XaeroMap.LOADED) return;
+        if (isActive() && xaeroPath.get()) XaeroMap.showTunnel(this);
+        else XaeroMap.hideTunnel();
+    }
+
+    /** Player, diagonal end and goal, as x/z pairs. */
+    public int[] mapPath() {
+        int px = mc.player.getBlockX(), pz = mc.player.getBlockZ();
+        int diagonal = Math.min(Math.abs(destX - px), Math.abs(destZ - pz));
+        return new int[] {px, pz, px + Integer.signum(destX - px) * diagonal, pz + Integer.signum(destZ - pz) * diagonal, destX, destZ};
+    }
+
+    public SettingColor mapColor() {
+        return pathLineColor.get();
+    }
+
     @Override
     public void onActivate() {
         if (mc.player == null) return;
+        updateXaero();
         ApiGoToRequest pendingRequest = pendingApiGoToRequest;
         pendingApiGoToRequest = null;
         if (pendingRequest != null) {
@@ -1691,6 +1719,7 @@ public class TunnelMinerModule extends Module {
 
     @Override
     public void onDeactivate() {
+        if (XaeroMap.LOADED) XaeroMap.hideTunnel();
         if (mc.options != null) mc.options.keyUp.setDown(false);
         renderBreakPositions.clear();
         renderPlacePositions.clear();

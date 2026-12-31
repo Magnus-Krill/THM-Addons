@@ -42,6 +42,7 @@ distant-horizons = { module = "maven.modrinth:distanthorizons", version = "3.4.1
 sodium = { module = "maven.modrinth:sodium", version = "mc26.3-0.9.4-fabric" }
 xaeros-minimap = { module = "maven.modrinth:xaeros-minimap", version = "fabric-26.3-26.6.3" }
 xaeros-world-map = { module = "maven.modrinth:xaeros-world-map", version = "fabric-26.3-1.47.3" }
+xaeroplus = { module = "maven.modrinth:xaeroplus", version = "gFmt4Hxd" }
 
 [plugins]
 fabric-loom = { id = "net.fabricmc.fabric-loom", version.ref = "loom" }

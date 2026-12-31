@@ -52,6 +52,9 @@ dependencies {
     compileOnly(libs.baritone)
     runtimeOnly(libs.baritone)
 
+    // Optional: Axis Viewer draws on XaeroPlus maps.
+    compileOnly(libs.xaeroplus)
+
     // Inspect optional mixin targets without loading these mods into the dev client.
     testRuntimeOnly(libs.distant.horizons)
     testRuntimeOnly(libs.sodium)

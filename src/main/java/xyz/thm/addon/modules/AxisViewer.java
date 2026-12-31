@@ -25,10 +25,12 @@ import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.meteorclient.utils.world.Dimension;
 import meteordevelopment.orbit.EventHandler;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import xyz.thm.addon.THMAddon;
 import xyz.thm.addon.settings.DescribedOption;
 import xyz.thm.addon.utils.RenderUtilsTHM;
+import xyz.thm.addon.utils.XaeroMap;
 
 public class AxisViewer extends Module {
     private static final int GRID_RADIUS = 50_000;
@@ -39,6 +41,15 @@ public class AxisViewer extends Module {
     private final SettingGroup sgEnd = settings.createGroup("End");
     private final double[] clippedLine = new double[4];
     private double minX, minZ, maxX, maxZ;
+
+    private final Setting<Boolean> xaeroHighways = settings.getDefaultGroup().add(new BoolSetting.Builder()
+        .name("xaero-highways")
+        .description("Draw the highways on XaeroPlus maps.")
+        .defaultValue(false)
+        .visible(() -> XaeroMap.LOADED)
+        .onChanged(value -> updateXaero())
+        .build()
+    );
 
     // Overworld
 
@@ -154,6 +165,36 @@ public class AxisViewer extends Module {
 
     public AxisViewer() {
         super(THMAddon.MAIN, "axis-viewer", "Displays world axes and Nether highways.");
+    }
+
+    @Override
+    public void onActivate() {
+        updateXaero();
+    }
+
+    @Override
+    public void onDeactivate() {
+        if (XaeroMap.LOADED) XaeroMap.hideHighways();
+    }
+
+    private void updateXaero() {
+        if (!XaeroMap.LOADED || !isActive()) return;
+        if (xaeroHighways.get()) XaeroMap.showHighways(this);
+        else XaeroMap.hideHighways();
+    }
+
+    public void visitMapSegments(Object dimension, HighwaySegmentConsumer segments) {
+        boolean nether = dimension == Level.NETHER;
+        AxisType axes = dimension == Level.END ? endAxisTypes.get() : overworldAxisTypes.get();
+        visitHighwaySegments(highwayCenterMode.get() ? 0.5 : 0.0,
+            nether ? netherCardinal.get() : axes.cardinals(), nether ? netherDiagonal.get() : axes.diagonals(),
+            nether && netherRing.get(), nether && netherDiamond.get(), nether && netherGrid.get(), nether && netherExtensions.get(),
+            segments);
+    }
+
+    public Color mapColor(Object dimension) {
+        if (dimension == Level.NETHER) return netherColor.get();
+        return dimension == Level.END ? endColor.get() : overworldColor.get();
     }
 
     // Original rings and diamonds: https://github.com/1exmc.
@@ -381,7 +422,7 @@ public class AxisViewer extends Module {
     }
 
     @FunctionalInterface
-    interface HighwaySegmentConsumer {
+    public interface HighwaySegmentConsumer {
         void accept(double x1, double z1, double x2, double z2);
     }
 

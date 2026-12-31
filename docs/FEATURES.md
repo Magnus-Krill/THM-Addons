@@ -14,7 +14,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - `THM Highway Monitor` — Monitors alignment and recovers HighwayBuilder from drift, with reconnect or chunk-refresh recovery. Requires Baritone.
 - `Highway-Tools` — Highway utilities: axis walker, highway teleporter, boundary finder, and highway checker. Requires Baritone.
 - `hub-cleaner` — Detects a Nether hub (center, floor Y, radius/shape, the 8 highways and where their railings start) and highlights valid floor/railings, repairs and junk to clear. Clean mode auto-detects the hub if needed, then in one pass (core, highways, and between them) with Baritone movement mines junk and fire, fills liquids, and repairs the floor and railings with packet-placed obsidian, asking the server about ghost blocks; it keeps mining when obsidian runs out and can disconnect when done. Requires Baritone. Guide: [hub-cleaner/README.md](hub-cleaner/README.md).
-- `axis-viewer` — Displays world axes and Nether highways, including XaeroPlus rings, diamonds, the 50k grid, and 125k extensions.
+- `axis-viewer` — Displays world axes and Nether highways, including XaeroPlus rings, diamonds, the 50k grid, and 125k extensions. Optionally draws them on XaeroPlus maps.
 - `THMScaffold` — Scaffold with a horizontal radius, player-reach support searches, support-first air-place, optional confirmation waits for packet retries, silent swaps, an internal packet budget, gap filling, lookahead, tower, safe movement, and height locking.
 - `auto-portal` — For the Base Hunter who has places to be.
 - `Fly-Bypass` — Fly using packets.
@@ -24,7 +24,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 
 ## Mining and Building
 - `better-baritone-build` — Index opened storage, fetch missing build materials with Baritone, and manage block replacement/acceptance rules, dirt/grass equivalence, and log stripping in a custom screen.
-- `tunnel-miner` — Mines a tunnel block-by-block to target XZ coordinates at the same Y.
+- `tunnel-miner` — Mines a tunnel block-by-block to target XZ coordinates at the same Y. Optionally draws its path on XaeroPlus maps.
 - `Speedmine`: Optional queue-through clicks and latency-aware tool efficiency. Packet mining with early packet rebreaks and client-world fallback, Off/Strict/Strong/Bypass modes, a server-confirmed rebreak-rate monitor, tool swap timing, TPS sync, client prediction, tick-based mining progress with smooth rendering, and optional multitasking while using items. Auto Mine targets the surround around the enemy's full footprint and can continue bedrock mining while eating with `bedrock-while-eating` (off by default). `auto-mine-bind` toggles Auto Mine (or works while held) and announces it in chat. Optional `debug-auto-mine` reports targets and idle reasons in chat. Strong retries completed targets without an air confirmation. Active and automatic mining continue with the inventory open. Optional Air Miner removes the airborne speed penalty and claims ground around mining actions, with a speed cap and opt-in gliding.
 - `BlockCounter` — Counts the selected blocks.
 - `Better-echest-farmer` — Better echest farmer that uses instant rebreak exploit.
