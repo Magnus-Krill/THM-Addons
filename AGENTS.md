@@ -281,7 +281,7 @@ Enable before starting a build to attach its schematic wrapper; keep an axe in t
 
 **Axis Viewer:** Nether highways include XaeroPlus rings, diamonds, the 50k grid, and 125k extensions.
 Clip lines to the render camera's horizontal render distance before calling `RenderUtilsTHM`; reuse clipping scratch storage.
-`utils/XaeroMap` draws these and the Tunnel Miner path through XaeroPlus's `DrawManager` (no mixin); call it only when `XaeroMap.LOADED`.
+`utils/XaeroMap` draws these and other module lines (Tunnel Miner, Elytra Route, Highway Traveler, Hub Cleaner, HighwayBuilder) through XaeroPlus's `DrawManager` (no mixin), in memory only; call it only when `XaeroMap.LOADED`. `onDeactivate` runs while `isActive()` is still true, so suppliers check it instead.
 HighwayBuilder's default-on `auto-align` uses the same segments at startup and checks lateral drift
 each second during grounded forward building. Realignment preserves direction and statistics.
 Migrate legacy `align-first` in module configs, profiles and named presets before applying settings.

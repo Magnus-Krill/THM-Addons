@@ -24,6 +24,7 @@ import meteordevelopment.meteorclient.utils.render.color.Color;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.meteorclient.utils.world.Dimension;
 import meteordevelopment.orbit.EventHandler;
+import java.util.ArrayList;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -172,18 +173,17 @@ public class AxisViewer extends Module {
         updateXaero();
     }
 
-    @Override
-    public void onDeactivate() {
-        if (XaeroMap.LOADED) XaeroMap.hideHighways();
-    }
-
     private void updateXaero() {
-        if (!XaeroMap.LOADED || !isActive()) return;
-        if (xaeroHighways.get()) XaeroMap.showHighways(this);
-        else XaeroMap.hideHighways();
+        if (!XaeroMap.LOADED) return;
+        XaeroMap.set("THMHighways", isActive() && xaeroHighways.get(), dimension -> {
+            var segments = new ArrayList<int[]>();
+            if (!isActive()) return segments;
+            visitMapSegments(dimension, (x1, z1, x2, z2) -> segments.add(new int[] {Mth.floor(x1), Mth.floor(z1), Mth.floor(x2), Mth.floor(z2)}));
+            return segments;
+        }, this::mapColor);
     }
 
-    public void visitMapSegments(Object dimension, HighwaySegmentConsumer segments) {
+    private void visitMapSegments(Object dimension, HighwaySegmentConsumer segments) {
         boolean nether = dimension == Level.NETHER;
         AxisType axes = dimension == Level.END ? endAxisTypes.get() : overworldAxisTypes.get();
         visitHighwaySegments(highwayCenterMode.get() ? 0.5 : 0.0,
@@ -192,7 +192,7 @@ public class AxisViewer extends Module {
             segments);
     }
 
-    public Color mapColor(Object dimension) {
+    private Color mapColor(Object dimension) {
         if (dimension == Level.NETHER) return netherColor.get();
         return dimension == Level.END ? endColor.get() : overworldColor.get();
     }
@@ -422,7 +422,7 @@ public class AxisViewer extends Module {
     }
 
     @FunctionalInterface
-    public interface HighwaySegmentConsumer {
+    interface HighwaySegmentConsumer {
         void accept(double x1, double z1, double x2, double z2);
     }
 

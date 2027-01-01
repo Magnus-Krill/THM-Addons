@@ -14,6 +14,10 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.modules;
 
+import net.minecraft.world.level.Level;
+import net.minecraft.resources.ResourceKey;
+import meteordevelopment.meteorclient.utils.render.color.Color;
+import xyz.thm.addon.utils.XaeroMap;
 import meteordevelopment.meteorclient.events.entity.player.PlayerMoveEvent;
 import meteordevelopment.meteorclient.events.packets.PacketEvent;
 import meteordevelopment.meteorclient.events.world.TickEvent;
@@ -448,6 +452,9 @@ public class HighwayTraveler extends Module {
     enum GapWait { HANDOFF, WAIT, STOP }
     enum EndCheck { PRESENT, UNLOADED, CONTINUES }
     private BlockPos suspectedEnd;
+    // Found highway ends, as map crosses until the game closes.
+    private static final Map<ResourceKey<Level>, List<int[]>> REACHED_ENDS = new HashMap<>();
+    private static final Color XAERO_COLOR = new Color(255, 170, 0);
     private final ElytraNavigator.Config navConfig = new ElytraNavigator.Config();
     private final FlyTerrain flyTerrain = new FlyTerrain();
     private final ElytraNavigator navigator = new ElytraNavigator(flyTerrain, navConfig);
@@ -536,8 +543,33 @@ public class HighwayTraveler extends Module {
         return reachedEnd;
     }
 
+    private final Setting<Boolean> xaeroPath = sgGeneral.add(new BoolSetting.Builder()
+        .name("xaero-path")
+        .description("Draw the travelled highway and found ends on XaeroPlus maps.")
+        .defaultValue(false)
+        .visible(() -> XaeroMap.LOADED)
+        .onChanged(value -> updateXaero())
+        .build()
+    );
+
+    private void updateXaero() {
+        if (!XaeroMap.LOADED) return;
+        XaeroMap.set("THMTraveler", xaeroPath.get() && (isActive() || !REACHED_ENDS.isEmpty()), dimension -> {
+            var segments = new ArrayList<int[]>(REACHED_ENDS.getOrDefault(dimension, List.of()));
+            if (isActive() && mc.player != null && mc.level != null && dimension == mc.level.dimension()) {
+                HorizontalDirection direction = HorizontalDirection.get(hwYaw);
+                int x = mc.player.getBlockX(), z = mc.player.getBlockZ();
+                int toX = suspectedEnd != null ? suspectedEnd.getX() : x + direction.offsetX * 100_000;
+                int toZ = suspectedEnd != null ? suspectedEnd.getZ() : z + direction.offsetZ * 100_000;
+                segments.add(new int[] {x, z, toX, toZ});
+            }
+            return segments;
+        }, dimension -> XAERO_COLOR);
+    }
+
     @Override
     public void onActivate() {
+        updateXaero();
         reachedEnd = false;
         if (mc.player == null) return;
 
@@ -1468,6 +1500,9 @@ public class HighwayTraveler extends Module {
 
     private void reachEnd(LocalPlayer p, BlockPos end) {
         reachedEnd = true;
+        var ends = REACHED_ENDS.computeIfAbsent(p.level().dimension(), dimension -> new ArrayList<>());
+        ends.add(new int[] {end.getX() - 20, end.getZ() - 20, end.getX() + 20, end.getZ() + 20});
+        ends.add(new int[] {end.getX() - 20, end.getZ() + 20, end.getX() + 20, end.getZ() - 20});
         String part = stopPart() == StopAtEnd.PAVE ? "paved" : "dug";
         info("Reached the end of the %s highway at %d %d %d.", part, end.getX(), end.getY(), end.getZ());
         handoffToBuilder = false;

@@ -9,18 +9,18 @@
 This document lists the modules, HUD widgets, and utilities shipped with THM Addons. Module names match the in-game Meteor module list.
 
 ## Highway and Travel
-- `THM-HighwayBuilder` — Builds highways with mapped-road alignment, optional catch-up pacing, and item-drop protection.
+- `THM-HighwayBuilder` — Builds highways with mapped-road alignment, optional catch-up pacing, and item-drop protection. Optionally draws on XaeroPlus maps.
 - `highway-coordinator`: Takes the main highway you stand on, or a free one from KitBot, travels to its real end and starts HighwayBuilder. Also a button in the builder screen.
 - `THM Highway Monitor` — Monitors alignment and recovers HighwayBuilder from drift, with reconnect or chunk-refresh recovery. Requires Baritone.
 - `Highway-Tools` — Highway utilities: axis walker, highway teleporter, boundary finder, and highway checker. Requires Baritone.
-- `hub-cleaner` — Detects a Nether hub (center, floor Y, radius/shape, the 8 highways and where their railings start) and highlights valid floor/railings, repairs and junk to clear. Clean mode auto-detects the hub if needed, then in one pass (core, highways, and between them) with Baritone movement mines junk and fire, fills liquids, and repairs the floor and railings with packet-placed obsidian, asking the server about ghost blocks; it keeps mining when obsidian runs out and can disconnect when done. Requires Baritone. Guide: [hub-cleaner/README.md](hub-cleaner/README.md).
+- `hub-cleaner` — Detects a Nether hub (center, floor Y, radius/shape, the 8 highways and where their railings start) and highlights valid floor/railings, repairs and junk to clear. Clean mode auto-detects the hub if needed, then in one pass (core, highways, and between them) with Baritone movement mines junk and fire, fills liquids, and repairs the floor and railings with packet-placed obsidian, asking the server about ghost blocks; it keeps mining when obsidian runs out and can disconnect when done. Requires Baritone. Guide: [hub-cleaner/README.md](hub-cleaner/README.md). Optionally draws on XaeroPlus maps.
 - `axis-viewer` — Displays world axes and Nether highways, including XaeroPlus rings, diamonds, the 50k grid, and 125k extensions. Optionally draws them on XaeroPlus maps.
 - `THMScaffold` — Scaffold with a horizontal radius, player-reach support searches, support-first air-place, optional confirmation waits for packet retries, silent swaps, an internal packet budget, gap filling, lookahead, tower, safe movement, and height locking.
 - `auto-portal` — For the Base Hunter who has places to be.
 - `Fly-Bypass` — Fly using packets.
 - `no-fall`: Meteor NoFall with NoGround mode, mace support, and optional reset packets on disable.
-- `highway-traveler` — Travels along anarchy highways (VolytraFly by default, Elytra Fly, bounce, wasp or walk; both fly modes avoid obstacles); can stop at the end of the paved or dug highway, picked automatically from your THM profile or the floor with Auto.
-- `elytra-route` — Flies to a target bearing, restocks from inventory shulkers, and manages periodic home saves. When no way through the air exists, it lands and continues on foot with Baritone. Requires Baritone.
+- `highway-traveler` — Travels along anarchy highways (VolytraFly by default, Elytra Fly, bounce, wasp or walk; both fly modes avoid obstacles); can stop at the end of the paved or dug highway, picked automatically from your THM profile or the floor with Auto. Optionally draws on XaeroPlus maps.
+- `elytra-route` — Flies to a target bearing, restocks from inventory shulkers, and manages periodic home saves. When no way through the air exists, it lands and continues on foot with Baritone. Requires Baritone. Optionally draws on XaeroPlus maps.
 
 ## Mining and Building
 - `better-baritone-build` — Index opened storage, fetch missing build materials with Baritone, and manage block replacement/acceptance rules, dirt/grass equivalence, and log stripping in a custom screen.

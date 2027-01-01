@@ -10,6 +10,7 @@
 
 package xyz.thm.addon.modules;
 
+import net.minecraft.resources.ResourceKey;
 import com.google.gson.JsonObject;
 import baritone.api.BaritoneAPI;
 import baritone.api.IBaritone;
@@ -1990,6 +1991,9 @@ public class HighwayBuilderTHM extends Module {
     private ClientLevel packetDigLevel;
 
     public Vec3 start;
+    // Built stretches by dimension and start, kept until the game closes.
+    private static final Map<ResourceKey<Level>, Map<BlockPos, int[]>> BUILT = new HashMap<>();
+    private static final Color XAERO_COLOR = new Color(60, 255, 90);
     public int blocksBroken, blocksPlaced;
     private final MBlockPos lastBreakingPos = new MBlockPos();
     private boolean displayInfo;
@@ -3285,6 +3289,35 @@ public class HighwayBuilderTHM extends Module {
         disableKitbotForNovice();
     }
 
+    private final Setting<Boolean> xaeroBuilt = sgRender.add(new BoolSetting.Builder()
+        .name("xaero-built")
+        .description("Draw the built stretches on XaeroPlus maps.")
+        .defaultValue(false)
+        .visible(() -> XaeroMap.LOADED)
+        .onChanged(value -> updateXaero())
+        .build()
+    );
+
+    private void updateXaero() {
+        if (!XaeroMap.LOADED) return;
+        XaeroMap.set("THMBuilt", xaeroBuilt.get() && (isActive() || !BUILT.isEmpty()),
+            dimension -> List.copyOf(BUILT.getOrDefault(dimension, Map.of()).values()), dimension -> XAERO_COLOR);
+    }
+
+    @EventHandler
+    private void recordBuiltStretch(TickEvent.Post event) {
+        if (!XaeroMap.LOADED || start == null || dir == null || mc.player == null || mc.level == null) return;
+        double length = Math.hypot(dir.offsetX, dir.offsetZ);
+        double x = dir.offsetX / length, z = dir.offsetZ / length;
+        double dx = mc.player.getX() - start.x, dz = mc.player.getZ() - start.z;
+        double along = dx * x + dz * z;
+        // Off the line means restocking or the lobby, not building.
+        if (along < 1 || Math.abs(dx * z - dz * x) > 10) return;
+        BlockPos from = BlockPos.containing(start);
+        BUILT.computeIfAbsent(mc.level.dimension(), dimension -> new HashMap<>())
+            .put(from, new int[] {from.getX(), from.getZ(), Mth.floor(start.x + x * along), Mth.floor(start.z + z * along)});
+    }
+
     @Override
     public void onActivate() {
         catchUpTickPacer.clear();
@@ -3293,6 +3326,7 @@ public class HighwayBuilderTHM extends Module {
         customStatusMode = null;
         loopProgressStart = null;
         if (mc.player == null || mc.level == null) return;
+        updateXaero();
         if (!Utils.canUpdate()) return;
 
         packetChoke.clear();

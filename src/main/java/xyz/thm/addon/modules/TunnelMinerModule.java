@@ -1531,19 +1531,17 @@ public class TunnelMinerModule extends Module {
 
     private void updateXaero() {
         if (!XaeroMap.LOADED) return;
-        if (isActive() && xaeroPath.get()) XaeroMap.showTunnel(this);
-        else XaeroMap.hideTunnel();
+        XaeroMap.setLive(this, "THMTunnel", isActive() && xaeroPath.get(), () -> {
+            int[] p = mapPath();
+            return List.of(new int[] {p[0], p[1], p[2], p[3]}, new int[] {p[2], p[3], p[4], p[5]});
+        }, pathLineColor::get);
     }
 
     /** Player, diagonal end and goal, as x/z pairs. */
-    public int[] mapPath() {
+    private int[] mapPath() {
         int px = mc.player.getBlockX(), pz = mc.player.getBlockZ();
         int diagonal = Math.min(Math.abs(destX - px), Math.abs(destZ - pz));
         return new int[] {px, pz, px + Integer.signum(destX - px) * diagonal, pz + Integer.signum(destZ - pz) * diagonal, destX, destZ};
-    }
-
-    public SettingColor mapColor() {
-        return pathLineColor.get();
     }
 
     @Override
@@ -1719,7 +1717,6 @@ public class TunnelMinerModule extends Module {
 
     @Override
     public void onDeactivate() {
-        if (XaeroMap.LOADED) XaeroMap.hideTunnel();
         if (mc.options != null) mc.options.keyUp.setDown(false);
         renderBreakPositions.clear();
         renderPlacePositions.clear();

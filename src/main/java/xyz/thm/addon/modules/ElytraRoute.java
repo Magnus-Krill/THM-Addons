@@ -14,6 +14,7 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.modules;
 
+import meteordevelopment.meteorclient.utils.render.color.Color;
 import com.mojang.blaze3d.platform.InputConstants;
 import baritone.api.BaritoneAPI;
 import baritone.api.IBaritone;
@@ -101,6 +102,7 @@ public class ElytraRoute extends Module {
     private static final int RESTOCK_INVALID_SOURCE_RETRY_LIMIT = PLAYER_INVENTORY_SLOTS;
     private static final int SOURCE_READY_MAX_RETRIES = 3;
 
+    private static final Color XAERO_COLOR = new Color(0, 220, 255);
     private final SettingGroup sgRoute = settings.getDefaultGroup();
     private final SettingGroup sgPath = settings.createGroup("Pathing");
     private final SettingGroup sgRestock = settings.createGroup("Restock");
@@ -682,6 +684,22 @@ public class ElytraRoute extends Module {
     private static final double FALLBACK_GOAL_REACHED = 3.0;
     private static final int TAKEOFF_HEADROOM = 4;
 
+    private final Setting<Boolean> xaeroPath = sgPath.add(new BoolSetting.Builder()
+        .name("xaero-path")
+        .description("Draw the line to the destination on XaeroPlus maps.")
+        .defaultValue(false)
+        .visible(() -> XaeroMap.LOADED)
+        .onChanged(value -> updateXaero())
+        .build()
+    );
+
+    private void updateXaero() {
+        if (!XaeroMap.LOADED) return;
+        XaeroMap.setLive(this, "THMElytraRoute", isActive() && xaeroPath.get(),
+            () -> List.of(new int[] {mc.player.getBlockX(), mc.player.getBlockZ(), destinationX.get(), destinationZ.get()}),
+            () -> XAERO_COLOR);
+    }
+
     @EventHandler
     private void onRender(Render3DEvent event) {
         if (!smartPathing.get() || !renderPath.get() || mc.player == null) return;
@@ -721,6 +739,7 @@ public class ElytraRoute extends Module {
 
     @Override
     public void onActivate() {
+        updateXaero();
         resetRuntime();
 
         if (mc.player == null || mc.level == null) {

@@ -12,6 +12,8 @@ By using this code you agree to the license terms and to keep your repo public.
 
 package xyz.thm.addon.modules;
 
+import net.minecraft.util.Mth;
+import xyz.thm.addon.utils.XaeroMap;
 import baritone.api.BaritoneAPI;
 import baritone.api.IBaritone;
 import baritone.api.pathing.goals.Goal;
@@ -394,6 +396,7 @@ public class HubCleaner extends Module {
     private final RenderUtilsTHM.CachedMesh[] meshes = new RenderUtilsTHM.CachedMesh[6];
     private final BlockPos.MutableBlockPos lookupPos = new BlockPos.MutableBlockPos();
 
+    private static final Color XAERO_COLOR = new Color(190, 90, 255);
     private HubGeometry geometry;
     /** Level the last detection was applied in; a rejoin or dimension change creates a new one. */
     private WeakReference<Level> appliedLevel = new WeakReference<>(null);
@@ -569,10 +572,53 @@ public class HubCleaner extends Module {
         return geometry;
     }
 
+    private final Setting<Boolean> xaeroLayout = sgRender.add(new BoolSetting.Builder()
+        .name("xaero-layout")
+        .description("Draw the hub layout on XaeroPlus maps.")
+        .defaultValue(false)
+        .visible(() -> XaeroMap.LOADED)
+        .onChanged(value -> updateXaero())
+        .build()
+    );
+
+    private void updateXaero() {
+        if (!XaeroMap.LOADED) return;
+        XaeroMap.setLive(this, "THMHub", isActive() && xaeroLayout.get(), this::mapLayout, () -> XAERO_COLOR);
+    }
+
+    /** Hub edge, between square and enabled highways. */
+    private List<int[]> mapLayout() {
+        HubConfig c = cleaning ? plan.config() : config();
+        int x = c.centerX(), z = c.centerZ();
+        var lines = new ArrayList<int[]>();
+        if (c.shape() == HubConfig.Shape.Circle) {
+            double step = Math.PI / 32;
+            for (int i = 0; i < 64; i++) {
+                lines.add(new int[] {
+                    x + (int) Math.round(Math.cos(i * step) * c.hubRadius()), z + (int) Math.round(Math.sin(i * step) * c.hubRadius()),
+                    x + (int) Math.round(Math.cos((i + 1) * step) * c.hubRadius()), z + (int) Math.round(Math.sin((i + 1) * step) * c.hubRadius())});
+            }
+        } else addSquare(lines, x, z, c.hubRadius());
+        if (c.between() > 0) addSquare(lines, x, z, c.between());
+        for (HubHighway h : HubHighway.values()) {
+            HubConfig.Highway highway = c.highway(h);
+            if (highway.enabled()) lines.add(new int[] {x, z, x + h.ax * highway.length(), z + h.az * highway.length()});
+        }
+        return lines;
+    }
+
+    private static void addSquare(List<int[]> lines, int x, int z, int r) {
+        lines.add(new int[] {x - r, z - r, x + r, z - r});
+        lines.add(new int[] {x + r, z - r, x + r, z + r});
+        lines.add(new int[] {x + r, z + r, x - r, z + r});
+        lines.add(new int[] {x - r, z + r, x - r, z - r});
+    }
+
     // ---- lifecycle ----
 
     @Override
     public void onActivate() {
+        updateXaero();
         refreshTicks = 0;
         stopReason = null;
         stopDone = false;
