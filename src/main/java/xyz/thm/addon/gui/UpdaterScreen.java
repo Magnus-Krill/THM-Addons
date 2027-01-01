@@ -62,7 +62,7 @@ public class UpdaterScreen extends WindowScreen {
             AddonUpdater.refresh(null);
         };
         preferences.row();
-        preferences.add(theme.label("Auto update on startup"));
+        preferences.add(theme.label("Automatically install addon updates on startup"));
         WCheckbox auto = preferences.add(theme.checkbox(system.autoUpdate.get())).widget();
         auto.action = () -> {
             system.autoUpdate.set(auto.checked);

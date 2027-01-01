@@ -899,17 +899,43 @@ public class HighwayBuilderTHM extends Module {
         .build()
     );
 
+    private final Setting<Boolean> kitbotAutomaticUpdates = sgStatistics.add(new BoolSetting.Builder()
+        .name("automatic-kitbot-updates")
+        .description("Sends KitBot1 updates while building.")
+        .defaultValue(true)
+        .onChanged(enabled -> {
+            this.kitbotPeriodicUpdatePending = false;
+            if (enabled && isActive()) {
+                this.kitbotPeriodicUpdateNextAtMs = System.currentTimeMillis() + kitbotPeriodicUpdateIntervalMs();
+            } else if (!enabled) {
+                this.kitbotPeriodicUpdateNextAtMs = 0L;
+            }
+        })
+        .build()
+    );
+
     private final Setting<Integer> kitbotUpdateIntervalMinutes = sgStatistics.add(new IntSetting.Builder()
         .name("update-interval-minutes")
         .description("Minutes between automatic KitBot1 updates.")
         .defaultValue(30)
         .range(30, 60)
         .sliderRange(30, 60)
+        .visible(kitbotAutomaticUpdates::get)
         .onChanged(value -> {
             // Restart the countdown so a changed interval takes effect right away.
-            if (isActive() && !this.kitbotPeriodicUpdatePending) {
+            if (isActive() && kitbotAutomaticUpdates.get() && !this.kitbotPeriodicUpdatePending) {
                 this.kitbotPeriodicUpdateNextAtMs = System.currentTimeMillis() + value * 60_000L;
             }
+        })
+        .build()
+    );
+
+    private final Setting<Boolean> kitbotUpdateOnFinish = sgStatistics.add(new BoolSetting.Builder()
+        .name("kitbot-update-on-finish")
+        .description("Sends a KitBot1 update when the builder stops.")
+        .defaultValue(true)
+        .onChanged(enabled -> {
+            if (!enabled) cancelFinishUpdate();
         })
         .build()
     );
@@ -1580,6 +1606,15 @@ public class HighwayBuilderTHM extends Module {
         .build()
     );
 
+    private final Setting<Integer> shulkerPickupWait = sgInventory.add(new IntSetting.Builder()
+        .name("shulker-pickup-wait")
+        .description("Ticks to wait for a mined shulker before walking to it, on top of your ping.")
+        .defaultValue(40)
+        .range(0, 200)
+        .sliderRange(0, 200)
+        .build()
+    );
+
     private final Setting<Boolean> ejectUselessShulkers = sgInventory.add(new BoolSetting.Builder()
         .name("eject-useless-shulkers")
         .description("Ejects useless shulkers. Ones holding anything needed are kept.")
@@ -1980,6 +2015,7 @@ public class HighwayBuilderTHM extends Module {
 
     private ClientInput prevInput;
     private CustomPlayerInput input;
+    private final ShulkerRecovery shulkerRecovery = new ShulkerRecovery(this);
 
     private State state, lastState;
     private IBlockPosProvider blockPosProvider;
@@ -3010,7 +3046,7 @@ public class HighwayBuilderTHM extends Module {
         return true;
     }
 
-    private void step(String step) {
+    public void step(String step) {
         profilePhase = stateName(state) + "." + step;
     }
 
@@ -3458,11 +3494,16 @@ public class HighwayBuilderTHM extends Module {
         kitbotPeriodicUpdatePending = false;
         // Keep the countdown across relogs (backup-server kicks re-run onActivate); only a long break starts it fresh.
         long nowMs = System.currentTimeMillis();
-        if (kitbotPeriodicUpdateNextAtMs == 0L || nowMs - kitbotLastActiveAtMs > KITBOT_PERIODIC_UPDATE_FRESH_AFTER_MS) {
-            kitbotPeriodicUpdateNextAtMs = nowMs + kitbotPeriodicUpdateIntervalMs();
-        }
-        if (canRequestDetectedUpdate()) {
-            info("Next KitBot1 $update in %d min.", Math.max(0L, (kitbotPeriodicUpdateNextAtMs - nowMs) / 60_000L));
+        if (kitbotAutomaticUpdates.get()) {
+            if (kitbotPeriodicUpdateNextAtMs == 0L || nowMs - kitbotLastActiveAtMs > KITBOT_PERIODIC_UPDATE_FRESH_AFTER_MS) {
+                kitbotPeriodicUpdateNextAtMs = nowMs + kitbotPeriodicUpdateIntervalMs();
+            }
+            if (canRequestDetectedUpdate()) {
+                info("Next KitBot1 $update in %d min.", Math.max(0L, (kitbotPeriodicUpdateNextAtMs - nowMs) / 60_000L));
+            }
+        } else {
+            kitbotPeriodicUpdatePending = false;
+            kitbotPeriodicUpdateNextAtMs = 0L;
         }
         forwardSchedulerDebugFileErrorLogged = false;
         resetAdaptivePlacement();
@@ -3543,6 +3584,7 @@ public class HighwayBuilderTHM extends Module {
         restoreSpeedmineAutoRebreak();
         KitbotFrontend.removeLifecycleListener(kitbotRestockLifecycleListener);
         if (input != null) input.stop();
+        shulkerRecovery.reset();
         clearDesyncWiggleProbe("module-deactivate");
         clearMainServerResumeGate();
         resetEatingPauseWatchdog();
@@ -3659,8 +3701,8 @@ public class HighwayBuilderTHM extends Module {
 
         if (!isReconnectFailureDeactivate && terminalReason == null) {
             if (!currentLoopRoute().isEmpty()) {
-                if (sendStatusLog(true)) info("Sent final map progress to KitBot1.");
-            } else if (blocksPlaced + blocksBroken > 0 && isOnKitbotUpdateHighway()) {
+                if (kitbotUpdateOnFinish.get() && sendStatusLog(true)) info("Sent final map progress to KitBot1.");
+            } else if (kitbotUpdateOnFinish.get() && blocksPlaced + blocksBroken > 0 && isOnKitbotUpdateHighway()) {
                 startFinishUpdate();
             }
         }
@@ -3669,6 +3711,7 @@ public class HighwayBuilderTHM extends Module {
     }
 
     private void startFinishUpdate() {
+        if (!kitbotUpdateOnFinish.get() || mc.player == null || mc.level == null) return;
         String home = directionToKitbotCommand(dir);
         if (home == null || Math.hypot(mc.player.getX(), mc.player.getZ()) < 10_000) return;
         finishUpdate = new FinishUpdate(home);
@@ -4057,7 +4100,7 @@ public class HighwayBuilderTHM extends Module {
     }
 
     private void tickKitbotPeriodicUpdate() {
-        if (mc.level == null || dir == null) return;
+        if (mc.level == null || dir == null || !kitbotAutomaticUpdates.get()) return;
 
         if (kitbotPeriodicUpdateActive) return;
 
@@ -5519,6 +5562,56 @@ public class HighwayBuilderTHM extends Module {
         return Math.hypot(mc.player.getX() - (lastRepairWorkPos.getX() + 0.5), mc.player.getZ() - (lastRepairWorkPos.getZ() + 0.5));
     }
 
+    /** Where a restock shulker can be standing right now. */
+    private BlockPos[] shulkerWatchPositions() {
+        if (!ownsRestockInventory() || dir == null) return new BlockPos[0];
+        MBlockPos beside = new MBlockPos();
+        beside.set(mc.player).offset(getRestockContainerDirection(dir));
+        return new BlockPos[] { restockTask.getSourceContainerPos(), beside.getBlockPos().immutable() };
+    }
+
+    public void walkForShulker(Vec3 target) {
+        mc.player.setYRot((float) Rotations.getYaw(new Vec3(target.x, mc.player.getY(), target.z)));
+        input.setState(true, false, false, false, target.y > mc.player.getY() + 0.4, false, false);
+    }
+
+    public void stopForShulker() {
+        input.stop();
+    }
+
+    /** Baritone swaps the player input while it paths. */
+    public void reclaimInput() {
+        if (mc.player != null && input != null && isActive()) mc.player.input = input;
+    }
+
+    public boolean ownsSpeed() {
+        return useThmSpeed.get();
+    }
+
+    /** Throws one stack behind the player so a shulker has a slot to go into. False if nothing can be thrown. */
+    public boolean freeSlotForShulker() {
+        if (mc.getConnection() == null || mc.player.containerMenu != mc.player.inventoryMenu
+            || !mc.player.containerMenu.getCarried().isEmpty()) return true;
+        int slot = findTrashDropSlot();
+        // Never throw a shulker: the recovery counts them.
+        if (slot == -1 || Utils.isShulker(mc.player.getInventory().getItem(slot).getItem())) {
+            slot = -1;
+            // Nothing is trash: the smallest placeable stack is worth less than the shulker.
+            Inventory inventory = mc.player.getInventory();
+            for (int i = 0; i < inventory.getNonEquipmentItems().size(); i++) {
+                ItemStack stack = inventory.getItem(i);
+                if (!isForwardPlaceableBlock(stack)) continue;
+                if (slot == -1 || stack.getCount() < inventory.getItem(slot).getCount()) slot = i;
+            }
+        }
+        if (slot == -1) return false;
+        if (InventoryManager.clickBudget(1) < 1) return true;
+        sendTrashRotation(dir.opposite().yaw, TRASH_PITCH);
+        InvUtils.drop().slot(slot);
+        sendTrashRotation(mc.player.getYRot(), mc.player.getXRot());
+        return true;
+    }
+
     @EventHandler
     private void onTick(TickEvent.Pre event) {
         packetCostsThisTick = null;
@@ -5580,6 +5673,7 @@ public class HighwayBuilderTHM extends Module {
             }
 
             if (!executionAllowed) {
+                shulkerRecovery.pause();
                 logServerStatePause(committedState);
                 pauseExecutionForServerState(committedState);
                 tickDebug("idle: server state %s not allowed (resumeGate=%s)", committedState, mainServerResumeGateActive);
@@ -5608,6 +5702,7 @@ public class HighwayBuilderTHM extends Module {
         }
         tickFallSave();
         if (shouldPauseForTpsThrottle()) {
+            shulkerRecovery.pause();
             boolean preserveCenterInput = tickTpsSafetyEnclosureDuringPause();
             handleTpsThrottlePauseTick(!preserveCenterInput);
             if (debugLog.get()) tickDebug("idle: tps throttle paused (%s, sampledTps=%s)", tpsThrottlePauseReason, formatTpsThrottleSample(tpsThrottleSampledTps));
@@ -5674,6 +5769,7 @@ public class HighwayBuilderTHM extends Module {
                 resetEatingPauseWatchdog();
             }
 
+            shulkerRecovery.pause();
             input.stop();
             profilePhase = shouldPauseForEatingWatchdog ? "Pause.Eat" : "Pause.KillAura";
             tickDebug("idle: paused for eating=%s killAura=%s", shouldPauseForEatingWatchdog, killAuraPauseActive);
@@ -5682,6 +5778,12 @@ public class HighwayBuilderTHM extends Module {
 
         if (eatingMultitask) tickEatingPauseWatchdog(activeEatingPauseOwner);
         else resetEatingPauseWatchdog();
+
+        // Before every state and ReLevel: nothing may move on while a mined shulker is still on the ground.
+        if (shulkerRecovery.tick(shulkerPickupWait.get(), shulkerWatchPositions())) {
+            restockWatchdog.markProgress("shulker-recovery");
+            return;
+        }
 
         count = 0;
         forwardMineCount = 0;
@@ -5825,6 +5927,8 @@ public class HighwayBuilderTHM extends Module {
     @EventHandler(priority = EventPriority.LOWEST)
     private void onPlayerMove(PlayerMoveEvent event) {
         if (event.type != MoverType.SELF || !isThmSpeedControllerActive()) return;
+        // Baritone is walking to a mined shulker with its own input.
+        if (shulkerRecovery.isPathing()) return;
 
         float forwardAmount = input.forwardAmount();
         float sidewaysAmount = input.sidewaysAmount();
@@ -6327,6 +6431,7 @@ public class HighwayBuilderTHM extends Module {
         clearDesyncWiggleProbe("game-leave");
         releaseActiveDoubleMineRuntime(false);
         clearPendingForwardBreakCredits();
+        shulkerRecovery.reset();
         suspended = true;
         inventory = false;
     }
@@ -7367,7 +7472,7 @@ public class HighwayBuilderTHM extends Module {
     }
 
     public boolean shouldSuppressThmHwyMonitorRecovery(boolean centerStallRecovery) {
-        if (state == State.AutoAlign || isTpsThrottlePaused()) return true;
+        if (state == State.AutoAlign || isTpsThrottlePaused() || shulkerRecovery.isRecovering()) return true;
         if (centerStallRecovery) return false;
 
         return restockTask.isSequenceActive()
@@ -10007,7 +10112,7 @@ public class HighwayBuilderTHM extends Module {
         return Math.max(1, (int) Math.ceil(normalBlocksPerTick / overrideBlocksPerTick));
     }
 
-    private void restockDebug(String message, Object... args) {
+    public void restockDebug(String message, Object... args) {
         if (!restockDebugLog.get()) return;
         writeThmDebugLog(RESTOCK_DEBUG_FILE_NAME, formatThmDebugLine(message, args));
     }
@@ -13797,7 +13902,8 @@ public class HighwayBuilderTHM extends Module {
             // Dug-up filler such as netherrack comes back with every row, so only the kept stacks count as supply.
             if (isForwardPlaceableBlock(stack) && !HighwayMaterials.DIGGING.contains(((BlockItem) stack.getItem()).getBlock())
                 || isConfiguredFoodStack(stack) || stack.is(Items.ENDER_CHEST)) continue;
-            if (best == -1 || stack.getCount() > inventory.getItem(best).getCount()) best = i;
+            int lead = best == -1 ? 1 : stack.getCount() - inventory.getItem(best).getCount();
+            if (lead > 0 || lead == 0 && Utils.isShulker(inventory.getItem(best).getItem())) best = i;
         }
         return best;
     }

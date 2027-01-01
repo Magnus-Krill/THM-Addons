@@ -237,10 +237,12 @@ migrate in module configs, Highway Profiles and custom presets.
 
 ### Highway Updates
 
-On main highways, rings and diamonds shown in Axis Viewer, HighwayBuilder always updates the highway (or its border-started home toward spawn) or saves loop progress, while building and when it stops. Elsewhere it requests no updates. This applies to every rank and cannot be switched off. Stay online after stopping until KitBot1 confirms; an automatic stop disconnects after that, even when the update waits in KitBot1's queue. A failed periodic teleport is tried again after five minutes.
+On main highways, rings and diamonds shown in Axis Viewer, HighwayBuilder always updates the highway (or its border-started home toward spawn) or saves loop progress, while building and when it stops. Elsewhere it requests no updates. This applies to every rank. `automatic-kitbot-updates` switches off the periodic updates and `kitbot-update-on-finish` the one at stop. Stay online after stopping until KitBot1 confirms; an automatic stop disconnects after that, even when the update waits in KitBot1's queue. A failed periodic teleport is tried again after five minutes.
 
 | Setting | Default / Options | What to change it for |
 | --- | --- | --- |
+| `automatic-kitbot-updates` | `true` | Turn off to stop the periodic updates. |
+| `kitbot-update-on-finish` | `true` | Turn off to stop the update sent when the builder stops. |
 | `update-interval-minutes` | `30`, range `30-60` | Minutes between automatic updates (minimum 30 so KitBot1 is not flooded). Changing it restarts the countdown unless an update is pending. The countdown uses real time and survives relogs; it only starts fresh after the builder was inactive for more than 10 minutes. |
 
 **Find free highway** in the builder screen (or the `highway-coordinator` module) uses your THM profile: the paving profile finds a highway to pave, the digging profile one to dig. It stops a running builder and lets its update finish. On a main Nether highway it stays there; elsewhere it asks KitBot1 for the least advanced one nobody works on and teleports. Then it travels to the real end with Highway Traveler and starts building there. Highway Traveler flies with the [VolytraFly](https://github.com/Volizray/VolytraFly-Addon) addon by default and turns on its Endless Elytra, which needs a chestplate in the inventory. It puts on an elytra from the inventory by itself and your chestplate back on after landing; without the addon it bounces. Press the button again to cancel.
@@ -371,6 +373,7 @@ With `legacy-mode` off, the builder fills lava and water next to a row before it
 | `keep-trash-block-stacks` | `1`, range `1-10` | Always | Total trash block stacks to keep across the hotbar and main inventory. |
 | `fast-restock` | `true` | Always | Throws one trash stack behind the player twice a second while driving, so a restock only stops for trash that is left. Also skips most fixed waits: the blockade comes down after 4 ticks instead of 20, building resumes 4 ticks later instead of 12, and containers and ender chests are used right after placing. |
 | `inventory-delay` | `3`, minimum `0` | Always | Delay in ticks between inventory interactions. |
+| `shulker-pickup-wait` | `40`, range `0-200` | Always | Ticks to wait (plus your ping) before Baritone fetches a mined restock shulker. The builder holds until it is back in the inventory, then returns to where it stood. |
 | `eject-useless-shulkers` | `true` | Always | Drops shulkers that do not contain protected items, place blocks, pickaxes, or food. |
 | `search-ender-chest` | `false` | Always | Searches your ender chest for usable items. |
 | `search-shulkers` | `true` | Always | Searches shulker contents for usable items. |
@@ -401,7 +404,9 @@ With `legacy-mode` off, the builder fills lava and water next to a row before it
 
 | Setting | Default / Range / Options | Visible when | Behavior |
 | --- | --- | --- | --- |
-| `update-interval-minutes` | `30`, range `30-60` | Always | Minutes between automatic updates; real-time countdown that survives relogs. |
+| `automatic-kitbot-updates` | `true` | Always | Sends KitBot1 updates while building. |
+| `kitbot-update-on-finish` | `true` | Always | Sends a KitBot1 update when the builder stops. |
+| `update-interval-minutes` | `30`, range `30-60` | `automatic-kitbot-updates` on | Minutes between automatic updates; real-time countdown that survives relogs. |
 
 ### THM-HighwayBuilder: Experimental
 

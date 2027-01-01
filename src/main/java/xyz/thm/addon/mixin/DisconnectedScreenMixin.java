@@ -24,6 +24,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import xyz.thm.addon.utils.server.QuickReconnect;
 
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -33,6 +34,11 @@ import java.util.regex.Pattern;
 public abstract class DisconnectedScreenMixin {
     @Shadow @Final private DisconnectionDetails details;
     @Shadow @Final private LinearLayout layout;
+
+    @Inject(method = "init", at = @At("HEAD"))
+    private void thm$quickReconnect(CallbackInfo ci) {
+        QuickReconnect.onDisconnected((DisconnectedScreen) (Object) this, details.reason());
+    }
 
     @Inject(method = "init", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/layouts/LinearLayout;arrangeElements()V"))
     private void thm$verifyButton(CallbackInfo ci) {

@@ -58,3 +58,5 @@ Issues and pull requests are welcome. Join the [Discord](https://discord.gg/thm)
 ## Credits
 
 Thanks to Stainless, BepHax and more addons.
+
+[Vortex7171](https://github.com/Vortex7171) contributed the shulker recovery, quick reconnects and updater startup fix.

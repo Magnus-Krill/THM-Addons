@@ -116,7 +116,8 @@ import static meteordevelopment.meteorclient.MeteorClient.mc;
  *     <li>Resume callback is one-shot per return to MAIN_SERVER while armed (latch resets on stage regression/game left).</li>
  *     <li>Failure callback fires for cycle-ending hard failures:
  *     {@link FailureReason#MISSING_CRACKED_PASSWORD},
- *     {@link FailureReason#DISCONNECTED_AFTER_CRACKED_LOGIN_ATTEMPT}.</li>
+ *     {@link FailureReason#DISCONNECTED_AFTER_CRACKED_LOGIN_ATTEMPT},
+ *     {@link FailureReason#NON_RETRYABLE_DISCONNECT}.</li>
  * </ul>
  *
  * <p><b>Usage example</b>
@@ -180,7 +181,8 @@ public final class ServerReconnectService {
 
     public enum FailureReason {
         MISSING_CRACKED_PASSWORD,
-        DISCONNECTED_AFTER_CRACKED_LOGIN_ATTEMPT
+        DISCONNECTED_AFTER_CRACKED_LOGIN_ATTEMPT,
+        NON_RETRYABLE_DISCONNECT
     }
 
     @FunctionalInterface
@@ -192,6 +194,7 @@ public final class ServerReconnectService {
     private static final long PATH_PRE_COMMAND_DELAY_MS = 5_000L;
     private static final long PATH_STAGE_TIMEOUT_MS = 180_000L;
     private static final long CRACKED_LOGIN_MISSING_PASSWORD_GRACE_MS = 5_000L;
+    private static final int MAX_CRACKED_LOGIN_DISCONNECTS = 3;
     private static final long AWAITING_RECONNECT_DIAGNOSTIC_INTERVAL_MS = 1_000L;
     private static final long MODULE_RESTORE_STAGE_STABLE_MS = 1_000L;
     private static final boolean TIMER_SPEED_TRACE_LOGS = false;
@@ -220,6 +223,7 @@ public final class ServerReconnectService {
     private long stageEnteredAtMs;
     private long lastAwaitingDiagnosticAtMs;
     private boolean crackedLoginSentThisStage;
+    private int crackedLoginDisconnects;
     private long crackedLoginMissingPasswordSinceMs;
 
     private Vec3 portalSearchOrigin;
@@ -311,6 +315,7 @@ public final class ServerReconnectService {
             this.stageEnteredAtMs = this.armedAtMs;
             this.lastAwaitingDiagnosticAtMs = 0L;
             this.crackedLoginSentThisStage = false;
+            this.crackedLoginDisconnects = 0;
             this.crackedLoginMissingPasswordSinceMs = 0L;
             this.deferredRestorePending = false;
             this.deferredRestoreCycleId = 0L;
@@ -332,6 +337,17 @@ public final class ServerReconnectService {
         );
         logReconnectPreflight("armReconnect");
         return cycleId;
+    }
+
+    /** Ends an armed cycle that retrying cannot finish and tells the failure listeners. */
+    public void abortReconnect(String detail) {
+        FailureDispatch failureDispatch;
+        synchronized (lock) {
+            if (!armed) return;
+            failureDispatch = snapshotFailureDispatchLocked(FailureReason.NON_RETRYABLE_DISCONNECT, detail);
+            clearArmedStateLocked("non-retryable-disconnect", true, true);
+        }
+        fireFailureDispatch(failureDispatch);
     }
 
     public void disarmReconnect(String reason) {
@@ -418,11 +434,13 @@ public final class ServerReconnectService {
             // Mark reconnect flow as valid only after an observed disconnect from a known connected session.
             if (connectedAtArm || joinedSinceArm) disconnectObservedSinceArm = true;
             shouldLogPreflight = true;
-            if (stage == ReconnectStage.CRACKED_LOGIN && crackedLoginSentThisStage) {
-                debugWarn("Reconnect hard-fail: disconnected after cracked /login attempt before reaching CRACKED_LOBBY. Disarming AutoReconnect.");
+            // One drop can be the network; repeated ones mean the login itself fails.
+            if (stage == ReconnectStage.CRACKED_LOGIN && crackedLoginSentThisStage
+                && ++crackedLoginDisconnects >= MAX_CRACKED_LOGIN_DISCONNECTS) {
+                debugWarn("Reconnect hard-fail: repeatedly disconnected after cracked /login attempt before reaching CRACKED_LOBBY. Disarming AutoReconnect.");
                 failureDispatch = snapshotFailureDispatchLocked(
                     FailureReason.DISCONNECTED_AFTER_CRACKED_LOGIN_ATTEMPT,
-                    "Disconnected after cracked /login attempt before reaching CRACKED_LOBBY."
+                    "Repeatedly disconnected after cracked /login attempt before reaching CRACKED_LOBBY."
                 );
                 clearArmedStateLocked("cracked-login-disconnect-after-login-attempt", true, true);
             } else {
@@ -1131,6 +1149,7 @@ public final class ServerReconnectService {
         lastAwaitingDiagnosticAtMs = 0L;
         resumeCallbackFired = false;
         crackedLoginSentThisStage = false;
+        crackedLoginDisconnects = 0;
         crackedLoginMissingPasswordSinceMs = 0L;
         deferredRestorePending = false;
         deferredRestoreCycleId = 0L;

@@ -30,6 +30,7 @@ import meteordevelopment.meteorclient.utils.notebot.decoder.SongDecoders;
 import meteordevelopment.meteorclient.utils.render.DisplayItemUtils;
 import meteordevelopment.meteorclient.utils.render.color.Color;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.metadata.ModMetadata;
@@ -48,6 +49,7 @@ import xyz.thm.addon.utils.kitbot.KitbotAvailabilityTracker;
 import xyz.thm.addon.utils.kitbot.KitbotChatRouter;
 import xyz.thm.addon.utils.kitbot.KitbotKitCatalog;
 import xyz.thm.addon.utils.server.OnlinePlayers;
+import xyz.thm.addon.utils.server.QuickReconnect;
 import xyz.thm.addon.utils.server.ServerReconnectService;
 import xyz.thm.addon.utils.server.ServerStatusHandler;
 
@@ -80,6 +82,7 @@ public class THMAddon extends MeteorAddon implements ClientModInitializer {
     }
     @Override
     public void onInitializeClient() {
+        ClientLifecycleEvents.CLIENT_STARTED.register(mc -> AddonUpdater.checkOnStartup());
         ClientTickEvents.END_CLIENT_TICK.register(AddonUpdater::promptOnTitle);
         EmoteWheelScreen.registerKey();
         ClientTickEvents.END_CLIENT_TICK.register(EmoteWheelScreen::openOnKey);
@@ -151,6 +154,7 @@ public class THMAddon extends MeteorAddon implements ClientModInitializer {
         MOD_META = FabricLoader.getInstance().getModContainer(MOD_ID).orElseThrow().getMetadata();
         ServerStatusHandler.getInstance();
         ServerReconnectService.getInstance();
+        QuickReconnect.init();
         OnlinePlayers.initialize();
         KitbotAvailabilityTracker.getInstance();
         KitbotChatRouter.getInstance();
