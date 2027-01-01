@@ -149,6 +149,9 @@ class SurroundTest {
         values.add(booleanSetting("tag-switch", true));
         values.add(booleanSetting("self-trap", true));
         values.add(booleanSetting("head", false));
+        values.add(booleanSetting("predict-break", true));
+        values.add(booleanSetting("extension", false));
+        CompoundTag mode = new CompoundTag(); mode.putString("name", "mode"); mode.putString("value", "Future"); values.add(mode);
         CompoundTag placement = new CompoundTag();
         placement.putString("name", "place-mode");
         placement.putString("value", "PacketRepeat");
@@ -162,6 +165,9 @@ class SurroundTest {
         assertTrue(setting(migrated, "auto-disable").getBooleanOr("value", false));
         assertTrue(setting(migrated, "self-trap").getBooleanOr("value", false));
         assertFalse(setting(migrated, "head").getBooleanOr("value", true));
+        assertTrue(setting(migrated, "predict-break").getBooleanOr("value", false));
+        assertFalse(setting(migrated, "extension").getBooleanOr("value", true));
+        assertEquals("Future", choice(migrated, "mode"));
         assertTrue(setting(migrated, "packet").getBooleanOr("value", false));
         assertFalse(setting(migrated, "packet-place-once").getBooleanOr("value", true));
         assertEquals("surround-plus", migrated.getStringOr("name", ""));
@@ -205,6 +211,14 @@ class SurroundTest {
             assertTrue(targets.contains(pos.above(2)));
         }
         assertEquals(1, Surround.footprint(new AABB(0, 64, 0, 1, 65.8, 1), new BlockPos(0, 64, 0), true).size());
+    }
+
+    @Test void extensionFollowsChainedEntitiesButStopsAtClosedCells() {
+        BlockPos base = new BlockPos(0, 64, 0);
+        AABB neighbor = new AABB(1.1, 64, .2, 1.7, 65.8, .8), behind = new AABB(2.1, 64, .2, 2.7, 65.8, .8), far = new AABB(6, 64, 0, 6.6, 65.8, .6);
+        Set<BlockPos> feet = Surround.extendFeet(Set.of(base), 64, java.util.List.of(far, behind, neighbor), pos -> true);
+        assertEquals(Set.of(base, base.east(), base.east(2)), feet);
+        assertEquals(Set.of(base), Surround.extendFeet(Set.of(base), 64, java.util.List.of(neighbor, behind), pos -> !pos.equals(base.east())));
     }
 
     @Test void roofSupportsFormAPlaceableChainOutsideThePlayer() {

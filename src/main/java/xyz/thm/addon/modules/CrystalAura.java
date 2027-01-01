@@ -235,6 +235,10 @@ public class CrystalAura extends Module {
         .name("auto-mine-sync").description("Coordinate crystal attacks with Speedmine's Auto Mine.")
         .defaultValue(false).onChanged(enabled -> this.miningOpenings.clear()).build());
 
+    private final Setting<Boolean> attackOnBreak = sgPrediction.add(new BoolSetting.Builder()
+        .name("attack-on-break").description("Use mined openings once the break is sent, without waiting for the server.")
+        .defaultValue(true).visible(autoMineSync::get).build());
+
     private final Setting<PredictionMode> prediction = sgPrediction.add(new EnumSetting.Builder<PredictionMode>()
         .name("prediction").description("When to predict unconfirmed crystal IDs.").defaultValue(PredictionMode.None).build());
 
@@ -309,7 +313,9 @@ public class CrystalAura extends Module {
     private float boxFade;
     private long lastFrameNs;
     private final SequencedSet<BlockPos> miningOpenings = new LinkedHashSet<>(2);
-    private final Predicate<BlockPos> airAt = pos -> mc.level.getBlockState(pos).isAir();
+    /** Openings whose break was sent, until the server answers or the deadline in ms passes. */
+    private final Map<BlockPos, Long> sentOpenings = new HashMap<>();
+    private final Predicate<BlockPos> airAt = pos -> sentOpenings.containsKey(pos) || mc.level.getBlockState(pos).isAir();
     private final ArrayDeque<Long> removals = new ArrayDeque<>();
     private final AtomicInteger frameBudget = new AtomicInteger();
     private ScheduledExecutorService scheduler;
@@ -364,6 +370,7 @@ public class CrystalAura extends Module {
     private void reset() {
         blueprint.clear();
         miningOpenings.clear();
+        sentOpenings.clear();
         removals.clear();
         currentTarget = null;
         targetBox = null;
@@ -519,8 +526,10 @@ public class CrystalAura extends Module {
 
     private void updateMined() {
         mined.clear();
-        if (!mineIgnore.get()) return;
         long now = System.currentTimeMillis();
+        sentOpenings.values().removeIf(deadline -> now >= deadline);
+        mined.addAll(sentOpenings.keySet());
+        if (!mineIgnore.get()) return;
         othersMining.values().removeIf(time -> now - time > 1000);
         BlockPos self = mc.player.blockPosition();
         for (BlockPos pos : othersMining.keySet()) if (pos.distSqr(self) <= 144) mined.add(pos);
@@ -545,8 +554,16 @@ public class CrystalAura extends Module {
         if (miningOpenings.add(pos.immutable()) && miningOpenings.size() > 2) miningOpenings.removeFirst();
     }
 
-    void onMiningOpeningConfirmed(BlockPos pos) {
-        if (miningOpenings.remove(pos)) lastUpdateMs = 0;
+    /** The server handles packets in order, so a crystal action sent after the break already meets the opening. */
+    void onMiningOpeningSent(BlockPos pos) {
+        if (!attackOnBreak.get()) return;
+        sentOpenings.put(pos.immutable(), System.currentTimeMillis() + PingTracker.rtt() + 100);
+        lastUpdateMs = 0;
+    }
+
+    void onMiningOpeningAnswered(BlockPos pos, boolean open) {
+        sentOpenings.remove(pos);
+        if (open && miningOpenings.remove(pos)) lastUpdateMs = 0;
     }
 
     BlockPos findMiningOpening(List<BlockPos> candidates) {

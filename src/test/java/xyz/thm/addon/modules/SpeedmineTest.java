@@ -607,4 +607,12 @@ class SpeedmineTest {
         return setting;
     }
 
+
+    @Test void crystalSpotNeedsABaseAndFreeSpaceBesideOrOnTheBlock() {
+        BlockPos pos = new BlockPos(0, 64, 0), side = pos.east();
+        assertTrue(Speedmine.hasCrystalSpot(pos, side.below()::equals, side::equals));
+        assertTrue(Speedmine.hasCrystalSpot(pos, pos::equals, pos.above()::equals));
+        assertFalse(Speedmine.hasCrystalSpot(pos, side.below()::equals, pos.west()::equals));
+        assertFalse(Speedmine.hasCrystalSpot(pos, pos.below()::equals, other -> true), "The opening itself is not free yet.");
+    }
 }

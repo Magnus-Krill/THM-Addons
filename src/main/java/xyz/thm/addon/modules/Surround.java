@@ -38,11 +38,14 @@ import net.minecraft.network.protocol.BundlePacket;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.*;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -58,6 +61,7 @@ import xyz.thm.addon.settings.PacketPlacementSettings;
 import xyz.thm.addon.mixin.accessor.ClientLevelPredictionAccessor;
 import xyz.thm.addon.settings.DescribedOption;
 import xyz.thm.addon.utils.InventoryManager;
+import xyz.thm.addon.utils.MotionExtrapolation;
 import xyz.thm.addon.utils.PacketPlaceTracker;
 import xyz.thm.addon.utils.BreakPredictor;
 import xyz.thm.addon.utils.PingTracker;
@@ -66,6 +70,7 @@ import xyz.thm.addon.utils.RenderUtilsTHM;
 
 import java.util.*;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 public class Surround extends Module {
     public static Surround INSTANCE;
@@ -76,31 +81,39 @@ public class Surround extends Module {
     private final SettingGroup sgAdvanced = settings.createGroup("Advanced", false);
     private final SettingGroup sgRender = settings.createGroup("Render");
 
+    private final Setting<Mode> mode = sgGeneral.add(new EnumSetting.Builder<Mode>()
+        .name("mode").description("How placements are planned and repeated.")
+        .defaultValue(Mode.THM).onChanged(value -> {
+            if (!isActive()) return;
+            reset(true);
+            onActivate();
+        }).build());
+
     private final Setting<List<Block>> blocks = sgGeneral.add(new BlockListSetting.Builder()
         .name("blocks").description("Blocks to use for surrounding.")
         .defaultValue(Blocks.OBSIDIAN, Blocks.CRYING_OBSIDIAN, Blocks.NETHERITE_BLOCK).build());
 
-    private final PacketPlacementSettings packet = new PacketPlacementSettings(sgGeneral);
+    private final PacketPlacementSettings packet = new PacketPlacementSettings(sgGeneral, this::thm);
 
     private final Setting<Boolean> packetOnce = sgGeneral.add(new BoolSetting.Builder()
         .name("packet-place-once").description("Wait for server confirmation before retrying.")
-        .defaultValue(true).visible(packet::enabled).build());
+        .defaultValue(true).visible(() -> thm() && packet.enabled()).build());
 
     private final Setting<ReplaceTrigger> replaceTrigger = sgGeneral.add(new EnumSetting.Builder<ReplaceTrigger>()
         .name("replace-trigger").description("When to replace broken blocks.")
-        .defaultValue(ReplaceTrigger.onPacket).build());
+        .defaultValue(ReplaceTrigger.onPacket).visible(this::thm).build());
 
     private final Setting<Integer> blocksPerTick = sgGeneral.add(new IntSetting.Builder()
         .name("blocks-per-tick").description("Maximum placements per tick.")
-        .defaultValue(4).min(1).sliderMax(8).visible(this::usesLocalPlacementRate).build());
+        .defaultValue(4).min(1).sliderMax(8).visible(() -> !thm() || usesLocalPlacementRate()).build());
 
     private final Setting<Integer> delay = sgGeneral.add(new IntSetting.Builder()
         .name("place-delay").description("Ticks between normal placement batches.")
-        .defaultValue(0).min(0).sliderMax(10).visible(this::usesLocalPlacementRate).build());
+        .defaultValue(0).min(0).sliderMax(10).visible(() -> thm() && usesLocalPlacementRate()).build());
 
     private final Setting<Coverage> coverage = sgShape.add(new EnumSetting.Builder<Coverage>()
         .name("coverage").description("Which levels to surround.")
-        .defaultValue(Coverage.Feet).build());
+        .defaultValue(Coverage.Feet).visible(this::thm).build());
 
     private final Setting<Boolean> selfTrap = sgShape.add(new BoolSetting.Builder()
         .name("self-trap").description("Add walls at head height.")
@@ -110,13 +123,29 @@ public class Surround extends Module {
         .name("head").description("Add a roof to Self Trap.")
         .defaultValue(true).visible(selfTrap::get).build());
 
+    private final Setting<Boolean> antiStep = sgShape.add(new BoolSetting.Builder()
+        .name("anti-step").description("Add a second roof layer.")
+        .defaultValue(false).visible(() -> selfTrap.get() && selfTrapHead.get()).build());
+
+    private final Setting<Boolean> extension = sgShape.add(new BoolSetting.Builder()
+        .name("extension").description("Surround entities that block your surround.")
+        .defaultValue(true).visible(() -> !thm()).build());
+
+    private final Setting<Boolean> corners = sgShape.add(new BoolSetting.Builder()
+        .name("corners").description("Fill the diagonal corners.")
+        .defaultValue(false).visible(() -> !thm()).build());
+
+    private final Setting<Boolean> blocker = sgShape.add(new BoolSetting.Builder()
+        .name("blocker").description("Cover every side of blocks being mined.")
+        .defaultValue(false).visible(() -> !thm()).build());
+
     private final Setting<Expansion> expansion = sgShape.add(new EnumSetting.Builder<Expansion>()
         .name("expansion").description("When to extend the surround.")
-        .defaultValue(Expansion.Edges).build());
+        .defaultValue(Expansion.Edges).visible(this::thm).build());
 
     private final Setting<Boolean> support = sgShape.add(new BoolSetting.Builder()
         .name("support").description("Add blocks below your feet.")
-        .defaultValue(true).build());
+        .defaultValue(true).visible(this::thm).build());
 
     private final Setting<Boolean> rotate = sgPlace.add(new BoolSetting.Builder()
         .name("rotate").description("Rotate toward each placement.")
@@ -125,6 +154,10 @@ public class Surround extends Module {
     private final Setting<Boolean> airplace = sgPlace.add(new BoolSetting.Builder()
         .name("airplace").description("Place without an adjacent block.")
         .defaultValue(false).build());
+
+    private final Setting<Boolean> airHead = sgPlace.add(new BoolSetting.Builder()
+        .name("air-head").description("Airplace one block above your head.")
+        .defaultValue(false).visible(() -> !thm() && airplace.get()).build());
 
     private final Setting<Boolean> inventorySwap = sgPlace.add(new BoolSetting.Builder()
         .name("inventory-swap").description("Use blocks from your main inventory.")
@@ -140,11 +173,11 @@ public class Surround extends Module {
 
     private final Setting<CenterMode> centerMode = sgMovement.add(new EnumSetting.Builder<CenterMode>()
         .name("center-mode").description("How to center the player.")
-        .defaultValue(CenterMode.NCP).build());
+        .defaultValue(CenterMode.NCP).visible(this::thm).build());
 
     private final Setting<Boolean> phased = sgMovement.add(new BoolSetting.Builder()
         .name("phased").description("Skip centering inside solid blocks.")
-        .defaultValue(false).visible(() -> centerMode.get() == CenterMode.NCP).build());
+        .defaultValue(false).visible(() -> thm() && centerMode.get() == CenterMode.NCP).build());
 
     private final Setting<Boolean> onlyOnGround = sgMovement.add(new BoolSetting.Builder()
         .name("only-on-ground").description("Only place while on the ground.")
@@ -156,15 +189,15 @@ public class Surround extends Module {
 
     private final Setting<CrystalHandling> crystalHandling = sgAdvanced.add(new EnumSetting.Builder<CrystalHandling>()
         .name("crystal-handling").description("How to handle obstructing crystals.")
-        .defaultValue(CrystalHandling.Both).build());
+        .defaultValue(CrystalHandling.Both).visible(this::thm).build());
 
     private final Setting<PacketEvents> packetEvents = sgAdvanced.add(new EnumSetting.Builder<PacketEvents>()
         .name("packet-events").description("Extra packets that trigger placement checks.")
-        .defaultValue(PacketEvents.Both).visible(() -> replaceTrigger.get() == ReplaceTrigger.onPacket).build());
+        .defaultValue(PacketEvents.Both).visible(() -> thm() && replaceTrigger.get() == ReplaceTrigger.onPacket).build());
 
     private final Setting<Double> shiftDelay = sgAdvanced.add(new DoubleSetting.Builder()
         .name("shift-delay").description("Ticks between rejected placement retries.")
-        .defaultValue(1.0).min(0).sliderMax(5).build());
+        .defaultValue(1.0).min(0).sliderMax(5).visible(this::thm).build());
 
     private final Setting<Integer> confirmationTimeout = sgAdvanced.add(new IntSetting.Builder()
         .name("confirmation-timeout").description("Ticks before clearing an unconfirmed placement.")
@@ -172,12 +205,12 @@ public class Surround extends Module {
 
     private final Setting<Boolean> predict = sgAdvanced.add(new BoolSetting.Builder()
         .name("predict-break").description("Keep placements arriving as a block breaks, timed to your ping.")
-        .defaultValue(false).visible(() -> replaceTrigger.get() == ReplaceTrigger.onPacket).build());
+        .defaultValue(false).visible(() -> thm() && replaceTrigger.get() == ReplaceTrigger.onPacket).build());
 
     private final Setting<Integer> predictLead = sgAdvanced.add(new IntSetting.Builder()
         .name("predict-lead").description("Extra lead time in milliseconds.")
         .defaultValue(0).min(-100).sliderRange(-50, 100)
-        .visible(() -> predict.get() && replaceTrigger.get() == ReplaceTrigger.onPacket).build());
+        .visible(() -> thm() && predict.get() && replaceTrigger.get() == ReplaceTrigger.onPacket).build());
 
     private final Setting<Boolean> tagSwitch =sgAdvanced.add(new BoolSetting.Builder()
         .name("auto-disable").description("Disable once the surround is confirmed.")
@@ -215,6 +248,11 @@ public class Surround extends Module {
     private volatile int generation;
     private boolean attackedThisTick;
     private boolean antiMineHeld;
+    /** Future mode: attacked crystal IDs, the last burst, and step detection. */
+    private final Map<Integer, Long> attackedCrystals = new HashMap<>();
+    private long lastBurst;
+    private int batchSent;
+    private boolean wasOnGround, stepped;
 
     public Surround() {
         super(THMAddon.PVP, "surround-plus", "Builds and maintains a server-confirmed surround.");
@@ -270,11 +308,11 @@ public class Surround extends Module {
         for (String group : List.of("General", "Shape", "Placement", "Movement", "Advanced", "Render")) grouped.put(group, new ListTag());
         for (var entry : values.entrySet()) {
             String group = switch (entry.getKey()) {
-                case "blocks", "packet", "packet-mode", "packet-place-once", "replace-trigger", "blocks-per-tick", "place-delay" -> "General";
-                case "coverage", "self-trap", "head", "expansion", "support" -> "Shape";
-                case "rotate", "airplace", "inventory-swap", "multitask", "strict-directions" -> "Placement";
+                case "mode", "blocks", "packet", "packet-mode", "packet-place-once", "replace-trigger", "blocks-per-tick", "place-delay" -> "General";
+                case "coverage", "self-trap", "head", "anti-step", "extension", "corners", "blocker", "expansion", "support" -> "Shape";
+                case "rotate", "airplace", "air-head", "inventory-swap", "multitask", "strict-directions" -> "Placement";
                 case "center-mode", "phased", "only-on-ground", "disable-on" -> "Movement";
-                case "crystal-handling", "packet-events", "shift-delay", "confirmation-timeout", "auto-disable" -> "Advanced";
+                case "crystal-handling", "packet-events", "shift-delay", "confirmation-timeout", "predict-break", "predict-lead", "auto-disable" -> "Advanced";
                 case "render-style", "shape-mode", "side-color", "line-color", "fade-time" -> "Render";
                 default -> null;
             };
@@ -322,6 +360,7 @@ public class Surround extends Module {
         world = mc.level;
         if (mc.player == null || world == null) return;
         initialY = mc.player.getY();
+        if (!thm()) return;
         if (centerMode.get() == CenterMode.Teleport) PlayerUtils.centerPlayer();
         rebuildTargets();
     }
@@ -341,6 +380,9 @@ public class Surround extends Module {
         mining.clear();
         breaks.clear();
         renderMap.clear();
+        attackedCrystals.clear();
+        lastBurst = System.nanoTime() - BURST_INTERVAL;
+        wasOnGround = stepped = false;
         targets = Set.of();
         budget.reset();
         world = null;
@@ -359,15 +401,25 @@ public class Surround extends Module {
         if (mc.player == null || world == null) return;
         budget.advanceTick();
         attackedThisTick = false;
+        batchSent = 0;
         expirePlacements();
         long now = System.nanoTime();
-        mining.entrySet().removeIf(entry -> now - entry.getValue() > 2_000_000_000L);
+        if (thm()) mining.entrySet().removeIf(entry -> now - entry.getValue() > 2_000_000_000L);
         renderMap.entrySet().removeIf(entry -> now - entry.getValue() > fadeTime.get() * 1_000_000_000L);
         // Rebase the height once AntiMine lets go of the player.
         boolean held = PvpSync.keepsAntiMinePosition();
         if (held || antiMineHeld) initialY = mc.player.getY();
         antiMineHeld = held;
+        if (!thm()) {
+            // A step keeps you on the ground at both ends; falls and knockback do not.
+            boolean ground = mc.player.onGround();
+            stepped = ground && wasOnGround && mc.player.getY() - initialY > 0.05
+                && world.noCollision(mc.player, mc.player.getBoundingBox().move(0, 1, 0));
+            initialY = mc.player.getY();
+            wasOnGround = ground;
+        }
         if (shouldDisable()) { toggle(); return; }
+        if (!thm()) { tickFuture(); return; }
         if (centerMode.get() == CenterMode.NCP && !held && !PvpSync.keepsJitter() && !Warp.steering()) center();
         rebuildTargets();
         if (!canAct()) return;
@@ -377,7 +429,12 @@ public class Surround extends Module {
             !world.getBlockState(pos).canBeReplaced() && !pending.containsKey(pos))) toggle();
     }
 
+    private boolean thm() { return mode.get() == Mode.THM; }
+
     private boolean shouldDisable() {
+        // Knockback also moves you up, so only count upward motion without a recent hit.
+        if (!thm()) return disableOn.get().jump && mc.player.hurtTime <= 4 && mc.player.getDeltaMovement().y > 0
+            || disableOn.get().height && stepped;
         return (disableOn.get().jump && mc.options.keyJump.isDown())
             || (disableOn.get().height && Math.abs(mc.player.getY() - initialY) > 0.05);
     }
@@ -395,6 +452,7 @@ public class Surround extends Module {
         Set<BlockPos> feet = footprint(mc.player.getBoundingBox(), mc.player.blockPosition(), expansion.get().edges);
         targets = plan(feet, coverage.get().eyes || selfTrap.get(),
             coverage.get().roof || selfTrap.get() && selfTrapHead.get(), airplace.get(), support.get());
+        if (selfTrap.get() && selfTrapHead.get() && antiStep.get()) for (BlockPos pos : feet) targets.add(pos.above(3));
         if (expansion.get().mining) {
             for (BlockPos pos : mining.keySet()) {
                 if (!targets.contains(pos)) continue;
@@ -499,13 +557,8 @@ public class Surround extends Module {
                 return;
             }
             if (!budget.dispatch(limit, batchDelay, () -> {
-                if (immediate && rotate.get()) {
-                    float yaw = (float) Rotations.getYaw(actualHit.getLocation()), pitch = (float) Rotations.getPitch(actualHit.getLocation());
-                    mc.getConnection().send(new ServerboundMovePlayerPacket.Rot(yaw, pitch, mc.player.onGround(), mc.player.horizontalCollision));
-                    Rotations.serverYaw = yaw;
-                    Rotations.serverPitch = pitch;
-                }
-                return sendPlacement(pos, actualHit, actualSlot);
+                if (immediate && rotate.get()) sendRotation(actualHit);
+                return sendPlacement(pos, actualHit, actualSlot, mode);
             })) {
                 pending.remove(pos);
                 return;
@@ -520,6 +573,13 @@ public class Surround extends Module {
         };
         if (rotate.get() && !immediate) Rotations.rotate(Rotations.getYaw(hit.getLocation()), Rotations.getPitch(hit.getLocation()), 50, action);
         else action.run();
+    }
+
+    private void sendRotation(BlockHitResult hit) {
+        float yaw = (float) Rotations.getYaw(hit.getLocation()), pitch = (float) Rotations.getPitch(hit.getLocation());
+        mc.getConnection().send(new ServerboundMovePlayerPacket.Rot(yaw, pitch, mc.player.onGround(), mc.player.horizontalCollision));
+        Rotations.serverYaw = yaw;
+        Rotations.serverPitch = pitch;
     }
 
     private boolean usesLocalPlacementRate() {
@@ -562,6 +622,7 @@ public class Surround extends Module {
         if (inventorySwap.get() && mc.player.containerMenu == mc.player.inventoryMenu && mc.player.containerMenu.getCarried().isEmpty()) {
             for (int slot = 9; slot < 36; slot++) if (isBlock(mc.player.getInventory().getItem(slot))) return slot;
         }
+        if (!thm()) for (int slot = 0; slot < 9; slot++) if (mc.player.getInventory().getItem(slot).is(Items.ENDER_CHEST)) return slot;
         return -1;
     }
 
@@ -569,9 +630,8 @@ public class Surround extends Module {
         return !stack.isEmpty() && stack.getItem() instanceof BlockItem item && blocks.get().contains(item.getBlock());
     }
 
-    private boolean sendPlacement(BlockPos pos, BlockHitResult hit, int slot) {
+    private boolean sendPlacement(BlockPos pos, BlockHitResult hit, int slot, PacketPlacementSettings.Mode mode) {
         InteractionHand hand = slot == SlotUtils.OFFHAND ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
-        var mode = packet.mode();
         if (hand == InteractionHand.OFF_HAND) return PlacementUtils.sendPlacement(pos, hit, hand, mode);
         boolean[] sent = {false};
         InventoryManager.withItem(this, slot, mode.isPacket(), xyz.thm.addon.utils.SwapManager.SURROUND, multitask.get(),
@@ -605,7 +665,7 @@ public class Surround extends Module {
         }
         PacketPlaceTracker.forget(pos);
         if (!state.canBeReplaced()) lastAttempt.remove(pos);
-        if (replaceTrigger.get() != ReplaceTrigger.onPacket || !state.canBeReplaced() || !canAct()) return;
+        if (!thm() || replaceTrigger.get() != ReplaceTrigger.onPacket || !state.canBeReplaced() || !canAct()) return;
         rebuildTargets();
         if (!targets.contains(pos)) return;
         var prediction = ((ClientLevelPredictionAccessor) level).thm$getBlockStatePredictionHandler();
@@ -638,7 +698,7 @@ public class Surround extends Module {
         while (iterator.hasNext()) {
             var entry = iterator.next();
             Placement placement = entry.getValue();
-            if (placement.sent && packet.enabled() && !packetOnce.get()) {
+            if (thm() && placement.sent && packet.enabled() && !packetOnce.get()) {
                 iterator.remove();
                 continue;
             }
@@ -699,6 +759,7 @@ public class Surround extends Module {
     }
 
     private void onAuxiliaryPacket(Packet<?> received) {
+        if (!thm()) { onFuturePacket(received); return; }
         if (isBreakEffect(received)) {
             preplaceBreak((ClientboundLevelEventPacket) received);
         } else if (isMiningTick(received)) {
@@ -757,6 +818,193 @@ public class Surround extends Module {
         }
     }
 
+    // ── Future mode ───────────────────────────────────────────────────────────
+
+    /** One placement per tick is always allowed; a larger batch needs this pause. */
+    private static final long BURST_INTERVAL = 300_000_000L;
+    private static final Direction[] SUPPORT_SIDES = {Direction.DOWN, Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST};
+
+    private void tickFuture() {
+        long now = System.nanoTime();
+        attackedCrystals.values().removeIf(time -> now - time > 1_000_000_000L);
+        if (!canAct()) return;
+        List<BlockPos> cells = futureCells();
+        if (cells.isEmpty()) {
+            if (tagSwitch.get() && !targets.isEmpty() && targets.stream().noneMatch(this::isOpen)) toggle();
+            return;
+        }
+        BlockPos first = cells.stream().map(this::nextStep).filter(Objects::nonNull).findFirst().orElse(null);
+        if (first == null || findBlock() == -1) return;
+        if (!rotate.get()) { placeBatch(null, null); return; }
+        Vec3 aim = futureHit(first).getLocation();
+        if (!PvpSync.allowsRotation(Rotations.getYaw(aim))) return;
+        int expectedGeneration = generation;
+        Rotations.rotate(Rotations.getYaw(aim), Rotations.getPitch(aim), 50, () -> {
+            if (generation == expectedGeneration) placeBatch(null, first);
+        });
+    }
+
+    private void onFuturePacket(Packet<?> received) {
+        if (received instanceof ClientboundBlockDestructionPacket crack) {
+            if (crack.getProgress() < 0 || crack.getProgress() > 9) mining.remove(crack.getPos());
+            else if (blocker.get() && targets.contains(crack.getPos())) mining.put(crack.getPos().immutable(), System.nanoTime());
+        } else if (received instanceof ClientboundExplodePacket explosion) {
+            // The blast just cleared its crystal, so refill around it before the next one lands.
+            BlockPos center = BlockPos.containing(explosion.center());
+            placeBatch(new AABB(center).inflate(0.5, 0, 0.5).expandTowards(0, 1, 0), null);
+        }
+    }
+
+    /** Places the most overdue cells. {@code aimed} is already covered by this tick's rotation. */
+    private void placeBatch(AABB area, BlockPos aimed) {
+        if (!canAct()) return;
+        int limit = System.nanoTime() - lastBurst >= BURST_INTERVAL ? blocksPerTick.get() : 1;
+        // Ticks and explosions share one allowance.
+        limit = Math.min(limit, blocksPerTick.get() - batchSent);
+        int sent = 0;
+        for (BlockPos cell : futureCells()) {
+            if (area != null && !area.intersects(new AABB(cell))) continue;
+            // A support placed here makes the cell itself placeable right after.
+            BlockPos previous = null;
+            for (BlockPos step = nextStep(cell); step != null && !step.equals(previous) && sent < limit; step = nextStep(cell)) {
+                if (!placeFuture(step, aimed)) break;
+                batchSent++;
+                if (++sent > 1 || area != null) lastBurst = System.nanoTime();
+                if (step.equals(cell)) break;
+                previous = step;
+            }
+            if (sent >= limit) return;
+        }
+    }
+
+    private boolean placeFuture(BlockPos pos, BlockPos aimed) {
+        int slot = findBlock();
+        BlockHitResult hit = futureHit(pos);
+        if (slot == -1 || hit == null) return false;
+        if (rotate.get() && !pos.equals(aimed)) {
+            if (!mc.player.onGround() || !PvpSync.allowsRotation(Rotations.getYaw(hit.getLocation()), true)) return false;
+            sendRotation(hit);
+        }
+        long now = System.nanoTime();
+        for (EndCrystal crystal : world.getEntitiesOfClass(EndCrystal.class, new AABB(pos), EndCrystal::isAlive)) {
+            if (attackedCrystals.putIfAbsent(crystal.getId(), now) != null) continue;
+            mc.getConnection().send(new ServerboundAttackPacket(crystal.getId()));
+            SwingMode.Both.attackSwing(InteractionHand.MAIN_HAND);
+        }
+        BlockState before = world.getBlockState(pos);
+        if (!before.canBeReplaced() && !pending.containsKey(pos)) {
+            mc.gameMode.startDestroyBlock(pos, Direction.UP);
+            before = world.getBlockState(pos);
+            if (!before.canBeReplaced()) return false;
+        }
+        boolean shown = !before.canBeReplaced();
+        if (!sendPlacement(pos, hit, slot, shown ? PacketPlacementSettings.Mode.Direct : PacketPlacementSettings.Mode.Normal)) return false;
+        lastAttempt.put(pos, now);
+        if (!shown) {
+            Placement placement = new Placement(before, now);
+            placement.sent = true;
+            placement.hit = hit;
+            BlockState predicted = world.getBlockState(pos);
+            if (!predicted.canBeReplaced()) placement.predicted = predicted;
+            pending.put(pos, placement);
+        }
+        if (renderStyle.get() != RenderStyle.Off) renderMap.put(pos, now);
+        return true;
+    }
+
+    /** Open or unconfirmed cells, least recently tried first, then farthest from the player. */
+    private List<BlockPos> futureCells() {
+        AABB body = mc.player.getBoundingBox();
+        // Half blocks count as the level above, e.g. on an ender chest.
+        int y = Mth.floor(body.minY + 0.5), roofY = Mth.ceil(body.maxY - 1e-7);
+        Set<BlockPos> own = PlacementUtils.horizontalFootprint(body, y), feet = own;
+        if (extension.get()) {
+            List<AABB> blockers = world.getEntities(mc.player, body.inflate(FUTURE_RANGE, 0, FUTURE_RANGE), Surround::blocksPlacement)
+                .stream().map(MotionExtrapolation::serverBox).toList();
+            feet = extendFeet(own, y, blockers, this::isOpen);
+        }
+        List<BlockPos> cells = new ArrayList<>(plan(feet, false, false, false, false));
+        if (corners.get()) for (BlockPos pos : own) for (Direction side : Direction.Plane.HORIZONTAL) {
+            BlockPos corner = pos.relative(side).relative(side.getClockWise());
+            if (!feet.contains(corner)) cells.add(corner);
+        }
+        cells.sort(Comparator.comparingDouble(pos -> -mc.player.distanceToSqr(Vec3.atCenterOf(pos))));
+        targets = new LinkedHashSet<>(cells);
+        mining.keySet().removeIf(pos -> !targets.contains(pos) || world.getBlockState(pos).canBeReplaced());
+        if (blocker.get()) for (BlockPos pos : mining.keySet()) for (Direction side : Direction.values()) targets.add(pos.relative(side));
+        if (selfTrap.get()) {
+            for (BlockPos pos : plan(own, false, false, false, false)) targets.add(pos.above());
+            if (selfTrapHead.get()) for (BlockPos pos : own) {
+                targets.add(pos.atY(roofY));
+                if (antiStep.get()) targets.add(pos.atY(roofY + 1));
+            }
+        }
+        if (airplace.get() && airHead.get()) own.stream().map(pos -> pos.atY(roofY)).filter(this::isClear).findFirst().ifPresent(targets::add);
+        lastAttempt.keySet().retainAll(targets);
+        List<BlockPos> missing = new ArrayList<>(targets);
+        missing.removeIf(pos -> !canFill(pos));
+        missing.sort(Comparator.comparingLong(pos -> lastAttempt.getOrDefault(pos, Long.MIN_VALUE)));
+        return missing;
+    }
+
+    /** Adds the footprint of every entity that stands in an open ring cell, including chains of them. */
+    static Set<BlockPos> extendFeet(Set<BlockPos> feet, int y, List<AABB> blockers, Predicate<BlockPos> open) {
+        Set<BlockPos> result = new LinkedHashSet<>(feet);
+        List<AABB> left = new ArrayList<>(blockers);
+        while (left.removeIf(box -> {
+            boolean touches = plan(result, false, false, false, false).stream()
+                .anyMatch(pos -> open.test(pos) && box.intersects(new AABB(pos)));
+            if (touches) result.addAll(PlacementUtils.horizontalFootprint(box, y));
+            return touches;
+        }));
+        return result;
+    }
+
+    /** The cell itself, or the next support block it needs; null when neither can be placed. */
+    private BlockPos nextStep(BlockPos cell) {
+        if (futureHit(cell) != null) return cell;
+        return PlacementUtils.findSupportStep(cell, SUPPORT_SIDES, 3, this::canFill, pos -> futureHit(pos) != null);
+    }
+
+    private BlockHitResult futureHit(BlockPos pos) {
+        Placement placement = pending.get(pos);
+        // The stored click lands elsewhere once its support is gone.
+        return placement != null && placement.hit != null && (placement.hit.getBlockPos().equals(pos)
+            || PlacementUtils.isSupportBlock(world.getBlockState(placement.hit.getBlockPos()))) ? placement.hit : hit(pos);
+    }
+
+    private static final double FUTURE_RANGE = 4.5;
+
+    private boolean canFill(BlockPos pos) {
+        return isOpen(pos) && Level.isInSpawnableBounds(pos) && world.getWorldBorder().isWithinBounds(pos)
+            && world.getChunkSource().hasChunk(pos.getX() >> 4, pos.getZ() >> 4)
+            && mc.player.distanceToSqr(Vec3.atCenterOf(pos)) <= FUTURE_RANGE * FUTURE_RANGE && isClear(pos);
+    }
+
+    /** Unconfirmed placements stay open, so they are repeated until the server answers. */
+    private boolean isOpen(BlockPos pos) {
+        BlockState state = world.getBlockState(pos);
+        return pending.containsKey(pos) || state.canBeReplaced() || state.getDestroySpeed(world, pos) == 0;
+    }
+
+    private boolean isClear(BlockPos pos) {
+        AABB box = new AABB(pos);
+        boolean blocked = false, freshCrystal = false;
+        for (Entity entity : world.getEntities((Entity) null, box.inflate(1))) {
+            if (entity instanceof EndCrystal) freshCrystal |= entity.tickCount <= 2 && entity.getBoundingBox().intersects(box);
+            else if (blocksPlacement(entity) && (entity == mc.player ? entity.getBoundingBox() : MotionExtrapolation.serverBox(entity)).intersects(box)) {
+                if (entity == mc.player) return false;
+                blocked = true;
+            }
+        }
+        // A crystal that just spawned here proves the other entity already left on the server.
+        return !blocked || freshCrystal;
+    }
+
+    private static boolean blocksPlacement(Entity entity) {
+        return entity.blocksBuilding && !entity.isRemoved() && !entity.isSpectator() && !(entity instanceof EndCrystal);
+    }
+
     private void center() {
         if (phased.get() && PlacementUtils.isPhasing()) return;
         BlockPos pos = mc.player.blockPosition();
@@ -785,6 +1033,8 @@ public class Surround extends Module {
         BlockState predicted;
         boolean sent;
         boolean speculative;
+        /** Future mode repeats this click while the prediction covers the support face. */
+        BlockHitResult hit;
         Placement(BlockState before, long started) { this.before = before; this.started = started; }
     }
 
@@ -809,6 +1059,14 @@ public class Surround extends Module {
             return true;
         }
         void cancel() { reserved--; }
+    }
+
+    public enum Mode implements DescribedOption {
+        THM("Send once, then wait for the server."),
+        Future("Place in bursts and repeat until the server confirms.");
+        private final String description;
+        Mode(String description) { this.description = description; }
+        @Override public String description() { return description; }
     }
 
     public enum Coverage implements DescribedOption {

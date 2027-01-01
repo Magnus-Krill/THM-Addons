@@ -31,6 +31,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 import xyz.thm.addon.THMAddon;
 import xyz.thm.addon.settings.PacketPlacementSettings;
+import xyz.thm.addon.utils.MotionExtrapolation;
 import xyz.thm.addon.utils.PlacementUtils;
 import xyz.thm.addon.utils.RenderUtilsTHM;
 
@@ -137,7 +138,7 @@ public class AntiPhase extends Module {
         FindItemResult scaffolding = InvUtils.findInHotbar(Items.SCAFFOLDING);
         if (!scaffolding.found()) return;
 
-        BlockPos feet = target.blockPosition();
+        BlockPos feet = BlockPos.containing(MotionExtrapolation.feet(MotionExtrapolation.serverBox(target)));
         if (!mc.level.getBlockState(feet).canBeReplaced()) return;
         if (!PlayerUtils.isWithin(net.minecraft.world.phys.Vec3.atCenterOf(feet), reach.get())) return;
 

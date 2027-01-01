@@ -51,7 +51,10 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectUtil;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantments;
@@ -60,6 +63,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LevelEvent;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import xyz.thm.addon.THMAddon;
 import xyz.thm.addon.mixin.accessor.ClientLevelPredictionAccessor;
 import xyz.thm.addon.mixin.accessor.ClientPlayerInteractionManagerTHMAccessor;
@@ -68,6 +73,8 @@ import xyz.thm.addon.settings.DescribedOption;
 import xyz.thm.addon.system.THMSystem;
 import xyz.thm.addon.utils.DeepSwapManager;
 import xyz.thm.addon.utils.InventoryManager;
+import xyz.thm.addon.utils.MotionExtrapolation;
+import xyz.thm.addon.utils.PlacementUtils;
 import xyz.thm.addon.utils.RangeUtils;
 import xyz.thm.addon.utils.SwapManager;
 import xyz.thm.addon.utils.ToolLatency;
@@ -76,6 +83,7 @@ import xyz.thm.addon.utils.ThmMembers;
 
 import java.util.*;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 import static xyz.thm.addon.THMAddon.THMColor;
 
@@ -161,6 +169,27 @@ public class Speedmine extends Module {
     public final Setting<Boolean> feetFirst = sgAuto.add(new BoolSetting.Builder()
         .name("feet-first")
         .description("Break the lowest targets first, so an enemy's feet go before their head. Applies to bedrock too.")
+        .defaultValue(false)
+        .visible(autoMine::get)
+        .build());
+
+    private final Setting<Boolean> crystalFirst = sgAuto.add(new BoolSetting.Builder()
+        .name("crystal-first")
+        .description("Prefer blocks next to a free crystal spot.")
+        .defaultValue(true)
+        .visible(autoMine::get)
+        .build());
+
+    private final Setting<Boolean> ignoreNaked = sgAuto.add(new BoolSetting.Builder()
+        .name("ignore-naked")
+        .description("Skip enemies without armor.")
+        .defaultValue(false)
+        .visible(autoMine::get)
+        .build());
+
+    private final Setting<Boolean> crawlEscape = sgAuto.add(new BoolSetting.Builder()
+        .name("crawl-escape")
+        .description("Mine the block that keeps you crawling while an enemy is near.")
         .defaultValue(false)
         .visible(autoMine::get)
         .build());
@@ -325,6 +354,13 @@ public class Speedmine extends Module {
         .name("silent-swap")
         .description("Swap to the best tool via packet without visually changing your held item.")
         .defaultValue(true)
+        .build());
+
+    private final Setting<Boolean> readyTool = sgMine.add(new BoolSetting.Builder()
+        .name("ready-tool")
+        .description("Hold the tool silently while you look at a block with an empty hand.")
+        .defaultValue(true)
+        .visible(() -> silentSwap.get() && this.swapMode.get() != SwapMode.SameTick)
         .build());
 
     public final Setting<SwapMode> swapMode = sgMine.add(new EnumSetting.Builder<SwapMode>()
@@ -593,10 +629,8 @@ public class Speedmine extends Module {
     public void onServerBlockUpdate(ClientLevel level, BlockPos pos, BlockState state) {
         if (!isActive() || level != mc.level || mc.player == null) return;
         confirmBreak(pos, state);
-        if (state.isAir()) {
-            CrystalAura aura = CrystalAura.activeMiningSync();
-            if (aura != null) aura.onMiningOpeningConfirmed(pos);
-        }
+        CrystalAura aura = CrystalAura.activeMiningSync();
+        if (aura != null) aura.onMiningOpeningAnswered(pos, state.isAir());
         if (!pos.equals(lastBrokenPos)) return;
         packetReplacement = state.isAir() ? null : state;
         if (rebreakTrigger.get() == RebreakTrigger.onPacket && packetReplacement != null) {
@@ -750,6 +784,11 @@ public class Speedmine extends Module {
             else if (secondary != null && (keeps || secondary.dueNextTick())) holdTool(secondary.startSlot);
             else if (swapMode.get() == SwapMode.SameTick) releaseHeldSlot();
             else if (keeps && heldSlot != -1 && !pendingBreaks.isEmpty()) holdTool(heldSlot);
+            else if (primary == null && secondary == null) {
+                // Efficiency counts only after a server tick with the tool held, so swapping on the click makes the first break slow.
+                int ready = readySlot();
+                if (ready != -1) holdTool(ready);
+            }
         }
 
         if (resendStopDue) resendDroppedStop();
@@ -793,6 +832,7 @@ public class Speedmine extends Module {
             releaseHeldSlot();
             return;
         }
+        if (!mining && !pending && heldSlot == readySlot()) return;
         idleTicks = mining || pending ? 0 : Math.min(IDLE_RELEASE_TICKS, idleTicks + 1);
         // Check after this tick's placements before releasing the keep-mode hold.
         SwapMode mode = validationToolSlot() != -1 ? SwapMode.ToolHold : swapMode.get();
@@ -1011,7 +1051,11 @@ public class Speedmine extends Module {
         withMiningTool(ctx, silent, () -> ctx.stopSent = sendSequencedAction(action, ctx, clientRemove));
         if (!ctx.stopSent) return false;
         if (behindDelayed) stopBehindDelayed = ctx.pos;
-        if (aura != null) aura.awaitMiningOpening(ctx.pos);
+        if (aura != null) {
+            aura.awaitMiningOpening(ctx.pos);
+            // A delayed break finishes later, so only a break the server does at once counts as open.
+            if (!ctx.requiresValidation()) aura.onMiningOpeningSent(ctx.pos);
+        }
         if (ctx.requiresValidation() || (silent && swapMode.get() == SwapMode.ToolHold)) trackValidation(ctx);
 
         if (clientRemove) {
@@ -1162,18 +1206,26 @@ public class Speedmine extends Module {
     /** Every valid target around nearby enemies, nearest first. */
     private List<BlockPos> findAutoTargets() {
         List<Player> enemies = new ArrayList<>();
-        int friends = 0, members = 0, distant = 0;
+        int friends = 0, members = 0, distant = 0, naked = 0;
         for (Player player : mc.level.players()) {
             if (player == mc.player || !player.isAlive() || player.isSpectator() || player.getAbilities().invulnerable) continue;
             if (Friends.get().isFriend(player)) { friends++; continue; }
             if (THMSystem.get().ignoreThmMembers.get() && ThmMembers.isThmMember(player)) { members++; continue; }
             if (player.distanceTo(mc.player) > enemyRange.get()) { distant++; continue; }
+            if (ignoreNaked.get() && !wearsArmor(player)) { naked++; continue; }
             enemies.add(player);
         }
         if (enemies.isEmpty()) {
             if (debugAutoMine.get()) autoMineStatus = String.format(Locale.ROOT,
-                "No eligible players (friends=%d, THM=%d, distant=%d).", friends, members, distant);
+                "No eligible players (friends=%d, THM=%d, distant=%d, naked=%d).", friends, members, distant, naked);
             return List.of();
+        }
+        if (crawlEscape.get() && !bedrockOnly.get() && mc.player.isVisuallyCrawling()) {
+            List<BlockPos> ceiling = new ArrayList<>();
+            for (BlockPos pos : PlacementUtils.horizontalFootprint(mc.player.getBoundingBox(), mc.player.blockPosition().getY() + 1)) {
+                if (BlockUtils.canBreak(pos, mc.level.getBlockState(pos)) && !outOfRange(pos)) ceiling.add(pos);
+            }
+            if (!ceiling.isEmpty()) return ceiling;
         }
 
         // Digging an enemy out beats chipping at their surround
@@ -1203,14 +1255,46 @@ public class Speedmine extends Module {
         Comparator<BlockPos> byDistance =
             Comparator.comparingDouble(pos -> mc.player.getEyePosition().distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(pos)));
         // ponytail: absolute Y, not per-enemy feet level — right for one enemy, good enough for a pile of them
+        if (crystalFirst.get()) {
+            Set<BlockPos> spots = new HashSet<>();
+            for (BlockPos pos : out) if (hasCrystalSpot(pos, this::isCrystalBase, this::isCrystalSpace)) spots.add(pos);
+            byDistance = Comparator.<BlockPos>comparingInt(pos -> spots.contains(pos) ? 0 : 1).thenComparing(byDistance);
+        }
         out.sort(feetFirst.get() ? Comparator.<BlockPos>comparingInt(BlockPos::getY).thenComparing(byDistance) : byDistance);
         return out;
+    }
+
+    /** A crystal can already stand beside or on top of the block, so it hits as soon as the block breaks. */
+    static boolean hasCrystalSpot(BlockPos pos, Predicate<BlockPos> base, Predicate<BlockPos> space) {
+        if (base.test(pos) && space.test(pos.above())) return true;
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            BlockPos spot = pos.relative(side);
+            if (base.test(spot.below()) && space.test(spot)) return true;
+        }
+        return false;
+    }
+
+    private boolean isCrystalBase(BlockPos pos) {
+        BlockState state = mc.level.getBlockState(pos);
+        return state.is(Blocks.OBSIDIAN) || state.is(Blocks.BEDROCK);
+    }
+
+    private boolean isCrystalSpace(BlockPos pos) {
+        return mc.level.getBlockState(pos).isAir() && mc.level.getEntities((Entity) null, new AABB(pos).expandTowards(0, 1, 0),
+            entity -> !entity.isSpectator() && !(entity instanceof EndCrystal)).isEmpty();
+    }
+
+    private static boolean wearsArmor(Player player) {
+        for (EquipmentSlot slot : EquipmentSlot.values()) {
+            if (slot.getType() == EquipmentSlot.Type.HUMANOID_ARMOR && !player.getItemBySlot(slot).isEmpty()) return true;
+        }
+        return false;
     }
 
     /** Every block the enemy's hitbox overlaps. */
     private List<BlockPos> phaseBlocks(Player enemy) {
         List<BlockPos> out = new ArrayList<>();
-        AABB bounds = enemy.getBoundingBox().deflate(1e-7);
+        AABB bounds = MotionExtrapolation.serverBox(enemy).deflate(1e-7);
         for (BlockPos pos : BlockPos.betweenClosed(BlockPos.containing(bounds.getMinPosition()),
                                              BlockPos.containing(bounds.getMaxPosition()))) {
             if (mineable(pos)) out.add(pos.immutable());
@@ -1221,7 +1305,10 @@ public class Speedmine extends Module {
     /** Everything boxing the enemy in: surround ring, head-level ring, and the block above their head. */
     private List<BlockPos> surroundBlocks(Player enemy) {
         List<BlockPos> out = new ArrayList<>();
-        for (BlockPos pos : surroundTargets(enemy.getBoundingBox(), enemy.blockPosition())) {
+        AABB box = MotionExtrapolation.serverBox(enemy);
+        // An airborne enemy leaves the ring before it breaks.
+        if (mc.level.noCollision(enemy, box.expandTowards(0, -0.1, 0))) return out;
+        for (BlockPos pos : surroundTargets(box, BlockPos.containing(MotionExtrapolation.feet(box)))) {
             if (mineable(pos)) out.add(pos);
         }
         return out;
@@ -1350,6 +1437,16 @@ public class Speedmine extends Module {
         if (slot < 0 || !SwapManager.get().hold(this, slot, SwapManager.MINING, multitask.get())) return false;
         heldSlot = slot;
         return true;
+    }
+
+    /** Hotbar tool for the block under the crosshair while the main hand is empty, or -1. */
+    private int readySlot() {
+        if (!readyTool.get() || !silentSwap.get() || mc.gui.screen() != null || !mc.player.getMainHandItem().isEmpty()
+            || !(mc.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK
+            || !interceptsManualBreak(hit.getBlockPos())) return -1;
+        BlockState state = mc.level.getBlockState(hit.getBlockPos());
+        int slot = BlockUtils.canBreak(hit.getBlockPos(), state) ? findBestToolSlot(state, 9) : -1;
+        return usableTool(slot, state) ? slot : -1;
     }
 
     private void releaseHeldSlot() {

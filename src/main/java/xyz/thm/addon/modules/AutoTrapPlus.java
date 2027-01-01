@@ -35,6 +35,7 @@ import meteordevelopment.meteorclient.utils.player.FindItemResult;
 import meteordevelopment.meteorclient.utils.player.InvUtils;
 import meteordevelopment.meteorclient.utils.player.PlayerUtils;
 import meteordevelopment.meteorclient.utils.player.Rotations;
+import meteordevelopment.meteorclient.utils.player.SwingMode;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.meteorclient.utils.world.BlockUtils;
 import meteordevelopment.meteorclient.events.packets.PacketEvent;
@@ -42,6 +43,7 @@ import meteordevelopment.orbit.EventHandler;
 import meteordevelopment.orbit.EventPriority;
 import net.minecraft.network.protocol.game.ClientboundBlockDestructionPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
+import net.minecraft.network.protocol.game.ServerboundAttackPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.world.level.block.LevelEvent;
 import net.minecraft.world.level.block.state.BlockState;
@@ -52,6 +54,7 @@ import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
@@ -68,6 +71,7 @@ import xyz.thm.addon.interfaces.LogoutSpotsPoseData;
 import xyz.thm.addon.settings.DescribedOption;
 import xyz.thm.addon.utils.BreakPredictor;
 import xyz.thm.addon.utils.InventoryManager;
+import xyz.thm.addon.utils.MotionExtrapolation;
 import xyz.thm.addon.utils.PacketPlaceTracker;
 import xyz.thm.addon.utils.PingTracker;
 import xyz.thm.addon.utils.PlacementUtils;
@@ -171,6 +175,20 @@ public class AutoTrapPlus extends Module {
         .name("self-toggle")
         .description("Toggle off after placing all blocks.")
         .defaultValue(true)
+        .build()
+    );
+
+    private final Setting<Boolean> skipMoving = sgGeneral.add(new BoolSetting.Builder()
+        .name("skip-moving")
+        .description("Ignore targets running too fast to trap.")
+        .defaultValue(true)
+        .build()
+    );
+
+    private final Setting<Boolean> attackCrystals = sgGeneral.add(new BoolSetting.Builder()
+        .name("attack-crystals")
+        .description("Break crystals standing in the trap.")
+        .defaultValue(false)
         .build()
     );
 
@@ -306,6 +324,7 @@ public class AutoTrapPlus extends Module {
     private final BreakPredictor breaks = new BreakPredictor();
     private Set<BlockPos> shapeNow = new HashSet<>(), shapeLast = new HashSet<>();
     private final Map<BlockPos, Long> renderMap = new HashMap<>();
+    private final Map<Integer, Long> attackedCrystals = new HashMap<>();
     private final Set<UUID> completedLogoutSpots = new HashSet<>();
     private final Set<UUID> manualLogoutSpots = new HashSet<>();
     private Player target;
@@ -340,6 +359,7 @@ public class AutoTrapPlus extends Module {
         scheduled.clear();
         breaks.clear();
         renderMap.clear();
+        attackedCrystals.clear();
         completedLogoutSpots.clear();
         manualLogoutSpots.clear();
     }
@@ -367,9 +387,14 @@ public class AutoTrapPlus extends Module {
         boolean liveWork = false;
         if (!logoutOnly.get()) {
             for (Player player : getTargets()) {
+                if (skipMoving.get() && isRunning(player)) {
+                    // Still a target, so self-toggle has to wait.
+                    liveWork = true;
+                    continue;
+                }
                 if (target == null) target = player;
-                AABB body = player.getBoundingBox();
-                int eyeY = Mth.floor(player.getEyeY());
+                AABB body = MotionExtrapolation.serverBox(player);
+                int eyeY = Mth.floor(body.minY + player.getEyeHeight());
                 liveWork |= runTrap(body, eyeY, gapPosition(body, eyeY), block);
             }
         }
@@ -447,7 +472,11 @@ public class AutoTrapPlus extends Module {
         for (BlockPos pos : shape) {
             if (!level.getBlockState(pos).canBeReplaced()) continue;
             unfinished = true;
-            if (!canPlace(pos) || !inRange(Vec3.atCenterOf(pos))) continue;
+            if (!inRange(Vec3.atCenterOf(pos))) continue;
+            if (!canPlace(pos)) {
+                if (attackCrystals.get() && block.found()) attackCrystal(pos);
+                continue;
+            }
             candidates.add(pos);
         }
 
@@ -487,6 +516,21 @@ public class AutoTrapPlus extends Module {
             if (support != null) placeBlock(support, PlacementUtils.getPlaceSide(support), block, false);
         }
         return unfinished;
+    }
+
+    private void attackCrystal(BlockPos pos) {
+        attackedCrystals.values().removeIf(sent -> tick - sent > 20);
+        for (EndCrystal crystal : level.getEntitiesOfClass(EndCrystal.class, new AABB(pos), EndCrystal::isAlive)) {
+            if (attackedCrystals.putIfAbsent(crystal.getId(), tick) != null) continue;
+            mc.getConnection().send(new ServerboundAttackPacket(crystal.getId()));
+            SwingMode.Both.attackSwing(InteractionHand.MAIN_HAND);
+        }
+    }
+
+    /** Anyone faster leaves the trap before it closes. */
+    private static boolean isRunning(Player player) {
+        double x = player.getX() - player.xo, z = player.getZ() - player.zo;
+        return x * x + z * z > (player.getY() == player.yo ? 0.15 : 0.05);
     }
 
     private boolean canPlace(BlockPos pos) {

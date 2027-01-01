@@ -75,6 +75,13 @@ public final class MotionExtrapolation {
         return box;
     }
 
+    /** Hitbox at the last server position; the rendered one trails it by the interpolation time. */
+    public static AABB serverBox(Entity entity) {
+        // Client-made entities and passengers have no server position of their own.
+        if (entity.isPassenger() || ((Tracked) entity).thm$serverVelocity() == null) return entity.getBoundingBox();
+        return entity.getBoundingBox().move(entity.getPositionCodec().getBase().subtract(entity.position()));
+    }
+
     public static Vec3 feet(AABB box) {
         return new Vec3((box.minX + box.maxX) / 2, box.minY, (box.minZ + box.maxZ) / 2);
     }

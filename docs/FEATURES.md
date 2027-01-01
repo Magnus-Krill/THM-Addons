@@ -25,7 +25,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 ## Mining and Building
 - `better-baritone-build` — Index opened storage, fetch missing build materials with Baritone, and manage block replacement/acceptance rules, dirt/grass equivalence, and log stripping in a custom screen.
 - `tunnel-miner` — Mines a tunnel block-by-block to target XZ coordinates at the same Y. Optionally draws its path on XaeroPlus maps.
-- `Speedmine`: Optional queue-through clicks and latency-aware tool efficiency. Packet mining with early packet rebreaks and client-world fallback, Off/Strict/Strong/Bypass modes, a server-confirmed rebreak-rate monitor, tool swap timing, TPS sync, client prediction, tick-based mining progress with smooth rendering, and optional multitasking while using items. Auto Mine targets the surround around the enemy's full footprint and can continue bedrock mining while eating with `bedrock-while-eating` (off by default). `auto-mine-bind` toggles Auto Mine (or works while held) and announces it in chat. Optional `debug-auto-mine` reports targets and idle reasons in chat. Strong retries completed targets without an air confirmation. Active and automatic mining continue with the inventory open. Optional Air Miner removes the airborne speed penalty and claims ground around mining actions, with a speed cap and opt-in gliding.
+- `Speedmine`: Optional queue-through clicks and latency-aware tool efficiency. `ready-tool` silently holds the right tool while you look at a block with an empty hand, so the first instant break counts. Packet mining with early packet rebreaks and client-world fallback, Off/Strict/Strong/Bypass modes, a server-confirmed rebreak-rate monitor, tool swap timing, TPS sync, client prediction, tick-based mining progress with smooth rendering, and optional multitasking while using items. Auto Mine targets the surround around the enemy's full footprint, prefers blocks next to a free crystal spot (`crystal-first`), skips airborne enemies, can skip unarmored ones (`ignore-naked`) or free you from crawling (`crawl-escape`), and can continue bedrock mining while eating with `bedrock-while-eating` (off by default). `auto-mine-bind` toggles Auto Mine (or works while held) and announces it in chat. Optional `debug-auto-mine` reports targets and idle reasons in chat. Strong retries completed targets without an air confirmation. Active and automatic mining continue with the inventory open. Optional Air Miner removes the airborne speed penalty and claims ground around mining actions, with a speed cap and opt-in gliding.
 - `BlockCounter` — Counts the selected blocks.
 - `Better-echest-farmer` — Better echest farmer that uses instant rebreak exploit.
 - `sign-render` — Renders sign text through walls with advanced clustering.
@@ -59,8 +59,8 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - `afk-logout` — Logs out when you reach certain conditions. Useful for AFK travelling.
 
 ## PvP
-- `auto-trap+` — Traps players and logout spots with pose-aware roofs, support blocks, and optional Anti Step.
-- `surround-plus` — Surround: client-air repair with optional break-packet preplace, confirmed predictions, silent inventory swaps, extended feet, and Self Trap with an optional roof.
+- `auto-trap+` — Traps players and logout spots with pose-aware roofs, support blocks, and optional Anti Step. Ignores running targets (`skip-moving`) and can break crystals in the way (`attack-crystals`).
+- `surround-plus` — Surround: client-air repair with optional break-packet preplace, confirmed predictions, silent inventory swaps, extended feet, and Self Trap with an optional roof or second roof layer. `mode` Future places in bursts, repeats until the server confirms, surrounds entities that block the ring, refills on explosions, and can fill corners or cover blocks being mined.
 - `phase`: Pearl phasing with optional head-level self-web placement.
 - `anti-phase` — Places scaffolding inside players so their pearls land instead of phasing them.
 - `AutoConcrete` — Drops falling blocks above enemies' heads.
@@ -68,7 +68,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - `AntiConcreteDetection` — Breaks buttons and torches inside enemy hit-box.
 - `AntiFeetPlace` — Interrupts enemies FeetPlace with a chosen block (ender chest by default).
 - `armor-notify` — Notifies you when your armor pieces are low.
-- **THMcrystal aura** (`thmcrystal-aura`) — Lambda-based crystal PvP with obsidian support, five prediction modes, lethal finishers, optional target extrapolation, face placing, place-on-break, anti-weakness, wall ranges, attack timing guards, mine-ignore, and Speedmine Auto Mine coordination.
+- **THMcrystal aura** (`thmcrystal-aura`) — Lambda-based crystal PvP with obsidian support, five prediction modes, lethal finishers, optional target extrapolation, face placing, place-on-break, anti-weakness, wall ranges, attack timing guards, mine-ignore, and Speedmine Auto Mine coordination that can attack as soon as the opening break is sent (`attack-on-break`).
 - `mainhand` — Refills a hotbar slot with totems, with optional danger-based selection and a golden-apple bind. Based on [Open Zio](https://github.com/minecraftlover74/open-zio).
 - `anti-mine` — Phases, clips, pearl-crawls, or fills mined openings with fireworks when your surround gets mined out.
 - `hole-jitter` — Random sub-block clips to break enemy crystal aura prediction.
@@ -76,6 +76,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - `pearl-out` — Searches open pearl paths off-thread and throws to the safe spot farthest from enemies, then turns off.
 - `spear-counter` — Silently raises a hotbar spear and keeps it aimed at enemies attacking with one from any angle, so they take speed-based damage too. Pauses while you eat.
 - `warp` — Spends saved-up movement in a burst while holding packets, so you appear to teleport. `aggro` paths into the nearest reachable enemy's hole and waits if none is in reach. Charge and fake lag follow [Open Zio](https://git.spectrum.best/SpectrumDevs/open-zio).
+- `auto-mace` — Climbs with fireworks, dives onto the best target and smashes it while gliding, then repeats. Picks the strongest hotbar mace for the fall and the target's armor, and can wear a chestplate for the hit.
 - `mace-rocket-test` — Repeats mace smashes while gliding: full dives from a set height, or small dips above the target, with an entity selector and optional rockets.
 - `Loadouts` — Save and load inventory configurations.
 
