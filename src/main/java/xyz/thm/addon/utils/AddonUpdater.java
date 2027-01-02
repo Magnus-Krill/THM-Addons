@@ -171,7 +171,8 @@ public final class AddonUpdater {
                 Entry latest = system == null ? null : entries.stream()
                     .filter(e -> e.channel() == system.updateChannel.get()).findFirst().orElse(null);
                 if (latest == null) {
-                    status = "No " + branch + " builds for this channel";
+                    status = system != null && system.updateChannel.get() == THMSystem.UpdateChannel.STABLE
+                        ? "No stable release for " + branch + " yet. Switch the update channel to Dev." : "No Dev builds for " + branch + " yet";
                 } else if (isStaged(latest)) {
                     status = "Ready to install " + latest.title() + " on restart.";
                 } else if (isInstalled(latest)) {

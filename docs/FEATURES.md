@@ -29,7 +29,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - `BlockCounter` — Counts the selected blocks.
 - `Better-echest-farmer` — Better echest farmer that uses instant rebreak exploit.
 - `sign-render` — Renders sign text through walls with advanced clustering.
-- `nuker` — Breaks the blocks around you. Instant blocks go first, as many per tick as `packet-limit` allows, then hard blocks two at a time. `air-mine` keeps ground speed while you are in the air. `standing-block-last` keeps the blocks under your feet until everything else is gone.
+- `nuker` — Breaks the blocks around you. Instant blocks go first, as many per tick as `packet-limit` allows, then hard blocks two at a time. `packet-dig` waits for the server instead of hiding broken blocks right away. `air-mine` keeps ground speed while you are in the air. `standing-block-last` keeps the blocks under your feet until everything else is gone.
 - `block-marker` — Renders selected block types nearby; left- or right-click a match to hide it.
 
 ## Inventory and Utility

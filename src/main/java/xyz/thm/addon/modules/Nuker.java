@@ -122,6 +122,7 @@ public class Nuker extends Module {
 
     private final Setting<Double> wallsRange = sgGeneral.add(new DoubleSetting.Builder().name("walls-range").description("Range in which to break when behind blocks.").defaultValue(4.0).min(0).sliderMax(6).visible(raycast::get).build());
     private final Setting<Integer> packetLimit = sgGeneral.add(new IntSetting.Builder().name("packet-limit").description("Packets one tick may send.").defaultValue(33).range(4, 200).sliderRange(8, 40).build());
+    private final Setting<Boolean> packetDig = sgGeneral.add(new BoolSetting.Builder().name("packet-dig").description("Breaks blocks without predicting their removal.").defaultValue(false).build());
     private final Setting<Boolean> airMine = sgGeneral.add(new BoolSetting.Builder().name("air-mine").description("Mine at ground speed while airborne.").defaultValue(true).build());
     private final Setting<Boolean> standingLast = sgGeneral.add(new BoolSetting.Builder().name("standing-block-last").description("Saves the blocks you stand on for last.").defaultValue(true).build());
 
@@ -166,6 +167,7 @@ public class Nuker extends Module {
     private int hotbarOnlyTicks;
     private int idleTicks;
     private int packetsLeft;
+    private final HighwayBuilderTHM.PendingPacketDigs pendingDigs = new HighwayBuilderTHM.PendingPacketDigs();
     private ServerboundPlayerActionPacket dig;
     private boolean digPredicted;
     private boolean digSent;
@@ -195,6 +197,7 @@ public class Nuker extends Module {
     }
 
     private void stopMining() {
+        pendingDigs.clear();
         normalMining = null;
         packetMining = null;
         releaseTool();
@@ -345,6 +348,11 @@ public class Nuker extends Module {
         return RangeUtils.nearestPointOnFace(pos, clickFace(pos));
     }
 
+    /** The side HighwayBuilder clicks, unless a look has to match it. */
+    private Direction digFace(BlockPos pos) {
+        return rotate.get() ? clickFace(pos) : BlockUtils.getDirection(pos);
+    }
+
     private int packetBudget() {
         // Movement and a ground claim go out on top of the digs.
         int budget = packetLimit.get() - (minesInAir() ? 2 : 1);
@@ -371,6 +379,9 @@ public class Nuker extends Module {
         blocks.removeIf(pos -> tools.computeIfAbsent(mc.level.getBlockState(pos), state -> bestSlot(state, held)) == -1);
         if (standingLast.get()) saveStandingBlocks();
         tickDoubleMine();
+        // Unpredicted blocks stay in the world until the server answers.
+        pendingDigs.expire(System.nanoTime(), pos -> BlockUtils.canBreak(pos, mc.level.getBlockState(pos)));
+        blocks.removeIf(pendingDigs::contains);
 
         int instantSlot = -1, hardSlot = -1;
         for (BlockPos pos : blocks) {
@@ -413,10 +424,12 @@ public class Nuker extends Module {
             if (delta < STOP_PROGRESS || !BlockUtils.canBreak(pos, state)) continue;
             boolean instant = delta >= 1;
             if (!aim(pos, instant ? 1 : 2)) return;
-            Direction face = clickFace(pos);
-            if (!sendDig(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, pos, face, instant)) return;
+            Direction face = digFace(pos);
+            boolean predict = !packetDig.get();
+            if (!sendDig(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, pos, face, predict && instant)) return;
             // The server counts one tick of damage for a STOP in the START's tick.
-            if (!instant && !sendDig(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, face, true)) return;
+            if (!instant && !sendDig(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, face, predict)) return;
+            if (!predict) pendingDigs.sent(pos, System.nanoTime(), slot, false);
             render(pos);
         }
     }
@@ -703,7 +716,7 @@ public class Nuker extends Module {
         private DoubleMineTarget(BlockPos pos, int slot) {
             this.pos = pos;
             this.state = mc.level.getBlockState(pos);
-            this.face = clickFace(pos);
+            this.face = digFace(pos);
             this.slot = slot;
         }
 
@@ -712,7 +725,9 @@ public class Nuker extends Module {
         }
 
         private boolean stop(boolean breaks) {
-            return aim(pos, 1) && sendDig(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, face, breaks);
+            if (!aim(pos, 1) || !sendDig(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, face, breaks && !packetDig.get())) return false;
+            if (breaks && packetDig.get()) pendingDigs.sent(pos, System.nanoTime(), slot, false);
+            return true;
         }
 
         private boolean isGone() {

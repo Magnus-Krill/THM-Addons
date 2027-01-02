@@ -144,7 +144,7 @@ migrate in module configs, Highway Profiles and custom presets.
 | --- | --- | --- |
 | `center-mode` | `Teleport`; options `Teleport`, `Walk` | Chooses how the module recenters before continuing. |
 | `use-thm-speed` | `false` | Lets HighwayBuilder own horizontal movement speed while active. |
-| `highway-speed` | `5.0`, range `1.0-8.0`; shown when `use-thm-speed` is on | Forward/backward speed used by THM speed control. Above `6.0` the builder sprints; without enough food it falls back to `6.0`. |
+| `highway-speed` | `5.0`, range `1.0-8.0`; shown when `use-thm-speed` is on | Forward/backward speed used by THM speed control. Above `6.0` the builder sprints; without enough food it falls back to `6.0`. It also turns on Auto Eat. |
 | `pause-on-lag` | `false` | Throttles actions from TPS and pauses below 10 TPS. |
 | `catch-up-pacing` | `false` | Spreads out client catch-up ticks after freezes. |
 | `tps-safety-enclosure` | `true` | Builds a small safety enclosure during confirmed low/unknown TPS pauses. |
@@ -292,7 +292,7 @@ Vanilla 26.2 clamps the client request to a server-side minimum of 2 and retains
 | `rotation` | `None`; options `None`, `Mine`, `Place`, `Both` | Always | Rotates for mining, placing, both, or neither. |
 | `center-mode` | `Teleport`; options `Teleport`, `Walk` | Always | Chooses how HighwayBuilder recenters when it needs to line up before continuing. |
 | `use-thm-speed` | `false` | Always | Gives HighwayBuilder ownership of horizontal speed while it is running. |
-| `highway-speed` | `5.0`, range `1.0-8.0` | `use-thm-speed` is on | Sets THM-controlled forward and backward speed. Above `6.0` the builder sprints, which uses more food. |
+| `highway-speed` | `5.0`, range `1.0-8.0` | `use-thm-speed` is on | Sets THM-controlled forward and backward speed. Above `6.0` the builder sprints, which uses more food. It also turns on Auto Eat and lets it eat enchanted apples. |
 | `legacy-mode` | `false` | Always | Uses the older forward path instead of the rolling row scheduler. |
 | `disconnect-on-toggle` | `true` | Always | Disconnects automatically when the module turns itself off, such as when blocks run out. |
 | `pause-on-lag` | `false` | Always | Throttles mining/placing from TPS and pauses below 10 TPS. |
@@ -367,7 +367,7 @@ With `legacy-mode` off, the builder fills lava and water next to a row before it
 | `protected-items` | Ender chest, obsidian, netherite pickaxe/sword/shovel/axe, elytra, totem, enchanted golden apple, XP bottle | Always | Items trash cleanup must never throw out. Pickaxes and chestplates are always kept; everything else can be treated as trash. |
 | `food-restock` | `false` | Always | Restocks one configured food stack when valid food count drops to the saved amount. |
 | `food-management` | `None`; options `None`, `Auto Eat`, `Auto Gap` | Always | Keeps the selected Meteor food module enabled while HighwayBuilder is running. |
-| `multitask` | `false` | Always | Keeps building while Auto Eat or Auto Gap eats from the offhand. Main-hand eating still pauses, since a hotbar swap ends it on the server. |
+| `multitask` | `false` | Always | Keeps building while Auto Eat or Auto Gap eats from the offhand. While digging with `offhand-build`, the builder puts a golden apple there when Auto Eat is due and swaps the blocks back afterwards. Main-hand eating still pauses, since a hotbar swap ends it on the server. |
 | `food-types` | Empty list, any number of items | `food-restock` is on or `food-management` is not `None` | Food items counted for restock and food module setup. Multiple can be selected; list order is priority (top = highest), used for the restock max-stack-size math. Picker screen has Up/Down/remove buttons per row instead of a plain checklist. |
 | `save-food` | `16`, range `1-32` | `food-restock` is on | Restock threshold for the configured food count. |
 | `keep-trash-block-stacks` | `1`, range `1-10` | Always | Total trash block stacks to keep across the hotbar and main inventory. |

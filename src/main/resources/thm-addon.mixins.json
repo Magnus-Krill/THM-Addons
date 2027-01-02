@@ -117,6 +117,7 @@
     "ClientConnectionChokeMixin",
     "ClientLevelBlockUpdateMixin",
     "DistantHorizonsLightmapMixin",
+    "HaloPacketLimiterMixin",
     "HighwayBuilderDeathMixin",
     "InventoryScreenMixin",
     "JoinMultiplayerScreenMixin",

@@ -784,6 +784,7 @@ public class HighwayBuilderTHM extends Module {
         .defaultValue(5.0)
         .range(1.0, 8.0)
         .sliderRange(1.0, 8.0)
+        .onChanged(speed -> keepSprintFood())
         .visible(useThmSpeed::get)
         .build()
     );
@@ -1701,7 +1702,10 @@ public class HighwayBuilderTHM extends Module {
         .name("offhand-build")
         .description("Mines with the pickaxe in hand and places obsidian from the offhand, taking over AutoTotem and Offhand while active.")
         .defaultValue(true)
-        .onChanged(v -> syncNoSwapAutoTotem())
+        .onChanged(v -> {
+            syncNoSwapAutoTotem();
+            if (!v) restoreBorrowedOffhand();
+        })
         .build()
     );
 
@@ -2047,7 +2051,7 @@ public class HighwayBuilderTHM extends Module {
     private int forwardMineCount, forwardPlaceCount;
     private int forwardLatchedPlaceSlot = -1;
     private int forwardLatchedMineSlot = -1;
-    private int restockEnclosureOffhandSwapSlot = -1;
+    private int borrowedOffhandSlot = -1;
     private final LongOpenHashSet restockEnclosureObsidian = new LongOpenHashSet();
     private int mineActionsThisTick;
     private PacketBudget.Costs packetCostsThisTick;
@@ -3579,7 +3583,7 @@ public class HighwayBuilderTHM extends Module {
         chokeEnabledLastTick = false;
         if (sessionSummary.get()) printSessionSummary();
         submitBuildProfile();
-        restoreRestockEnclosureOffhand();
+        restoreBorrowedOffhand();
         clearRestockPlacementTracking();
         restoreSpeedmineAutoRebreak();
         KitbotFrontend.removeLifecycleListener(kitbotRestockLifecycleListener);
@@ -5955,7 +5959,7 @@ public class HighwayBuilderTHM extends Module {
 
     private double currentThmForwardSpeedPerTick() {
         double speed = highwaySpeed.get();
-        if (!mc.player.isSprinting()) speed = Math.min(speed, MAX_WALK_SPEED);
+        if (!mc.player.isSprinting() || mc.player.getFoodData().getFoodLevel() <= NO_SPRINT_FOOD) speed = Math.min(speed, MAX_WALK_SPEED);
         if (state == State.AutoAlign) speed = Math.min(speed, 2.5);
         if (state == State.Center && centerMode.get() == CenterMode.Walk) speed = Math.min(speed, CENTER_SPEED_OVERRIDE);
         if (state == State.Center && centerMode.get() == CenterMode.Teleport && centerTeleportSlowdownActive) {
@@ -7119,7 +7123,7 @@ public class HighwayBuilderTHM extends Module {
         }
         if (noSwapLoadout.get() && previousState == State.MineEnderChests && state != previousState) settleOffhand();
         if (isRestockEnclosureOffhandState(previousState) && !isRestockEnclosureOffhandState(state)) {
-            restoreRestockEnclosureOffhand();
+            restoreBorrowedOffhand();
         }
         if (isRestockState(previousState) && !isRestockState(state)) clearRestockPlacementTracking();
         if (previousState == State.Forward && state != State.Forward) {
@@ -7495,6 +7499,7 @@ public class HighwayBuilderTHM extends Module {
     }
 
     private void onUseThmSpeedChanged(Boolean value) {
+        keepSprintFood();
         if (!isActive()) return;
         if (Boolean.TRUE.equals(value)) {
             if (centerSpeedSnapshotOwned) restoreCenterSpeedIfOwned("thm-speed-setting-enabled");
@@ -8978,6 +8983,8 @@ public class HighwayBuilderTHM extends Module {
     private static final float TRASH_PITCH = -25.0f;
     /** Fastest speed the server accepts without sprinting. */
     private static final double MAX_WALK_SPEED = 6.0;
+    /** The server refuses to sprint at this hunger or below. */
+    private static final int NO_SPRINT_FOOD = 6;
     private static final int DRIVING_TRASH_INTERVAL_TICKS = 10;
     private static final int DRIVING_TRASH_RETRY_TICKS = 200;
 
@@ -9172,7 +9179,7 @@ public class HighwayBuilderTHM extends Module {
     private boolean tickOffhandTotem() {
         if (!noSwapLoadout.get() || !noSwapShouldHoldTotem()) return false;
         if (mc.player.getOffhandItem().getItem() != Items.TOTEM_OF_UNDYING) {
-            restoreRestockEnclosureOffhand();
+            restoreBorrowedOffhand();
             FindItemResult totem = InvUtils.find(Items.TOTEM_OF_UNDYING);
             if (totem.found()) moveLoadoutToOffhand(totem.slot());
         }
@@ -9188,6 +9195,24 @@ public class HighwayBuilderTHM extends Module {
         return offhandSettledAt != 0 && System.nanoTime() - offhandSettledAt < 0;
     }
 
+    /** Digging leaves the offhand free for a gap, so mining goes on while Auto Eat eats. */
+    private boolean tickOffhandMeal() {
+        AutoEat autoEat = Modules.get().get(AutoEat.class);
+        boolean hungry = multitask.get() && state == State.Forward && !ownsRestockInventory()
+            && currentStatusMode() == THMSystem.Mode.HighwayDigging
+            && autoEat != null && autoEat.isActive() && (autoEat.eating || autoEat.shouldEat());
+        if (hungry) {
+            if (isUsingGapLikeFood(mc.player.getOffhandItem())) return true;
+            FindItemResult gap = InvUtils.find(this::isUsingGapLikeFood, 0, 35);
+            if (gap.found() && mc.player.containerMenu == mc.player.inventoryMenu && swapLoadoutToOffhand(gap.slot())) {
+                borrowedOffhandSlot = gap.slot();
+                return true;
+            }
+        }
+        if (!isRestockEnclosureOffhandState(state)) restoreBorrowedOffhand();
+        return false;
+    }
+
     private void tickNoSwapLoadout() {
         if (!noSwapLoadout.get() || mc.player == null) return;
         syncNoSwapAutoTotem();
@@ -9196,6 +9221,8 @@ public class HighwayBuilderTHM extends Module {
             // The totem keeps the offhand.
         } else if (wantsEnderChestOffhand()) {
             prepareEChestOffhand();
+        } else if (tickOffhandMeal()) {
+            // The gap keeps the offhand while it is eaten.
         } else if (!restockTask.isSequenceActive() && !isRestockState(state)) {
             clearOffhandTopUpCursor(mc.player.getOffhandItem());
             ItemStack offhand = mc.player.getOffhandItem();
@@ -9566,14 +9593,14 @@ public class HighwayBuilderTHM extends Module {
         Predicate<ItemStack> netherrack = stack -> stack.is(Items.NETHERRACK);
         // A held totem keeps the offhand busy, so build from the hotbar then.
         if (!noSwapLoadout.get() || noSwapShouldHoldTotem()) {
-            restoreRestockEnclosureOffhand();
+            restoreBorrowedOffhand();
             int slot = State.Forward.findPlacementSlot(this, netherrack, false);
             return slot != -1 ? slot : State.Forward.findPlacementSlot(this, suitable, false);
         }
         ItemStack held = mc.player.getOffhandItem();
-        if (held.is(Items.NETHERRACK) || restockEnclosureOffhandSwapSlot >= 0 && suitable.test(held)) return SlotUtils.OFFHAND;
+        if (held.is(Items.NETHERRACK) || borrowedOffhandSlot >= 0 && suitable.test(held)) return SlotUtils.OFFHAND;
 
-        restoreRestockEnclosureOffhand();
+        restoreBorrowedOffhand();
         if (mc.player.getOffhandItem().is(Items.NETHERRACK)) return SlotUtils.OFFHAND;
         FindItemResult source = InvUtils.find(netherrack, 0, 35);
         if (!source.found()) {
@@ -9582,15 +9609,15 @@ public class HighwayBuilderTHM extends Module {
         }
 
         if (!source.found() || !moveLoadoutToOffhand(source.slot())) return -1;
-        restockEnclosureOffhandSwapSlot = source.slot();
+        borrowedOffhandSlot = source.slot();
         return SlotUtils.OFFHAND;
     }
 
-    private void restoreRestockEnclosureOffhand() {
-        if (restockEnclosureOffhandSwapSlot >= 0 && mc.player != null) {
-            moveLoadoutToOffhand(restockEnclosureOffhandSwapSlot);
+    private void restoreBorrowedOffhand() {
+        if (borrowedOffhandSlot >= 0 && mc.player != null) {
+            moveLoadoutToOffhand(borrowedOffhandSlot);
         }
-        restockEnclosureOffhandSwapSlot = -1;
+        borrowedOffhandSlot = -1;
     }
 
     private boolean isObsidianEnclosureSlot(int slot) {
@@ -13825,19 +13852,11 @@ public class HighwayBuilderTHM extends Module {
     }
 
     private void syncFoodManagementOnActivate() {
+        if (wantsSprint()) enableAutoEat();
         switch (foodManagement.get()) {
             case None -> {
             }
-            case AutoEat -> {
-                AutoEat autoEat = Modules.get().get(AutoEat.class);
-                if (autoEat == null) {
-                    warning("Food Management could not find Meteor Auto Eat.");
-                    return;
-                }
-
-                autoEat.blacklist.set(new ArrayList<>(List.of(Items.CHORUS_FRUIT)));
-                if (!autoEat.isActive()) autoEat.enable();
-            }
+            case AutoEat -> enableAutoEat();
             case AutoGap -> {
                 AutoGap autoGap = Modules.get().get(AutoGap.class);
                 if (autoGap == null) {
@@ -13848,6 +13867,26 @@ public class HighwayBuilderTHM extends Module {
                 if (!autoGap.isActive()) autoGap.enable();
             }
         }
+    }
+
+    private void enableAutoEat() {
+        AutoEat autoEat = Modules.get().get(AutoEat.class);
+        if (autoEat == null) {
+            warning("Food Management could not find Meteor Auto Eat.");
+            return;
+        }
+
+        autoEat.blacklist.set(new ArrayList<>(List.of(Items.CHORUS_FRUIT)));
+        Setting<AutoEat.ThresholdMode> mode = autoEat.settings.get("threshold-mode", AutoEat.ThresholdMode.class);
+        if (mode != null && (mode.get() == AutoEat.ThresholdMode.Health || mode.get() == AutoEat.ThresholdMode.Both)) mode.set(AutoEat.ThresholdMode.Any);
+        Setting<Integer> hunger = autoEat.settings.get("hunger-threshold", Integer.class);
+        if (hunger != null && hunger.get() < NO_SPRINT_FOOD + 4) hunger.set(NO_SPRINT_FOOD + 4);
+        if (!autoEat.isActive()) autoEat.enable();
+    }
+
+    /** Every broken block costs hunger, so a full bar lasts only a minute or two at full speed. */
+    private void keepSprintFood() {
+        if (isActive() && wantsSprint()) enableAutoEat();
     }
 
     private int getPreferredHotbarSlot(Item item) {
@@ -13942,7 +13981,7 @@ public class HighwayBuilderTHM extends Module {
     }
 
     private void tickHotbarSupplies() {
-        if (ownsRestockInventory() || mc.player.isUsingItem()
+        if (ownsRestockInventory() || mc.player.isUsingItem() || borrowedOffhandSlot >= 0
             || mc.player.containerMenu != mc.player.inventoryMenu
             || !mc.player.containerMenu.getCarried().isEmpty()) return;
         if (hotbarSortTicks > 0) {
@@ -14233,6 +14272,8 @@ public class HighwayBuilderTHM extends Module {
             ItemStack stack = mc.player.getInventory().getItem(i);
             if (isConfiguredFoodStack(stack)) count += stack.getCount();
         }
+        ItemStack offhand = mc.player.getOffhandItem();
+        if (isConfiguredFoodStack(offhand)) count += offhand.getCount();
 
         return count;
     }
