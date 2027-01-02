@@ -19,8 +19,6 @@ import meteordevelopment.meteorclient.events.game.GameLeftEvent;
 import meteordevelopment.meteorclient.events.packets.PacketEvent;
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
 import meteordevelopment.meteorclient.events.world.TickEvent;
-import meteordevelopment.meteorclient.mixin.ServerboundMovePlayerPacketAccessor;
-import meteordevelopment.meteorclient.mixininterface.IServerboundMovePlayerPacket;
 import meteordevelopment.meteorclient.renderer.ShapeMode;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.friends.Friends;
@@ -40,7 +38,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketType;
 import net.minecraft.network.protocol.game.GamePacketTypes;
@@ -71,6 +68,7 @@ import xyz.thm.addon.mixin.accessor.ClientPlayerInteractionManagerTHMAccessor;
 import xyz.thm.addon.mixin.accessor.PlayerInventoryAccessor;
 import xyz.thm.addon.settings.DescribedOption;
 import xyz.thm.addon.system.THMSystem;
+import xyz.thm.addon.utils.AirMiner;
 import xyz.thm.addon.utils.DeepSwapManager;
 import xyz.thm.addon.utils.InventoryManager;
 import xyz.thm.addon.utils.MotionExtrapolation;
@@ -100,34 +98,28 @@ public class Speedmine extends Module {
         .name("air-mine")
         .description("Mine at ground speed while airborne.")
         .defaultValue(false)
-        .onChanged(enabled -> { if (!enabled) restoreAirGround(); })
         .build());
 
-    private final Setting<Boolean> airWhileGliding = sgAir.add(new BoolSetting.Builder()
+    public final Setting<Boolean> airWhileGliding = sgAir.add(new BoolSetting.Builder()
         .name("air-while-gliding")
         .description("Allow airborne mining while gliding.")
         .defaultValue(false)
         .visible(airMine::get)
         .build());
 
-    private final Setting<Double> airMaxSpeed = sgAir.add(new DoubleSetting.Builder()
+    public final Setting<Double> airMaxSpeed = sgAir.add(new DoubleSetting.Builder()
         .name("air-max-speed")
         .description("Maximum horizontal speed for ground claims.")
         .defaultValue(1).min(0).sliderRange(0, 3)
         .visible(airMine::get)
         .build());
 
-    private final Setting<Integer> airClaimWindow = sgAir.add(new IntSetting.Builder()
+    public final Setting<Integer> airClaimWindow = sgAir.add(new IntSetting.Builder()
         .name("air-claim-window")
         .description("Ticks to retain the mining ground claim.")
         .defaultValue(2).min(1).sliderRange(1, 10)
         .visible(airMine::get)
         .build());
-
-    private int airClaimLeft;
-    private long airClaimTick = -1;
-    private boolean airInjecting;
-    private Connection airClaimConnection;
 
     // ── Auto Mine (target selection, ported from BlackOut's AutoMine) ─────────
 
@@ -423,8 +415,6 @@ public class Speedmine extends Module {
     private BlockState packetReplacement;
     private long rebreakSentTick = -1;
     private boolean rebreakPredicted;
-    private Packet<?> airPacket;
-    private boolean airPacketSent;
     private long rebreakMonitorStartNs;
     private int rebreakCount;
     private String rebreakRate = "0.0";
@@ -522,9 +512,6 @@ public class Speedmine extends Module {
 
     @Override
     public void onActivate() {
-        airClaimLeft = 0;
-        airClaimTick = -1;
-        airClaimConnection = null;
         lastStartCreditMs = System.currentTimeMillis();
         startCredit = 1;
         clientTick = 0;
@@ -537,7 +524,6 @@ public class Speedmine extends Module {
 
     @Override
     public void onDeactivate() {
-        restoreAirGround();
         releaseHeldSlot();
         DeepSwapManager.get().restore(this);
         primary            = null;
@@ -566,63 +552,8 @@ public class Speedmine extends Module {
         onDeactivate();
     }
 
-    public boolean liftsAirMiningPenalty() {
-        return isActive() && airMine.get() && mc.player != null && mc.getConnection() != null
-            && canClaimAir(mc.player.onGround(), mc.player.isFallFlying(), airWhileGliding.get(),
-                mc.player.isCreative(), mc.player.isSpectator(), mc.player.getDeltaMovement().horizontalDistance(), airMaxSpeed.get());
-    }
-
-    static boolean canClaimAir(boolean onGround, boolean gliding, boolean allowGliding, boolean creative,
-                               boolean spectator, double speed, double maximum) {
-        return !onGround && (!gliding || allowGliding) && !creative && !spectator && speed <= maximum;
-    }
-
-    @EventHandler(priority = EventPriority.LOWEST)
-    private void onAirPacket(PacketEvent.Send event) {
-        if (event.isCancelled() || airInjecting || mc.player == null || mc.getConnection() == null) return;
-        if (event.packet instanceof ServerboundPlayerActionPacket action
-            && (action.getAction() == ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK
-                || action.getAction() == ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK)
-            && liftsAirMiningPenalty()) {
-            if (airClaimTick != clientTick) {
-                // Without the claim the server mines at the airborne rate and drops the early STOP.
-                if (!sendAirGround(true)) {
-                    event.cancel();
-                    return;
-                }
-                airClaimTick = clientTick;
-                airClaimConnection = mc.getConnection().getConnection();
-            }
-            airClaimLeft = airClaimWindow.get();
-        } else if (event.packet instanceof ServerboundMovePlayerPacket move && airClaimLeft > 0
-            && event.connection == airClaimConnection && liftsAirMiningPenalty()) {
-            ((ServerboundMovePlayerPacketAccessor) move).meteor$setOnGround(true);
-        }
-    }
-
-    private boolean sendAirGround(boolean onGround) {
-        airInjecting = true;
-        try {
-            ServerboundMovePlayerPacket packet = new ServerboundMovePlayerPacket.PosRot(mc.player.getX(), mc.player.getY(), mc.player.getZ(),
-                mc.player.getYRot(), mc.player.getXRot(), onGround, mc.player.horizontalCollision);
-            if (onGround) ((IServerboundMovePlayerPacket) packet).meteor$setTag(1337);
-            airPacket = packet;
-            airPacketSent = false;
-            mc.getConnection().send(packet);
-            return airPacketSent;
-        } finally {
-            airInjecting = false;
-            airPacket = null;
-        }
-    }
-
-    private void restoreAirGround() {
-        Connection claimed = airClaimConnection;
-        airClaimConnection = null;
-        airClaimLeft = 0;
-        airClaimTick = -1;
-        if (claimed != null && mc.player != null && mc.getConnection() != null
-            && mc.getConnection().getConnection() == claimed) sendAirGround(mc.player.onGround());
+    public boolean minesInAir() {
+        return isActive() && airMine.get();
     }
 
     /** Called on the client thread before a server update changes the world. */
@@ -738,7 +669,6 @@ public class Speedmine extends Module {
         takeOverVanillaBreak();
         if (!mc.options.keyAttack.isDown()) queueClickConsumed = false;
         toolLatency.record(System.nanoTime(), efficiency(attributeItem), ToolLatency.window(TickRate.INSTANCE.getTickRate()));
-        if (airClaimLeft > 0 && (--airClaimLeft == 0 || !liftsAirMiningPenalty())) restoreAirGround();
         long now = System.currentTimeMillis();
         startCredit = replenishStartCredit(startCredit, now - lastStartCreditMs, effectiveTps());
         lastStartCreditMs = now;
@@ -1487,11 +1417,10 @@ public class Speedmine extends Module {
             else if (action.getAction() == ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK) diagStops++;
             InventoryManager inventory = InventoryManager.getInstance();
             if (DIAG && mc.player != null) diag(action.getAction() + " " + action.getPos().toShortString() + " slot=" + inventory.getServerSlot() + ":"
-                + inventory.getServerItem().getItem() + " ground=" + mc.player.onGround() + " airClaim=" + airClaimLeft);
+                + inventory.getServerItem().getItem() + " ground=" + mc.player.onGround());
             if (action.getAction() == ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK
                 && (miningAction == null || miningAction.packet != event.packet)) foreignStart(action.getPos());
         } else if (event.packet instanceof net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket slot && DIAG) diag("SLOT " + slot.getSlot());
-        if (event.packet == airPacket) airPacketSent = true;
         if (miningAction != null && mc.getConnection() != null
             && event.connection == mc.getConnection().getConnection()) miningAction.sent(event.packet);
     }
@@ -2018,7 +1947,7 @@ public class Speedmine extends Module {
                 speed *= (float) mc.player.getAttributeValue(Attributes.SUBMERGED_MINING_SPEED);
             }
 
-            if (!mc.player.onGround() && !liftsAirMiningPenalty()) speed /= 5.0f;
+            if (!mc.player.onGround() && !AirMiner.get().liftsPenalty()) speed /= 5.0f;
 
             return speed / hardness / divisor;
         }

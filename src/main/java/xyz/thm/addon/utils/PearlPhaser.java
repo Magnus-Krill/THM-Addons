@@ -25,13 +25,14 @@ import net.minecraft.network.protocol.game.ServerboundAttackPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundPunchPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.decoration.HangingEntity;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.block.ScaffoldingBlock;
-import net.minecraft.world.phys.AABB;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import xyz.thm.addon.settings.DescribedOption;
@@ -54,8 +55,6 @@ public class PearlPhaser {
     public final Setting<Boolean> autoPitch;
     public final Setting<Integer> pitch;
     public final Setting<Boolean> swapAlternative;
-    /** Null when built without extras. */
-    public final Setting<Boolean> attack;
     public final Setting<Boolean> swing;
     public final Setting<Boolean> antiAntiPhase;
     /** Null when built without extras. */
@@ -76,7 +75,7 @@ public class PearlPhaser {
     }
 
     /**
-     * {@code extras = false} leaves out attack and self-fill. {@code visible} hides every setting this
+     * {@code extras = false} leaves out self-fill. {@code visible} hides every setting this
      * creates when it returns false — Meteor has no per-group visibility, so it's ANDed into each one.
      * {@code aimed} says whether the owner calls {@link #throwPearl(Vec3)}; only then can a pitch be
      * solved, so only then is the auto-pitch toggle shown.
@@ -106,13 +105,6 @@ public class PearlPhaser {
             .visible(visible::getAsBoolean)
             .build()
         );
-        attack = !extras ? null : sgPearl.add(new BoolSetting.Builder()
-            .name("attack")
-            .description("Attacks entities in the way of the pearl phase.")
-            .defaultValue(false)
-            .visible(visible::getAsBoolean)
-            .build()
-        );
         swing = sgPearl.add(new BoolSetting.Builder()
             .name("swing")
             .description("Swings the hand when throwing pearls.")
@@ -122,7 +114,7 @@ public class PearlPhaser {
         );
         antiAntiPhase = sgPearl.add(new BoolSetting.Builder()
             .name("anti-anti-phase")
-            .description("Breaks scaffolding placed inside you, in the same tick as the throw.")
+            .description("Breaks item frames, ladders, vines and scaffolding placed on you before the throw.")
             .defaultValue(true)
             .visible(visible::getAsBoolean)
             .build()
@@ -214,13 +206,11 @@ public class PearlPhaser {
             throwPitch = pitch.get();
         }
 
-        if (antiAntiPhase.get() && !keepScaffolding) {
-            breakScaffolding();
+        if (antiAntiPhase.get()) {
+            breakFrames();
+            breakClimbables(keepScaffolding);
         }
-        if (on(attack)) {
-            handlePearlAttacks(yaw);
-        }
-        if (on(selfFill)) {
+        if (selfFill != null && selfFill.get()) {
             handleSelfFill(yaw);
         }
         // Non-optimized: self-place has its own rotation and runs before the pearl swap.
@@ -245,30 +235,45 @@ public class PearlPhaser {
         return packetPlacement.mode();
     }
 
-    private static boolean on(Setting<Boolean> setting) {
-        return setting != null && setting.get();
-    }
-
-    private void handlePearlAttacks(float yaw) {
-        BlockHitResult hitResult = (BlockHitResult) mc.player.pick(3.0, 0, false);
-        AABB searchBox = AABB.unitCubeFromLowerCorner(Vec3.atCenterOf(hitResult.getBlockPos())).inflate(0.2);
-        for (Entity entity : mc.level.getEntities(null, searchBox)) {
-            if (entity instanceof ItemFrame itemFrame) {
+    private void breakFrames() {
+        for (HangingEntity entity : mc.level.getEntitiesOfClass(HangingEntity.class, mc.player.getBoundingBox().inflate(0.3))) {
+            // The first hit only knocks the item out of a filled frame.
+            int hits = entity instanceof ItemFrame frame && !frame.getItem().isEmpty() ? 2 : 1;
+            for (int i = 0; i < hits; i++) {
                 mc.getConnection().send(new ServerboundAttackPacket(entity.getId()));
                 mc.getConnection().send(ServerboundPunchPacket.INSTANCE);
             }
         }
     }
 
-    /** Scaffolding is 0-hardness, so a START+STOP pair breaks it instantly and the pearl still leaves this tick. */
-    private void breakScaffolding() {
+    /** START+STOP breaks these in one tick: scaffolding with anything, vines and ladders with a good axe. */
+    private void breakClimbables(boolean keepScaffolding) {
         BlockPos feet = mc.player.blockPosition();
         for (BlockPos pos : new BlockPos[]{feet, feet.above()}) {
-            if (!(mc.level.getBlockState(pos).getBlock() instanceof ScaffoldingBlock)) continue;
-            mc.getConnection().send(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, pos, Direction.UP));
-            mc.getConnection().send(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, Direction.UP));
-            mc.getConnection().send(ServerboundPunchPacket.INSTANCE);
+            BlockState state = mc.level.getBlockState(pos);
+            if (!state.is(BlockTags.CLIMBABLE) || keepScaffolding && state.is(Blocks.SCAFFOLDING)) continue;
+            int tool = state.getDestroySpeed(mc.level, pos) == 0 ? -1 : fastestTool(state);
+            if (tool < 0 || !InventoryManager.withItem(this, tool, true, SwapManager.PEARL, () -> sendBreak(pos))) sendBreak(pos);
         }
+    }
+
+    private void sendBreak(BlockPos pos) {
+        mc.getConnection().send(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, pos, Direction.UP));
+        mc.getConnection().send(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, Direction.UP));
+        mc.getConnection().send(ServerboundPunchPacket.INSTANCE);
+    }
+
+    /** Slot of a tool faster than the held item, or -1. */
+    private int fastestTool(BlockState state) {
+        int best = -1;
+        float bestSpeed = mc.player.getMainHandItem().getDestroySpeed(state);
+        for (int slot = 0; slot < (swapAlternative.get() ? 36 : 9); slot++) {
+            float speed = mc.player.getInventory().getItem(slot).getDestroySpeed(state);
+            if (speed <= bestSpeed) continue;
+            best = slot;
+            bestSpeed = speed;
+        }
+        return best;
     }
 
     private void handleSelfFill(float yaw) {

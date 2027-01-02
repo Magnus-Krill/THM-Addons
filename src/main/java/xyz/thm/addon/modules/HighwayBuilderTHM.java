@@ -8682,7 +8682,7 @@ public class HighwayBuilderTHM extends Module {
 
     private boolean canPacketDig(BlockPos pos, BlockState state) {
         return usesPacketDig() && !mc.gameMode.isDestroying()
-            && (Speedmine.INSTANCE == null || !Speedmine.INSTANCE.liftsAirMiningPenalty())
+            && !AirMiner.get().liftsPenalty()
             && (mc.player.isCreative() || state.getDestroyProgress(mc.player, mc.level, pos) >= 1.0f)
             && !mc.player.blockActionRestricted(mc.level, pos, mc.gameMode.getPlayerMode())
             && mc.player.getMainHandItem().canDestroyBlock(state, mc.level, pos, mc.player);

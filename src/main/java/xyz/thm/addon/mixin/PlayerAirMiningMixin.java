@@ -21,7 +21,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import xyz.thm.addon.modules.Speedmine;
+import xyz.thm.addon.utils.AirMiner;
 
 /** Airborne mining adaptation from Quiettee Utils (GPL-3.0). */
 @Mixin(Player.class)
@@ -29,7 +29,6 @@ public abstract class PlayerAirMiningMixin {
     @ModifyReturnValue(method = "getDestroySpeed", at = @At("RETURN"))
     private float thm$airMiningSpeed(float speed, BlockState state) {
         if (MeteorClient.mc == null || (Object) this != MeteorClient.mc.player || Modules.get() == null) return speed;
-        Speedmine speedmine = Modules.get().get(Speedmine.class);
-        return speedmine != null && speedmine.liftsAirMiningPenalty() ? speed * 5 : speed;
+        return AirMiner.get().liftsPenalty() ? speed * 5 : speed;
     }
 }

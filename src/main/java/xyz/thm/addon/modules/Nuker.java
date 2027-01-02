@@ -18,6 +18,7 @@ import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import meteordevelopment.meteorclient.events.entity.player.BlockBreakingCooldownEvent;
 import meteordevelopment.meteorclient.events.meteor.KeyInputEvent;
 import meteordevelopment.meteorclient.events.meteor.MouseClickEvent;
+import meteordevelopment.meteorclient.events.packets.PacketEvent;
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.renderer.ShapeMode;
@@ -25,6 +26,7 @@ import meteordevelopment.meteorclient.renderer.text.TextRenderer;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Categories;
 import meteordevelopment.meteorclient.systems.modules.Module;
+import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.meteorclient.utils.Utils;
 import meteordevelopment.meteorclient.utils.misc.Keybind;
 import meteordevelopment.meteorclient.utils.misc.Names;
@@ -41,8 +43,9 @@ import meteordevelopment.orbit.EventPriority;
 import meteordevelopment.meteorclient.utils.player.SwingMode;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.GamePacketTypes;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
-import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
@@ -57,15 +60,25 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3d;
+import xyz.thm.addon.mixin.accessor.ClientPlayerInteractionManagerTHMAccessor;
 import xyz.thm.addon.mixin.accessor.PlayerInventoryAccessor;
 import xyz.thm.addon.settings.DescribedOption;
+import xyz.thm.addon.utils.AirMiner;
+import xyz.thm.addon.utils.DeepSwapManager;
 import xyz.thm.addon.utils.InventoryManager;
+import xyz.thm.addon.utils.PingTracker;
 import xyz.thm.addon.utils.RangeUtils;
 import xyz.thm.addon.utils.RenderUtilsTHM;
+import xyz.thm.addon.utils.SwapManager;
 
 import java.util.*;
+import java.util.function.Predicate;
 
 public class Nuker extends Module {
+    /** The server breaks a block whose STOP arrives at this progress. */
+    private static final double STOP_PROGRESS = 0.7;
+    private static final int IDLE_RELEASE_TICKS = 10;
+
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgWhitelist = settings.createGroup("Whitelist");
     private final SettingGroup sgRender = settings.createGroup("Render");
@@ -108,21 +121,20 @@ public class Nuker extends Module {
     );
 
     private final Setting<Double> wallsRange = sgGeneral.add(new DoubleSetting.Builder().name("walls-range").description("Range in which to break when behind blocks.").defaultValue(4.0).min(0).sliderMax(6).visible(raycast::get).build());
-    private final Setting<Integer> delay = sgGeneral.add(new IntSetting.Builder().name("delay").description("Delay in ticks between breaking blocks.").defaultValue(0).build());
-    private final Setting<Integer> maxBlocksPerTick = sgGeneral.add(new IntSetting.Builder().name("max-blocks-per-tick").description("Maximum blocks to try to break per tick.").defaultValue(1).min(1).build());
+    private final Setting<Integer> packetLimit = sgGeneral.add(new IntSetting.Builder().name("packet-limit").description("Packets one tick may send.").defaultValue(33).range(4, 200).sliderRange(8, 40).build());
+    private final Setting<Boolean> airMine = sgGeneral.add(new BoolSetting.Builder().name("air-mine").description("Mine at ground speed while airborne.").defaultValue(true).build());
+    private final Setting<Boolean> standingLast = sgGeneral.add(new BoolSetting.Builder().name("standing-block-last").description("Saves the blocks you stand on for last.").defaultValue(true).build());
 
     private final Setting<SortMode> sortMode = sgGeneral.add(new EnumSetting.Builder<SortMode>().name("sort-mode").description("The blocks you want to mine first.").defaultValue(SortMode.Closest).build());
-    private final Setting<Boolean> packetMine = sgGeneral.add(new BoolSetting.Builder().name("packet-mine").description("Attempt to instamine everything at once.").defaultValue(false).build());
     private final Setting<Boolean> suitableTools = sgGeneral.add(new BoolSetting.Builder().name("only-suitable-tools").description("Only mines when using an appropriate tool for the block.").defaultValue(false).build());
-    private final Setting<Boolean> interact = sgGeneral.add(new BoolSetting.Builder().name("interact").description("Interacts with the block instead of mining.").defaultValue(false).build());
-    private final Setting<Boolean> rotate = sgGeneral.add(new BoolSetting.Builder().name("rotate").description("Rotates server-side to the block being mined.").defaultValue(true).build());
+    private final Setting<Boolean> interact = sgGeneral.add(new BoolSetting.Builder().name("interact").description("Interacts with the block instead of mining.").defaultValue(false).onChanged(on -> { if (on && isActive()) stopMining(); }).build());
+    private final Setting<Boolean> rotate = sgGeneral.add(new BoolSetting.Builder().name("rotate").description("Rotates server-side to the block being mined.").defaultValue(false).build());
 
-    private final Setting<NukerSwapModes> swapMode = sgGeneral.add(new EnumSetting.Builder<NukerSwapModes>().name("swap-mode").description("How Nuker swaps to the best tool.").defaultValue(NukerSwapModes.None).build());
+    private final Setting<NukerSwapModes> swapMode = sgGeneral.add(new EnumSetting.Builder<NukerSwapModes>().name("swap-mode").description("How Nuker swaps to the best tool.").defaultValue(NukerSwapModes.Silent).build());
     private final Setting<Boolean> avoidLiquidContact = sgGeneral.add(new BoolSetting.Builder().name("avoid-liquid-contact").description("Skips mining blocks that are touching water or lava.").defaultValue(false).build());
     private final Setting<Boolean> mineBedrock = sgGeneral.add(new BoolSetting.Builder().name("mine-bedrock").description("Allows Nuker to mine bedrock.").defaultValue(false).build());
     private final Setting<Double> bedrockRange = sgGeneral.add(new DoubleSetting.Builder().name("bedrock-range").description("Range for bedrock mining.").defaultValue(10.0).min(0.0).sliderRange(0.0, 20.0).visible(mineBedrock::get).build());
     private final Setting<Boolean> keepOuterBedrock = sgGeneral.add(new BoolSetting.Builder().name("keep-outer-bedrock").description("Never mine the world's top or bottom bedrock layer, so you can't punch through the nether roof or into the void.").defaultValue(true).visible(mineBedrock::get).build());
-    private final Setting<Boolean> doubleMine = sgGeneral.add(new BoolSetting.Builder().name("double-mine").description("Mines non-instaminable blocks using normal and packet mining simultaneously.").defaultValue(false).build());
 
     private final Setting<ListMode> listMode = sgWhitelist.add(new EnumSetting.Builder<ListMode>().name("list-mode").description("Selection mode.").defaultValue(ListMode.Blacklist).build());
     private final Setting<List<Block>> blacklist = sgWhitelist.add(new BlockListSetting.Builder().name("blacklist").description("The blocks you don't want to mine.").visible(() -> listMode.get() == ListMode.Blacklist).build());
@@ -142,21 +154,23 @@ public class Nuker extends Module {
     private final List<BlockPos> blocks = new ArrayList<>();
     private final Set<BlockPos> interacted = new ObjectOpenHashSet<>();
     private final InventoryManager inventoryManager = InventoryManager.getInstance();
-    private final ArrayDeque<BlockPos> doubleMineQueue = new ArrayDeque<>();
 
-    private boolean firstBlock;
-    private final BlockPos.MutableBlockPos lastBlockPos = new BlockPos.MutableBlockPos();
     private final BlockPos.MutableBlockPos pos1 = new BlockPos.MutableBlockPos();
     private final BlockPos.MutableBlockPos pos2 = new BlockPos.MutableBlockPos();
 
+    /** Started, breaks at our STOP. The server holds only one. */
     private DoubleMineTarget normalMining;
+    /** Stopped early, the server finishes it on its own. */
     private DoubleMineTarget packetMining;
-    private int timer;
-    private int noBlockTimer;
-    private int silentSyncTicks;
+    private int lastServerSlot = -1;
+    private int hotbarOnlyTicks;
+    private int idleTicks;
+    private int packetsLeft;
+    private ServerboundPlayerActionPacket dig;
+    private boolean digPredicted;
+    private boolean digSent;
     private int maxh;
     private int maxv;
-    private int maxBlocksPerTickBeforeDoubleMine = -1;
     private BlockPos activeBedrockPos;
 
     public Nuker() {
@@ -165,28 +179,29 @@ public class Nuker extends Module {
 
     @Override
     public void onActivate() {
-        firstBlock = true;
-        timer = 0;
-        noBlockTimer = 0;
-        silentSyncTicks = 0;
         interacted.clear();
         activeBedrockPos = null;
-        doubleMineQueue.clear();
         normalMining = null;
         packetMining = null;
-        maxBlocksPerTickBeforeDoubleMine = -1;
+        lastServerSlot = -1;
+        hotbarOnlyTicks = 0;
+        idleTicks = 0;
     }
 
     @Override
     public void onDeactivate() {
-        restoreBlocksPerTickIfNeeded();
-        doubleMineQueue.clear();
+        activeBedrockPos = null;
+        stopMining();
+    }
+
+    private void stopMining() {
         normalMining = null;
         packetMining = null;
-        activeBedrockPos = null;
-        if (swapMode.get() == NukerSwapModes.Silent) {
-            inventoryManager.syncToClient();
-        }
+        releaseTool();
+    }
+
+    public boolean minesInAir() {
+        return isActive() && airMine.get() && !interact.get();
     }
 
     @EventHandler
@@ -205,10 +220,8 @@ public class Nuker extends Module {
 
     @EventHandler
     private void onRender2D(meteordevelopment.meteorclient.events.render.Render2DEvent event) {
-        if (doubleMine.get()) {
-            if (normalMining != null) normalMining.renderLetter(event.graphics);
-            if (packetMining != null) packetMining.renderLetter(event.graphics);
-        }
+        if (normalMining != null) normalMining.renderLetter(event.graphics);
+        if (packetMining != null) packetMining.renderLetter(event.graphics);
     }
 
     @EventHandler
@@ -223,14 +236,8 @@ public class Nuker extends Module {
 
     @EventHandler
     private void onTickPre(TickEvent.Pre event) {
-        tickSilentSwap();
         tickBedrockMining();
-        tickDoubleMine();
-
-        if (timer > 0) {
-            timer--;
-            return;
-        }
+        blocks.clear();
 
         double pX = mc.player.getX();
         double pY = mc.player.getY();
@@ -304,7 +311,6 @@ public class Nuker extends Module {
             if (!mc.level.getWorldBorder().isWithinBounds(blockPos)) return;
             if (mode.get() == Mode.Flatten && blockPos.getY() + 0.5 < pY) return;
             if (mode.get() == Mode.Smash && blockState.getDestroySpeed(mc.level, blockPos) != 0) return;
-            if (suitableTools.get() && !interact.get() && !mc.player.getMainHandItem().isCorrectToolForDrops(blockState)) return;
             if (!BlockUtils.canBreak(blockPos, blockState) && !interact.get()) return;
             if (avoidLiquidContact.get() && touchesLiquid(blockPos)) return;
             if (isOutOfRange(blockPos)) return;
@@ -322,40 +328,11 @@ public class Nuker extends Module {
                 blocks.sort(Comparator.comparingDouble(v -> Utils.squaredDistance(pX, pY, pZ, v.getX() + 0.5, v.getY() + 0.5, v.getZ() + 0.5) * (sortMode.get() == SortMode.Closest ? 1 : -1)));
             }
 
-            if (blocks.isEmpty()) {
-                interacted.clear();
-                if (noBlockTimer++ >= delay.get()) firstBlock = true;
-                return;
-            } else {
-                noBlockTimer = 0;
-            }
-
-            if (!firstBlock && !lastBlockPos.equals(blocks.getFirst())) {
-                timer = delay.get();
-                firstBlock = false;
-                lastBlockPos.set(blocks.getFirst());
-                if (timer > 0) return;
-            }
-
-            int count = 0;
-            for (BlockPos block : blocks) {
-                if (count >= maxBlocksPerTick.get()) break;
-
-                boolean canInstaMine = BlockUtils.canInstaBreak(block);
-                if (rotate.get()) {
-                    Vec3 aim = aimPoint(block);
-                    Rotations.rotate(Rotations.getYaw(aim), Rotations.getPitch(aim), () -> breakBlock(block));
-                } else breakBlock(block);
-
-                if (enableRenderBreaking.get()) RenderUtils.renderTickingBlock(block, sideColor.get(), lineColor.get(), shapeModeBreak.get(), 0, 8, true, false);
-                lastBlockPos.set(block);
-
-                count++;
-                if (!canInstaMine && !packetMine.get() && !doubleMine.get()) break;
-            }
-
-            firstBlock = false;
-            blocks.clear();
+            if (blocks.isEmpty()) interacted.clear();
+            packetsLeft = packetBudget();
+            if (interact.get()) interactBlocks();
+            else mineBlocks();
+            lastServerSlot = inventoryManager.getServerSlot();
         });
     }
 
@@ -368,88 +345,221 @@ public class Nuker extends Module {
         return RangeUtils.nearestPointOnFace(pos, clickFace(pos));
     }
 
-    private void breakBlock(BlockPos blockPos) {
-        if (interact.get()) {
-            Direction face = clickFace(blockPos);
-            BlockUtils.interact(new BlockHitResult(RangeUtils.nearestPointOnFace(blockPos, face), face, blockPos, true), InteractionHand.MAIN_HAND, swing.get());
-            interacted.add(blockPos);
-            return;
-        }
-
-        if (doubleMine.get() && shouldQueueDoubleMine(blockPos)) {
-            BlockPos immutable = blockPos.immutable();
-            if ((normalMining == null || !immutable.equals(normalMining.blockPos))
-                && (packetMining == null || !immutable.equals(packetMining.blockPos))
-                && !doubleMineQueue.contains(immutable)) {
-                doubleMineQueue.add(immutable);
-            }
-            return;
-        }
-
-        boolean doInvSwap = swapMode.get() == NukerSwapModes.InventoryNormal
-            || swapMode.get() == NukerSwapModes.InventorySilent;
-        boolean invSwapSilent = swapMode.get() == NukerSwapModes.InventorySilent;
-
-        if (swapMode.get() != NukerSwapModes.None) {
-            int bestSlot = doInvSwap
-                ? getBestToolSlotFull(mc.level.getBlockState(blockPos))
-                : getBestToolSlot(mc.level.getBlockState(blockPos));
-
-            if (swapMode.get() == NukerSwapModes.Normal) {
-                int selected = ((PlayerInventoryAccessor) mc.player.getInventory()).getSelectedSlot();
-                if (selected != bestSlot) {
-                    ((PlayerInventoryAccessor) mc.player.getInventory()).setSelectedSlot(bestSlot);
-                    mc.getConnection().send(new ServerboundSetCarriedItemPacket(bestSlot));
-                }
-            } else if (swapMode.get() == NukerSwapModes.Silent) {
-                int serverSlot = inventoryManager.getServerSlot();
-                if (serverSlot != bestSlot) {
-                    inventoryManager.setSlotForced(bestSlot);
-                    silentSyncTicks = 1;
-                }
-            } else if (doInvSwap) {
-                InventoryManager.withItem(this, bestSlot, invSwapSilent, xyz.thm.addon.utils.SwapManager.WEAPON,
-                    () -> mineSelectedBlock(blockPos));
-                return;
-            }
-        }
-
-        mineSelectedBlock(blockPos);
+    private int packetBudget() {
+        // Movement and a ground claim go out on top of the digs.
+        int budget = packetLimit.get() - (minesInAir() ? 2 : 1);
+        PaketLimiter limiter = Modules.get().get(PaketLimiter.class);
+        return limiter == null ? budget : Math.min(budget, limiter.available(interact.get()
+            ? GamePacketTypes.SERVERBOUND_USE_ITEM_ON : GamePacketTypes.SERVERBOUND_PLAYER_ACTION));
     }
 
-    private void mineSelectedBlock(BlockPos blockPos) {
-        Direction dir = clickFace(blockPos);
-
-        if (packetMine.get()) {
-            BlockState state = mc.level.getBlockState(blockPos);
-            mc.getConnection().send(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, blockPos, dir));
-            if (swing.get()) SwingMode.Both.attackSwing(InteractionHand.MAIN_HAND);
-            mc.getConnection().send(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, blockPos, dir));
-            // Insta-mineable blocks are guaranteed to break — remove client-side now instead of
-            // waiting a full ping round-trip for the server's block update packet.
-            if (BlockUtils.canInstaBreak(blockPos)) {
-                mc.level.levelEvent(LevelEvent.PARTICLES_AND_SOUND_DESTROY_BLOCK, blockPos, Block.getId(state));
-                mc.level.setBlock(blockPos, Blocks.AIR.defaultBlockState(), 3);
-            }
-        } else if (BlockUtils.canBreak(blockPos, mc.level.getBlockState(blockPos))) {
-            // ponytail: Meteor's BlockUtils.breakBlock picks its own face via getDirection (prefers
-            // UP/DOWN, then a block-position delta that can point away from you), so the mining
-            // side is inlined here instead. Skips Meteor's InstantRebreak hand-off with it.
-            BlockPos pos = blockPos.immutable();
-            if (mc.gameMode.isDestroying()) mc.gameMode.continueDestroyBlock(pos, dir);
-            else mc.gameMode.startDestroyBlock(pos, dir);
-            if (swing.get()) SwingMode.Both.attackSwing(InteractionHand.MAIN_HAND);
+    private void interactBlocks() {
+        for (BlockPos pos : blocks) {
+            if (!aim(pos, 1)) return;
+            Direction face = clickFace(pos);
+            BlockUtils.interact(new BlockHitResult(RangeUtils.nearestPointOnFace(pos, face), face, pos, true), InteractionHand.MAIN_HAND, swing.get());
+            interacted.add(pos);
+            render(pos);
         }
-
     }
 
-    private void tickSilentSwap() {
-        if (silentSyncTicks > 0) {
-            silentSyncTicks--;
-            if (silentSyncTicks == 0 && swapMode.get() == NukerSwapModes.Silent && !interact.get() && isActive() && inventoryManager.isDesynced()) {
-                inventoryManager.syncToClient();
+    /** Instant blocks first. Hard ones only once no instant block is left in range. */
+    private void mineBlocks() {
+        if (hotbarOnlyTicks > 0) hotbarOnlyTicks--;
+        int held = swapMode.get() == NukerSwapModes.None ? mc.player.getInventory().getSelectedSlot() : inventoryManager.getServerSlot();
+        Map<BlockState, Integer> tools = new HashMap<>();
+        blocks.removeIf(pos -> tools.computeIfAbsent(mc.level.getBlockState(pos), state -> bestSlot(state, held)) == -1);
+        if (standingLast.get()) saveStandingBlocks();
+        tickDoubleMine();
+
+        int instantSlot = -1, hardSlot = -1;
+        for (BlockPos pos : blocks) {
+            BlockState state = mc.level.getBlockState(pos);
+            // A break above may have removed or changed it.
+            if (!BlockUtils.canBreak(pos, state)) continue;
+            int tool = tools.computeIfAbsent(state, s -> bestSlot(s, held));
+            if (tool == -1) continue;
+            if (breakDelta(held, state) >= STOP_PROGRESS && !isWorn(held)) instantSlot = held;
+            else if (breakDelta(tool, state) >= STOP_PROGRESS) {
+                if (instantSlot == -1) instantSlot = tool;
+            } else if (hardSlot == -1) hardSlot = tool;
+        }
+
+        if (blocks.isEmpty() && normalMining == null && packetMining == null) {
+            if (++idleTicks == IDLE_RELEASE_TICKS) releaseTool();
+            return;
+        }
+        idleTicks = 0;
+
+        int sent = packetsLeft;
+        if (instantSlot != -1) {
+            if (holdTool(instantSlot)) breakInstantBlocks(instantSlot);
+        } else if (activeBedrockPos == null) startDoubleMine(hardSlot);
+        if (packetsLeft < sent && swing.get()) SwingMode.Both.attackSwing(InteractionHand.MAIN_HAND);
+    }
+
+    /** Drops the blocks under your feet while anything else is left to mine. */
+    private void saveStandingBlocks() {
+        AABB feet = mc.player.getBoundingBox().expandTowards(0, -0.6, 0);
+        Predicate<BlockPos> standing = pos -> pos.getY() + 0.5 < mc.player.getY() && feet.intersects(new AABB(pos));
+        if (packetMining != null && !standing.test(packetMining.pos) || !blocks.stream().allMatch(standing)) blocks.removeIf(standing);
+    }
+
+    private void breakInstantBlocks(int slot) {
+        freeServerTarget();
+        for (BlockPos pos : blocks) {
+            BlockState state = mc.level.getBlockState(pos);
+            double delta = breakDelta(slot, state);
+            if (delta < STOP_PROGRESS || !BlockUtils.canBreak(pos, state)) continue;
+            boolean instant = delta >= 1;
+            if (!aim(pos, instant ? 1 : 2)) return;
+            Direction face = clickFace(pos);
+            if (!sendDig(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, pos, face, instant)) return;
+            // The server counts one tick of damage for a STOP in the START's tick.
+            if (!instant && !sendDig(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, face, true)) return;
+            render(pos);
+        }
+    }
+
+    /** Any START resets the block the server is counting, so hand it over as the delayed break or drop it. */
+    private void freeServerTarget() {
+        if (normalMining != null && packetMining == null && normalMining.stop(false)) packetMining = normalMining;
+        normalMining = null;
+    }
+
+    private void tickDoubleMine() {
+        if (packetMining != null) {
+            if (packetMining.isGone() || packetMining.isOverdue()) packetMining = null;
+            else AirMiner.get().extend();
+        }
+        if (normalMining != null && (normalMining.isGone() || !blocks.contains(normalMining.pos))) normalMining = null;
+        // Behind a delayed break the server drops an early STOP, so wait one tick more.
+        if (normalMining != null && normalMining.progress(packetMining == null ? 1 : 0) >= STOP_PROGRESS
+            && holdTool(normalMining.slot) && normalMining.stop(true)) normalMining = null;
+    }
+
+    private void startDoubleMine(int bestSlot) {
+        DoubleMineTarget mining = packetMining != null ? packetMining : normalMining;
+        // The server finishes both blocks with the held tool.
+        int slot = mining != null ? mining.slot : bestSlot;
+        if (slot == -1 || !holdTool(slot)) return;
+        for (BlockPos pos : blocks) {
+            if (normalMining != null && packetMining != null) return;
+            BlockState state = mc.level.getBlockState(pos);
+            if (normalMining != null && normalMining.pos.equals(pos) || packetMining != null && packetMining.pos.equals(pos)
+                || !BlockUtils.canBreak(pos, state) || bestSlot(state, slot) != slot) continue;
+            if (normalMining != null) {
+                if (!normalMining.stop(false)) return;
+                packetMining = normalMining;
+                normalMining = null;
+            }
+            DoubleMineTarget target = new DoubleMineTarget(pos, slot);
+            if (!target.start()) return;
+            normalMining = target;
+            render(pos);
+        }
+    }
+
+    /** Reserves the packets and sends the look first, since servers check the one they already have. */
+    private boolean aim(BlockPos pos, int packets) {
+        int cost = packets + (rotate.get() ? 1 : 0);
+        if (packetsLeft < cost) return false;
+        if (rotate.get()) {
+            Vec3 aim = aimPoint(pos);
+            float yaw = (float) Rotations.getYaw(aim);
+            if (!PvpSync.allowsRotation(yaw, true)) return false;
+            mc.getConnection().send(new ServerboundMovePlayerPacket.Rot(yaw, (float) Rotations.getPitch(aim),
+                mc.player.onGround(), mc.player.horizontalCollision));
+        }
+        packetsLeft -= cost;
+        return true;
+    }
+
+    private boolean sendDig(ServerboundPlayerActionPacket.Action action, BlockPos pos, Direction face, boolean predict) {
+        digSent = false;
+        digPredicted = predict;
+        ((ClientPlayerInteractionManagerTHMAccessor) mc.gameMode).thm$sendSequencedPacket(mc.level,
+            sequence -> dig = new ServerboundPlayerActionPacket(action, pos, face, sequence));
+        dig = null;
+        return digSent;
+    }
+
+    @EventHandler
+    private void onPacketSent(PacketEvent.Sent event) {
+        if (dig == null || event.packet != dig) return;
+        digSent = true;
+        if (!digPredicted) return;
+        // Inside the prediction sequence, so the server's answer can roll it back.
+        BlockState state = mc.level.getBlockState(dig.getPos());
+        mc.level.levelEvent(LevelEvent.PARTICLES_AND_SOUND_DESTROY_BLOCK, dig.getPos(), Block.getId(state));
+        mc.level.setBlock(dig.getPos(), state.getFluidState().createLegacyBlock(), Block.UPDATE_ALL);
+    }
+
+    private void render(BlockPos pos) {
+        if (enableRenderBreaking.get()) RenderUtils.renderTickingBlock(pos, sideColor.get(), lineColor.get(), shapeModeBreak.get(), 0, 8, true, false);
+    }
+
+    // Tools
+
+    /** True once the server has held the tool for a tick, since Efficiency only counts from then on. */
+    private boolean holdTool(int slot) {
+        if (slot >= 9) {
+            if (swapMode.get() == NukerSwapModes.InventoryNormal) DeepSwapManager.get().swapIntoHotbar(slot, mc.player.getInventory().getSelectedSlot());
+            else if (DeepSwapManager.get().stage(this, slot) < 0) {
+                DeepSwapManager.get().restore(this);
+                hotbarOnlyTicks = 10;
+            }
+            return false;
+        }
+        switch (swapMode.get()) {
+            case None -> {}
+            case Normal, InventoryNormal -> {
+                ((PlayerInventoryAccessor) mc.player.getInventory()).setSelectedSlot(slot);
+                if (inventoryManager.getServerSlot() != slot) inventoryManager.setSlotForced(slot);
+            }
+            case Silent, InventorySilent -> {
+                if (!SwapManager.get().hold(this, slot, SwapManager.MINING, false)) return false;
             }
         }
+        return lastServerSlot == slot;
+    }
+
+    private void releaseTool() {
+        SwapManager.get().release(this);
+        DeepSwapManager.get().restore(this);
+    }
+
+    /** Fastest slot for the block, {@code held} on ties, or -1. */
+    private int bestSlot(BlockState state, int held) {
+        boolean swaps = swapMode.get() != NukerSwapModes.None;
+        boolean inventory = swapMode.get() == NukerSwapModes.InventoryNormal || swapMode.get() == NukerSwapModes.InventorySilent;
+        int best = -1;
+        double bestDelta = -1;
+        if (!swaps || !isWorn(held)) {
+            best = held;
+            bestDelta = breakDelta(held, state);
+        }
+        for (int slot = 0; swaps && slot < (inventory && hotbarOnlyTicks == 0 ? 36 : 9); slot++) {
+            double delta = breakDelta(slot, state);
+            if (delta <= bestDelta || isWorn(slot)) continue;
+            best = slot;
+            bestDelta = delta;
+        }
+        if (best != -1 && suitableTools.get() && !mc.player.getInventory().getItem(best).isCorrectToolForDrops(state)) return -1;
+        return best;
+    }
+
+    /** Less durability than one tick of instant breaks can cost. */
+    private boolean isWorn(int slot) {
+        ItemStack stack = mc.player.getInventory().getItem(slot);
+        return stack.isDamageableItem() && stack.getMaxDamage() - stack.getDamageValue() <= Math.min(40, stack.getMaxDamage() / 4);
+    }
+
+    /** Share of the block one tick of mining removes. */
+    private double breakDelta(int slot, BlockState state) {
+        if (mc.player.isCreative()) return 1;
+        double delta = BlockUtils.getBreakDelta(slot, state);
+        return AirMiner.get().liftsPenalty() ? delta * 5 : delta;
     }
 
     private void tickBedrockMining() {
@@ -482,71 +592,6 @@ public class Nuker extends Module {
         if (swing.get()) SwingMode.Both.attackSwing(InteractionHand.MAIN_HAND);
     }
 
-    private void tickDoubleMine() {
-        if (!doubleMine.get() || interact.get() || !isActive()) {
-            restoreBlocksPerTickIfNeeded();
-            doubleMineQueue.clear();
-            normalMining = null;
-            packetMining = null;
-            return;
-        }
-
-        ensureBlocksPerTickAtLeastTwo();
-
-        if (normalMining != null) {
-            if (normalMining.shouldRemove()) normalMining = null;
-            else if (mc.level.getBlockState(normalMining.blockPos).getBlock() != normalMining.block) normalMining = null;
-            else if (normalMining.isReady()) normalMining.stopDestroying();
-        }
-
-        if (packetMining != null) {
-            if (packetMining.shouldRemove()) packetMining = null;
-            else if (mc.level.getBlockState(packetMining.blockPos).getBlock() != packetMining.block) packetMining = null;
-        }
-
-        while (!doubleMineQueue.isEmpty()) {
-            BlockPos next = doubleMineQueue.peek();
-            if (next == null) break;
-            BlockState state = mc.level.getBlockState(next);
-            if (state.isAir() || isInstaminable(next, state)) doubleMineQueue.pop();
-            else break;
-        }
-
-        if (normalMining == null && !doubleMineQueue.isEmpty()) {
-            normalMining = new DoubleMineTarget(doubleMineQueue.pop()).startDestroying();
-        }
-
-        if (packetMining == null && normalMining != null && !doubleMineQueue.isEmpty()) {
-            DoubleMineTarget block = new DoubleMineTarget(doubleMineQueue.pop());
-            packetMining = normalMining.packetMine();
-            normalMining = block.startDestroying();
-        }
-    }
-
-    private void ensureBlocksPerTickAtLeastTwo() {
-        int current = maxBlocksPerTick.get();
-        if (current >= 2) return;
-        if (maxBlocksPerTickBeforeDoubleMine == -1) maxBlocksPerTickBeforeDoubleMine = current;
-        maxBlocksPerTick.set(2);
-    }
-
-    private void restoreBlocksPerTickIfNeeded() {
-        if (maxBlocksPerTickBeforeDoubleMine != -1) {
-            maxBlocksPerTick.set(maxBlocksPerTickBeforeDoubleMine);
-            maxBlocksPerTickBeforeDoubleMine = -1;
-        }
-    }
-
-    private boolean shouldQueueDoubleMine(BlockPos pos) {
-        if (packetMine.get()) return false;
-        BlockState state = mc.level.getBlockState(pos);
-        return !state.isAir() && !isInstaminable(pos, state);
-    }
-
-    private boolean isInstaminable(BlockPos pos, BlockState state) {
-        return BlockUtils.canInstaBreak(pos);
-    }
-
     private boolean touchesLiquid(BlockPos pos) {
         if (isWaterOrLava(pos)) return true;
         for (Direction direction : Direction.values()) {
@@ -558,42 +603,6 @@ public class Nuker extends Module {
     private boolean isWaterOrLava(BlockPos pos) {
         FluidState fluidState = mc.level.getFluidState(pos);
         return fluidState.is(FluidTags.WATER) || fluidState.is(FluidTags.LAVA);
-    }
-
-    private int getBestToolSlot(BlockState state) {
-        int selected = ((PlayerInventoryAccessor) mc.player.getInventory()).getSelectedSlot();
-        int bestSlot = selected;
-        float bestSpeed = 0f;
-
-        for (int i = 0; i < 9; i++) {
-            ItemStack stack = mc.player.getInventory().getItem(i);
-            if (stack.isEmpty()) continue;
-            float speed = stack.getDestroySpeed(state);
-            if (speed > bestSpeed) {
-                bestSpeed = speed;
-                bestSlot = i;
-            }
-        }
-
-        return bestSlot;
-    }
-
-    private int getBestToolSlotFull(BlockState state) {
-        int selected = ((PlayerInventoryAccessor) mc.player.getInventory()).getSelectedSlot();
-        int bestSlot = selected;
-        float bestSpeed = 0f;
-
-        for (int i = 0; i < 36; i++) {
-            ItemStack stack = mc.player.getInventory().getItem(i);
-            if (stack.isEmpty()) continue;
-            float speed = stack.getDestroySpeed(state);
-            if (speed > bestSpeed) {
-                bestSpeed = speed;
-                bestSlot = i;
-            }
-        }
-
-        return bestSlot;
     }
 
     private BlockPos findNearestBedrock() {
@@ -684,62 +693,50 @@ public class Nuker extends Module {
     }
 
     private class DoubleMineTarget {
-        private final BlockPos blockPos;
-        private final BlockState blockState;
-        private final Block block;
-        private final Direction direction;
+        private final BlockPos pos;
+        private final BlockState state;
+        private final Direction face;
+        private final int slot;
+        private final int startTick = mc.player.tickCount;
         private final Vector3d vec3 = new Vector3d(0);
-        private int normalStartTime;
-        private int packetStartTime;
-        private boolean packet;
 
-        private DoubleMineTarget(BlockPos pos) {
-            this.blockPos = pos.immutable();
-            this.blockState = mc.level.getBlockState(this.blockPos);
-            this.block = this.blockState.getBlock();
-            this.direction = clickFace(pos);
+        private DoubleMineTarget(BlockPos pos, int slot) {
+            this.pos = pos;
+            this.state = mc.level.getBlockState(pos);
+            this.face = clickFace(pos);
+            this.slot = slot;
         }
 
-        private DoubleMineTarget startDestroying() {
-            mc.getConnection().send(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, this.blockPos, this.direction));
-            normalStartTime = mc.player.tickCount;
-            return this;
+        private boolean start() {
+            return aim(pos, 1) && sendDig(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, pos, face, false);
         }
 
-        private DoubleMineTarget stopDestroying() {
-            mc.getConnection().send(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, this.blockPos, this.direction));
-            return this;
+        private boolean stop(boolean breaks) {
+            return aim(pos, 1) && sendDig(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, face, breaks);
         }
 
-        private DoubleMineTarget packetMine() {
-            packetStartTime = mc.player.tickCount;
-            packet = true;
-            return stopDestroying();
+        private boolean isGone() {
+            return mc.level.getBlockState(pos).getBlock() != state.getBlock();
         }
 
-        private boolean isReady() {
-            return progress() >= 1.0;
+        /** The server should have finished and answered by now. */
+        private boolean isOverdue() {
+            return progress(-10 - PingTracker.rtt() / 50) >= 1;
         }
 
-        private boolean shouldRemove() {
-            boolean distance = !packet && !RangeUtils.isInReach(this.blockPos);
-            boolean timeout = progress() > 2.0 && (mc.player.tickCount - (packet ? packetStartTime : normalStartTime) > 60);
-            return distance || timeout;
-        }
-
-        private double progress() {
-            int slot = mc.player.getInventory().getSelectedSlot();
-            return BlockUtils.getBreakDelta(slot, blockState) * ((mc.player.tickCount - (packet ? packetStartTime : normalStartTime)) + 1);
+        /** The server counts the ticks since START plus one. */
+        private double progress(int extraTicks) {
+            return breakDelta(slot, state) * (mc.player.tickCount - startTick + extraTicks);
         }
 
         private void renderLetter(net.minecraft.client.gui.GuiGraphicsExtractor graphics) {
-            vec3.set(blockPos.getX() + 0.5, blockPos.getY() + 0.5, blockPos.getZ() + 0.5);
+            vec3.set(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
             if (!NametagUtils.to2D(vec3, 2)) return;
 
             NametagUtils.begin(vec3, graphics);
             TextRenderer.get().begin(graphics, 1.0, false, true);
 
-            String letter = packet ? "P" : "N";
+            String letter = this == packetMining ? "P" : "N";
             double w = TextRenderer.get().getWidth(letter) / 2.0;
             TextRenderer.get().render(letter, -w, 0.0, Color.WHITE, true);
 

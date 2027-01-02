@@ -4,7 +4,7 @@
   By using this code you agree to the license terms and to keep your repo public.
 -->
 
-# Air Miner in Speedmine
+# Air Miner in Speedmine and Nuker
 
 Speedmine on Minecraft 26.2 and newer includes an optional **Air Miner** group. `air-mine` defaults off. It removes the airborne mining speed penalty and sends ground claims around mining actions. It applies to Speedmine's packet progress and local vanilla block mining, without changing underwater or potion penalties.
 
@@ -12,7 +12,9 @@ Speedmine on Minecraft 26.2 and newer includes an optional **Air Miner** group. 
 - `air-max-speed`: maximum horizontal speed in blocks per client tick; defaults to 1.
 - `air-claim-window`: retain the claim for this many client ticks after a block action; defaults to 2.
 
-Creative/spectator players do not claim ground. At most one extra claim packet is sent per client tick, even when a block produces START and STOP together. Movement packets retain the ground flag during the window. Expiry, disabling, or losing eligibility restores the actual ground state; restoration is tied to the connection that received the claim. Ground claims are tagged to avoid NoFall immediately rewriting the injected packet.
+Nuker has its own `air-mine` toggle, on by default, with the default limits above. `utils/AirMiner` serves both modules. A claim never starts after a fall of more than three blocks, since it would land that fall on the server.
+
+Creative/spectator players do not claim ground. At most one extra claim packet is sent per client tick, even when a block produces START and STOP together. Movement packets retain the ground flag during the window. Expiry, disabling, or losing eligibility restores the actual ground state, if it differs; restoration is tied to the connection that received the claim. Ground claims are tagged to avoid NoFall immediately rewriting the injected packet.
 
 ## Source and license
 

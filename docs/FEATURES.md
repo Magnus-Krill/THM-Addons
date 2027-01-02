@@ -29,7 +29,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - `BlockCounter` — Counts the selected blocks.
 - `Better-echest-farmer` — Better echest farmer that uses instant rebreak exploit.
 - `sign-render` — Renders sign text through walls with advanced clustering.
-- `nuker` — Nuker with many additions.
+- `nuker` — Breaks the blocks around you. Instant blocks go first, as many per tick as `packet-limit` allows, then hard blocks two at a time. `air-mine` keeps ground speed while you are in the air. `standing-block-last` keeps the blocks under your feet until everything else is gone.
 - `block-marker` — Renders selected block types nearby; left- or right-click a match to hide it.
 
 ## Inventory and Utility
@@ -61,7 +61,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 ## PvP
 - `auto-trap+` — Traps players and logout spots with pose-aware roofs, support blocks, and optional Anti Step. Ignores running targets (`skip-moving`) and can break crystals in the way (`attack-crystals`).
 - `surround-plus` — Surround: client-air repair with optional break-packet preplace, confirmed predictions, silent inventory swaps, extended feet, and Self Trap with an optional roof or second roof layer. `mode` Future places in bursts, repeats until the server confirms, surrounds entities that block the ring, refills on explosions, and can fill corners or cover blocks being mined.
-- `phase`: Pearl phasing with optional head-level self-web placement.
+- `phase`: Pearl phasing with optional head-level self-web placement. `anti-anti-phase` breaks item frames, ladders, vines and scaffolding placed on you first.
 - `anti-phase` — Places scaffolding inside players so their pearls land instead of phasing them.
 - `AutoConcrete` — Drops falling blocks above enemies' heads.
 - `AntiConcrete` — Places a button under yourself when enemies are nearby or dropping blocks above you.
@@ -74,6 +74,7 @@ This document lists the modules, HUD widgets, and utilities shipped with THM Add
 - `hole-jitter` — Random sub-block clips to break enemy crystal aura prediction.
 - `pvp-sync` — Decides which PvP modules wait for each other: pearl holds, position holds, and a shared yaw-rate limit.
 - `pearl-out` — Searches open pearl paths off-thread and throws to the safe spot farthest from enemies, then turns off.
+- `projectile-thrower` — Throws the selected projectiles (snowballs, eggs, pearls, potions, XP bottles, wind charges) at the target nearest to your crosshair. Leads moving targets and aims up to make up for the drop. `delay` 0 throws every tick.
 - `spear-counter` — Silently raises a hotbar spear and keeps it aimed at enemies attacking with one from any angle, so they take speed-based damage too. Pauses while you eat.
 - `warp` — Spends saved-up movement in a burst while holding packets, so you appear to teleport. `aggro` paths into the nearest reachable enemy's hole and waits if none is in reach. Charge and fake lag follow [Open Zio](https://git.spectrum.best/SpectrumDevs/open-zio).
 - `auto-mace` — Climbs with fireworks, dives onto the best target and smashes it while gliding, then repeats. Picks the strongest hotbar mace for the fall and the target's armor, and can wear a chestplate for the hit.
